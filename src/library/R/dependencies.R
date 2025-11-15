@@ -105,4 +105,3 @@ invisible(NULL)
 #     emit_json(list(type = "init", status = "ok"))
 #     invisible(NULL)
 # }
-

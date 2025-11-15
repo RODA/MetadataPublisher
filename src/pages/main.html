@@ -19,20 +19,29 @@
         <div class="tree-wrapper" aria-label="DDI tree"></div>
       </div>
       <div class="splitter" id="splitter" role="separator" aria-orientation="vertical" aria-label="Resize panels" tabindex="0"></div>
-      <div class="metadata-area" id="metadataDropZone">
-        <div class="metadata-drop-hint" id="metadataDropHint">
-          <h2 data-i18n="page.main.drop.title"></h2>
-          <p data-i18n="page.main.drop.body"></p>
-          <p class="metadata-drop-formats" data-i18n="page.main.drop.formats"></p>
-        </div>
-        <div class="metadata-pulse" aria-hidden="true">
-          <span class="circle"></span>
-          <span class="circle"></span>
-          <span class="circle"></span>
-          <span class="circle"></span>
-          <div class="pulse-icon"></div>
+      <div class="metadata-area">
+        <div class="drop-area" id="dropArea" aria-label="Drop Area">
+          <div class="metadata-drop-hint" id="metadataDropHint">
+            <h2 data-i18n="page.main.drop.title"></h2>
+            <p data-i18n="page.main.drop.body"></p>
+            <p class="metadata-drop-formats" data-i18n="page.main.drop.formats"></p>
+          </div>
+          <div class="metadata-pulse" aria-hidden="true">
+            <span class="circle"></span>
+            <span class="circle"></span>
+            <span class="circle"></span>
+            <span class="circle"></span>
+            <div class="pulse-icon"></div>
+          </div>
         </div>
         <div class="meta-content" id="metaContent"></div>
+      </div>
+      <div class="dataset-container" id="datasetContainer">
+        <div class="dataset-area" id="datasetArea" aria-label="Dataset Area">
+          <div class="labels-area" id="labelsArea"></div>
+          <div class="ds-splitter-h splitter" id="dsSplitterH" role="separator" aria-orientation="horizontal" tabindex="0"></div>
+          <div class="stats-area" id="statsArea"></div>
+        </div>
       </div>
       </div>
     </div>

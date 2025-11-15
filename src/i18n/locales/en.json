@@ -1,5 +1,6 @@
 {
   "menu.file": "File",
+  "menu.file.new": "New",
   "menu.file.load": "Load metadata file",
   "menu.file.loadtitle": "Load a dataset or a metadata file",
   "menu.file.loadfilter": "Supported files (XML, SAV, POR, DTA, RDS, XPT, XLSX)",

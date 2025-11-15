@@ -47,19 +47,21 @@ coms.on('i18nLanguageChanged', (langUnknown: unknown) => {
 });
 
 // Auto-translate once DOM is ready
-try {
-  if (document.readyState === 'loading') {
-    document.addEventListener('DOMContentLoaded', () => {
+  try {
+    if (document.readyState === 'loading') {
+      document.addEventListener('DOMContentLoaded', () => {
+        i18n.translateDocument(document, path.resolve(__dirname));
+        try { initSplitter(); } catch { /* noop */ }
+        try { initTree(); } catch { /* noop */ }
+        try { initDatasetSplitters(); } catch { /* noop */ }
+      });
+    } else {
       i18n.translateDocument(document, path.resolve(__dirname));
       try { initSplitter(); } catch { /* noop */ }
       try { initTree(); } catch { /* noop */ }
-    });
-  } else {
-    i18n.translateDocument(document, path.resolve(__dirname));
-    try { initSplitter(); } catch { /* noop */ }
-    try { initTree(); } catch { /* noop */ }
-  }
-} catch { /* noop */ }
+      try { initDatasetSplitters(); } catch { /* noop */ }
+    }
+  } catch { /* noop */ }
 
 // --- Resizable tree/metadata splitter ---
 function initSplitter() {
@@ -149,6 +151,125 @@ function initSplitter() {
   });
 }
 
+// --- Dataset Area splitters (vertical and horizontal) ---
+function initDatasetSplitters() {
+  const area = document.getElementById('datasetArea') as HTMLElement | null;
+  const splitV = document.getElementById('dsSplitterV') as HTMLElement | null;
+  const splitH = document.getElementById('dsSplitterH') as HTMLElement | null;
+  if (!area || !splitV || !splitH) return;
+
+  const getRect = () => area.getBoundingClientRect();
+
+  // Persist proportions via main settings
+  let leftFrac = 0.3; // default 30% for variables
+  let topFrac = 0.5;  // default 50% top/bottom split
+
+  const applyFromFrac = () => {
+    const rect = getRect();
+    const leftPx = Math.round(rect.width * leftFrac);
+    const topPx = Math.round(rect.height * topFrac);
+    area.style.setProperty('--ds-left-width', `${leftPx}px`);
+    area.style.setProperty('--ds-top-height', `${topPx}px`);
+  };
+
+  // Load fractions from main (settings.json)
+  ipcRenderer.invoke('get-dataset-split')
+    .then((v: any) => {
+      if (v && typeof v === 'object') {
+        const lf = Number(v.left); const tf = Number(v.top);
+        if (Number.isFinite(lf) && lf > 0 && lf < 1) leftFrac = lf;
+        if (Number.isFinite(tf) && tf > 0 && tf < 1) topFrac = tf;
+      }
+    })
+    .finally(() => {
+      applyFromFrac();
+    })
+    .catch(() => { applyFromFrac(); });
+
+  // Re-apply on window resize to maintain proportions
+  window.addEventListener('resize', () => applyFromFrac());
+
+  // If dataset view becomes active later, apply sizes based on saved fractions
+  try {
+    const contentArea = document.querySelector('.content') as HTMLElement | null;
+    if (contentArea) {
+      const obs = new MutationObserver(() => {
+        if (contentArea.classList.contains('dataset-view')) {
+          window.requestAnimationFrame(() => applyFromFrac());
+        }
+      });
+      obs.observe(contentArea, { attributes: true, attributeFilter: ['class'] });
+    }
+  } catch { /* noop */ }
+
+  const saveFracs = () => {
+    const rect = getRect();
+    const leftPx = parseFloat(getComputedStyle(area).getPropertyValue('--ds-left-width').replace('px', '').trim()) || 0;
+    const topPx  = parseFloat(getComputedStyle(area).getPropertyValue('--ds-top-height').replace('px', '').trim()) || 0;
+    const lf = Math.max(0.05, Math.min(0.95, leftPx / Math.max(1, rect.width)));
+    const tf = Math.max(0.1, Math.min(0.9, topPx / Math.max(1, rect.height)));
+    leftFrac = lf; topFrac = tf;
+    // send to main to persist
+    try { ipcRenderer.send('set-dataset-split', lf, tf); } catch { /* noop */ }
+  };
+
+  const setLeft = (px: number) => {
+    const rect = getRect();
+    const min = 120; const max = Math.max(min, rect.width - 120);
+    const clamped = Math.min(max, Math.max(min, Math.round(px)));
+    area.style.setProperty('--ds-left-width', `${clamped}px`);
+  };
+  const setTop = (px: number) => {
+    const rect = getRect();
+    const min = 120; const max = Math.max(min, rect.height - 120);
+    const clamped = Math.min(max, Math.max(min, Math.round(px)));
+    area.style.setProperty('--ds-top-height', `${clamped}px`);
+  };
+
+  // Drag handlers for vertical splitter
+  let draggingV = false;
+  const getLeft = (): number => {
+    const v = parseFloat(getComputedStyle(area).getPropertyValue('--ds-left-width').replace('px', '').trim());
+    return Number.isFinite(v) ? v : 0;
+  };
+  const getTop = (): number => {
+    const v = parseFloat(getComputedStyle(area).getPropertyValue('--ds-top-height').replace('px', '').trim());
+    return Number.isFinite(v) ? v : 0;
+  };
+
+  const onMoveV = (e: MouseEvent) => {
+    if (!draggingV) return;
+    const rect = getRect();
+    const px = e.clientX - rect.left;
+    setLeft(px);
+  };
+  const endV = () => { draggingV = false; window.removeEventListener('mousemove', onMoveV); window.removeEventListener('mouseup', endV); saveFracs(); };
+  splitV.addEventListener('mousedown', (e) => { draggingV = true; window.addEventListener('mousemove', onMoveV); window.addEventListener('mouseup', endV); e.preventDefault(); });
+  splitV.addEventListener('keydown', (e) => {
+    const step = (e.shiftKey ? 25 : 10);
+    if (e.key === 'ArrowLeft') { setLeft(getLeft() - step); e.preventDefault(); }
+    if (e.key === 'ArrowRight') { setLeft(getLeft() + step); e.preventDefault(); }
+    saveFracs();
+  });
+
+  // Drag handlers for horizontal splitter
+  let draggingH = false;
+  const onMoveH = (e: MouseEvent) => {
+    if (!draggingH) return;
+    const rect = getRect();
+    const px = e.clientY - rect.top;
+    setTop(px);
+  };
+  const endH = () => { draggingH = false; window.removeEventListener('mousemove', onMoveH); window.removeEventListener('mouseup', endH); saveFracs(); };
+  splitH.addEventListener('mousedown', (e) => { draggingH = true; window.addEventListener('mousemove', onMoveH); window.addEventListener('mouseup', endH); e.preventDefault(); });
+  splitH.addEventListener('keydown', (e) => {
+    const step = (e.shiftKey ? 25 : 10);
+    if (e.key === 'ArrowUp') { setTop(getTop() - step); e.preventDefault(); }
+    if (e.key === 'ArrowDown') { setTop(getTop() + step); e.preventDefault(); }
+    saveFracs();
+  });
+}
+
 // --- ARIA Tree renderer (minimal) ---
 type JsonPrimitive = string | number | boolean | null;
 type JsonValue = JsonPrimitive | JsonValue[] | { [k: string]: JsonValue };
@@ -196,8 +317,10 @@ function initTree() {
   const container = document.querySelector('.tree-wrapper') as HTMLElement | null;
   if (!container) return;
   const metaArea = document.querySelector('.metadata-area') as HTMLElement | null;
+  const contentArea = document.querySelector('.content') as HTMLElement | null;
   const metaContent = document.querySelector('.meta-content') as HTMLElement | null;
-  const dropTarget = metaArea;
+  const datasetArea = document.getElementById('datasetArea') as HTMLElement | null;
+  const dropTarget = document.getElementById('dropArea') as HTMLElement | null;
   const topToolbar = document.getElementById('toolbar') as HTMLElement | null;
   // Slot inside top toolbar to host context controls
   let controlsSlot: HTMLElement | null = null;
@@ -283,8 +406,17 @@ function initTree() {
 
   const handleTreeSelect = (nodeId: string, pathIdx?: number[]) => {
     const targetPath = pathIdx && pathIdx.length ? [...pathIdx] : idToPath(nodeId);
+    // Update selection state
+    const prevSelected = state.selectedId;
     state.selectedId = nodeId;
     state.selectedPath = targetPath;
+    // When a tree node is selected, ensure dataset view is hidden
+    const contentArea = document.querySelector('.content') as HTMLElement | null;
+    const wasDataset = !!contentArea?.classList.contains('dataset-view');
+    if (contentArea) contentArea.classList.remove('dataset-view');
+    // If we were just leaving dataset view and selection didn't change,
+    // avoid re-rendering metadata to prevent visible delay.
+    if (wasDataset && prevSelected === nodeId) return;
     renderMetadata();
   };
 
@@ -339,6 +471,8 @@ function initTree() {
   };
 
   const dispatchFileLoad = async (files: FileList | null | undefined, event?: DragEvent) => {
+    // If metadata is already present, ignore drops (drop-area is hidden)
+    if (metaArea && metaArea.classList.contains('has-metadata')) return;
     // console.log('[Drop] dispatchFileLoad called', files);
 
     // 1) Prefer a file:// URI from the drag payload (works even when File.path is missing)
@@ -433,7 +567,8 @@ function initTree() {
       if (metaArea) metaArea.classList.remove('has-metadata');
       return;
     }
-    if (metaArea) metaArea.classList.add('has-metadata');
+    if (metaArea) { metaArea.classList.add('has-metadata'); }
+    if (contentArea) contentArea.classList.remove('dataset-view');
     state.treeRoot = treeRoot;
     state.selectedId = 'root';
     state.selectedPath = [];
@@ -444,7 +579,7 @@ function initTree() {
     }
     const treeData = normToTree(treeRoot, state.elements, state.mode, 'root', []);
     treeUiState.delete(container);
-    mountAriaTree(container, treeData, handleTreeSelect, state.selectedId);
+    mountAriaTree(container, treeData, handleTreeSelect, state.selectedId || undefined);
     renderMetadata();
   };
 
@@ -499,7 +634,7 @@ function initTree() {
     if (state.treeRoot) {
       // Re-render tree labels with new elements map
       const treeData = normToTree(state.treeRoot, state.elements, state.mode, 'root', []);
-      mountAriaTree(container, treeData, handleTreeSelect, state.selectedId);
+      mountAriaTree(container, treeData, handleTreeSelect, state.selectedId || undefined);
       renderMetadata();
     }
   };
@@ -510,6 +645,24 @@ function initTree() {
 
   // 2) Also listen for a later broadcast
   coms.on('xmlcodebook', (book: unknown) => render(book));
+
+  // Reset to a new, empty document: hide metadata, show drop overlay, clear tree
+  coms.on('newDocument', () => {
+    try {
+      state.lastPayload = null;
+      state.treeRoot = null;
+      state.selectedId = 'root';
+      state.selectedPath = [];
+      if (metaContent) metaContent.innerHTML = '';
+      if (datasetArea) datasetArea.innerHTML = '';
+      if (metaArea) { metaArea.classList.remove('has-metadata'); }
+      const contentArea = document.querySelector('.content') as HTMLElement | null;
+      if (contentArea) contentArea.classList.remove('dataset-view');
+      // Clear tree UI entirely (tree list + dataset indicator)
+      const tw = document.querySelector('.tree-wrapper') as HTMLElement | null;
+      if (tw) tw.innerHTML = '';
+    } catch { /* noop */ }
+  });
 
   // React to Tree Label Mode changes from Settings menu
   coms.on('treeLabelModeChanged', (mode: unknown) => {
@@ -878,6 +1031,92 @@ function mountAriaTree(container: HTMLElement, data: TreeNode, onSelect?: (id: s
   container.appendChild(root);
   container.appendChild(indicator);
   i18n.translateDocument(document, path.resolve(__dirname));
+
+  // Add extra bottom spacing so the tree and inline variables
+  // don't feel cramped against the scroll edge
+  try {
+    const spacer = document.createElement('div');
+    spacer.className = 'tree-bottom-spacer';
+    container.appendChild(spacer);
+  } catch { /* noop */ }
+
+  // Allow switching to dataset view when indicator is clicked or activated via keyboard
+  try {
+    indicator.classList.add('is-clickable');
+    indicator.tabIndex = 0;
+    const contentArea = document.querySelector('.content') as HTMLElement | null;
+    const labelsArea = document.getElementById('labelsArea') as HTMLElement | null;
+    // Insert a disclosure arrow before the label for collapsible behavior
+    const arrow = document.createElement('span');
+    arrow.className = 'tree__disclosure';
+    indicator.insertBefore(arrow, indicator.querySelector('.tree-indicator__label'));
+    // Container to host variables below the dataset indicator, styled as a tree group
+    const varsHost = document.createElement('ul');
+    varsHost.className = 'tree__group tree-ds-vars';
+    indicator.insertAdjacentElement('afterend', varsHost);
+
+    let varsLoaded = false;
+    let varsExpanded = false;
+
+    const ensureVarsLoaded = async () => {
+      if (varsLoaded) return;
+      try {
+        const names: unknown = await ipcRenderer.invoke('get-variable-names');
+        let arr: string[] = [];
+        if (Array.isArray(names)) arr = names as string[];
+        else if (names && typeof names === 'object' && Array.isArray((names as any)[0])) arr = (names as any)[0] as string[]; // flatten legacy shape
+        varsHost.innerHTML = '';
+        for (const name of arr) {
+          const li = document.createElement('li');
+          li.className = 'tree__item';
+          li.setAttribute('role', 'treeitem');
+          const row = document.createElement('div'); row.className = 'tree__row';
+          const disc = document.createElement('span'); disc.className = 'tree__disclosure is-leaf';
+          const lab = document.createElement('span'); lab.className = 'tree__label'; lab.textContent = String(name);
+          row.appendChild(disc); row.appendChild(lab); li.appendChild(row);
+          row.addEventListener('click', () => {
+            try { varsHost.querySelectorAll('.tree__item.is-selected').forEach((el) => el.classList.remove('is-selected')); } catch {}
+            li.classList.add('is-selected');
+            if (contentArea) contentArea.classList.add('dataset-view');
+            if (labelsArea) labelsArea.textContent = String(name);
+          });
+          varsHost.appendChild(li);
+        }
+        varsLoaded = true;
+      } catch {
+        varsHost.textContent = '';
+        if (labelsArea) labelsArea.textContent = '';
+      }
+    };
+
+    const toggleVars = async () => {
+      if (!varsLoaded) await ensureVarsLoaded();
+      varsExpanded = !varsExpanded;
+      indicator.classList.toggle('is-open', varsExpanded);
+      indicator.setAttribute('aria-expanded', varsExpanded ? 'true' : 'false');
+      varsHost.style.display = varsExpanded ? 'block' : 'none';
+    };
+
+    // Clicking the indicator shows the dataset area, does NOT toggle collapse
+    indicator.addEventListener('click', (e) => {
+      e.preventDefault();
+      if (contentArea) contentArea.classList.add('dataset-view');
+    });
+    indicator.addEventListener('keydown', (e: KeyboardEvent) => {
+      if (e.key === 'Enter' || e.key === ' ') {
+        e.preventDefault();
+        if (contentArea) contentArea.classList.add('dataset-view');
+      }
+    });
+
+    // Only the disclosure arrow toggles expand/collapse of the variables list
+    arrow.addEventListener('click', (e) => { e.preventDefault(); e.stopPropagation(); void toggleVars(); });
+    arrow.addEventListener('keydown', (e: KeyboardEvent) => {
+      if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); e.stopPropagation(); void toggleVars(); }
+      if (e.key === 'ArrowRight' && !varsExpanded) { e.preventDefault(); e.stopPropagation(); void toggleVars(); }
+      if (e.key === 'ArrowLeft' && varsExpanded) { e.preventDefault(); e.stopPropagation(); void toggleVars(); }
+    });
+  } catch { /* noop */ }
 
   const renderNode = (node: TreeNode): HTMLElement => {
     const li = document.createElement('li');

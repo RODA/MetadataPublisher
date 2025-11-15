@@ -1,5 +1,6 @@
 {
   "menu.file": "Fișier",
+  "menu.file.new": "Nou",
   "menu.file.load": "Încarcă fișier de metadate",
   "menu.file.loadtitle": "Încarcă un set de date sau metadate",
   "menu.file.loadfilter": "Fișiere acceptate (XML, SAV, POR, DTA, RDS, XPT, XLSX)",

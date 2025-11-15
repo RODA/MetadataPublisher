@@ -41,11 +41,12 @@ body, body *, input, select, textarea, button {
 :root {
     --toolbar-height: 40px;
     --tree-width: 250px;
-    --splitter-width: 2px;
+    --splitter-width: 2px; /* unified splitter thickness */
     --tree-min-width: 200px;
     --meta-min-width: 300px;
     --panel-bg: #eeeeee;
     --border-color: #898989;
+    --splitter-color: #b5b5b5;
 }
 
 html, body {

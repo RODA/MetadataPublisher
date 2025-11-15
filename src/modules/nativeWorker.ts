@@ -129,7 +129,7 @@ export class NativeRWorker {
     const id = this.nextId++;
     return new Promise((resolve, reject) => {
       this.pending.set(id, { resolve: (_v: unknown) => resolve(), reject });
-      const wrapped = `try(({ ${expr} ; cat(jsonlite::toJSON(list(id=${id},status=\"ok\"), auto_unbox=TRUE),"\\n") }), silent=TRUE)`;
+      const wrapped = `try(({ ${expr} ; cat(jsonlite::toJSON(list(id=${id},status = "ok"), auto_unbox=TRUE),"\\n") }), silent=TRUE)`;
       const ok = this.proc!.stdin!.write(wrapped + '\n');
       if (!ok) {
         this.pending.delete(id);
@@ -146,7 +146,7 @@ export class NativeRWorker {
     const id = this.nextId++;
     return new Promise((resolve, reject) => {
       this.pending.set(id, { resolve: (res) => resolve(String(res ?? '')), reject });
-      const wrapped = `try(({ .mp_res <- ( ${expr} ) ; cat(jsonlite::toJSON(list(id=${id},status=\"ok\",result=.mp_res), auto_unbox=TRUE),"\\n") }), silent=TRUE)`;
+      const wrapped = `try(({ .mp_res <- ( ${expr} ) ; cat(jsonlite::toJSON(list(id=${id},status="ok",result=.mp_res), auto_unbox=TRUE),"\\n") }), silent=TRUE)`;
       const ok = this.proc!.stdin!.write(wrapped + '\n');
       if (!ok) {
         this.pending.delete(id);
@@ -155,27 +155,23 @@ export class NativeRWorker {
     });
   }
 
-  private buildExpr(action: string, payload?: any): string | null {
-    switch (action) {
-      case 'load_codebook': {
-        const p = String(payload?.path || '');
-        return `normalize_codebook(DDIwR::getCodebook(${JSON.stringify(p)}))`;
-      }
-      case 'ddi_tree_elements':
-        return 'ddi_tree_elements()';
-      case 'load_dataset': {
-        const p = String(payload?.path || '');
-        const name = String(payload?.name || 'current');
-        return `import_dataset(${JSON.stringify(name)}, ${JSON.stringify(p)})`;
-      }
-      case 'describe_variable': {
-        const ds = String(payload?.dataset || 'current');
-        const v = String(payload?.variable || '');
-        return `describe_variable(${JSON.stringify(ds)}, ${JSON.stringify(v)})`;
-      }
-      default:
-        return null;
+  // Execute an R expression and return the parsed JSON result field directly
+  // Usage: pass an expression that evaluates to an R object (list/data.frame/etc.).
+  // The transport envelope is still JSON, but we do not coerce the result to string here.
+  evalRJson<T = unknown>(expr: string): Promise<T> {
+    if (!this.proc || !this.initialized) {
+      return Promise.reject(new Error('Native R session is not initialized'));
     }
+    const id = this.nextId++;
+    return new Promise<T>((resolve, reject) => {
+      this.pending.set(id, { resolve: (res) => resolve(res as T), reject });
+      const wrapped = `try(({ .mp_res <- ( ${expr} ) ; cat(jsonlite::toJSON(list(id=${id},status=\"ok\",result=.mp_res), auto_unbox=TRUE),"\\n") }), silent=TRUE)`;
+      const ok = this.proc!.stdin!.write(wrapped + '\n');
+      if (!ok) {
+        this.pending.delete(id);
+        reject(new Error('Failed to send expression to native R'));
+      }
+    });
   }
 
   stop() {

@@ -1,6 +1,9 @@
 # Attach a dedicated helper environment to keep functions off .GlobalEnv
-if (!("metadataPublisher" %in% search())) attach(NULL, name = "metadataPublisher")
-env <- as.environment("metadataPublisher")
+if (!is.element("MetadataPublisher", search())) {
+    attach(NULL, name = "MetadataPublisher")
+}
+
+env <- as.environment("MetadataPublisher")
 
 env$keep_attributes <- function(x) {
     # if it's a list or atomic with attributes
@@ -106,11 +109,19 @@ env$normalize_codebook <- function(cb) {
     # cb is expected from keep_attributes(codeBook)
     cb <- keep_attributes(cb)
     attrs <- NULL
-    if (is.list(cb) && !is.null(cb$.attributes)) { attrs <- cb$.attributes; cb$.attributes <- NULL }
+    if (is.list(cb) && !is.null(cb$.attributes)) {
+        attrs <- cb$.attributes
+        cb$.attributes <- NULL
+    }
     node <- list(name = "codeBook")
-    if (!is.null(attrs)) node$attributes <- attrs
+    if (!is.null(attrs)) {
+        node$attributes <- attrs
+    }
     node$children <- normalize_children(cb)
-    node
+    jsonlite::toJSON(
+        node
+        , auto_unbox = TRUE
+    )
 }
 
 env$make_DDI_tree <- function(root = "codeBook") {
@@ -152,51 +163,24 @@ env$make_DDI_tree <- function(root = "codeBook") {
     }
 
     # Return the node rooted at `root`
-        build_node(root, visited = character())
-}
-
-env$dataset_names <- character()
-
-env$import_dataset <- function(name = "current", path) {
-    data <- DDIwR::convert(path)
-    assign(name, data, envir = .GlobalEnv)
-    env$dataset_names <<- unique(c(env$dataset_names, name))
-    invisible(data)
-}
-
-env$list_datasets <- function() {
-    env$dataset_names
-}
-
-env$describe_variable <- function(dataset = "current", variable) {
-    if (!exists(dataset, envir = .GlobalEnv)) {
-        stop("Dataset not loaded: ", dataset)
-    }
-    data <- get(dataset, envir = .GlobalEnv)
-    if (!variable %in% names(data)) {
-        stop("Variable not found: ", variable)
-    }
-    value <- data[[variable]]
-    if (is.numeric(value)) {
-        return(list(
-            min = min(value, na.rm = TRUE),
-            max = max(value, na.rm = TRUE),
-            mean = mean(value, na.rm = TRUE),
-            sd = stats::sd(value, na.rm = TRUE),
-            n = sum(!is.na(value))
-        ))
-    }
-    if (is.factor(value) || is.character(value)) {
-        return(as.list(as.table(value)))
-    }
-    list(summary = capture.output(summary(value)))
+    build_node(root, visited = character())
 }
 
 env$ddi_tree_elements <- function() {
-    list(
-        tree = make_DDI_tree(),
-        elements = get("DDIC", envir = DDIwR::getEnv())
+    jsonlite::toJSON(
+        list(
+            tree = make_DDI_tree()
+            , elements = get("DDIC", envir = DDIwR::getEnv())
+        )
+        , auto_unbox = TRUE
     )
+}
+
+env$variable_names <- function() {
+    if (!exists("dataset", envir = .GlobalEnv)) {
+        return(jsonlite::toJSON(character(), auto_unbox = TRUE))
+    }
+    jsonlite::toJSON(names(get("dataset", envir = .GlobalEnv)), auto_unbox = TRUE)
 }
 
 # Hide the helper reference symbol to avoid polluting the workspace

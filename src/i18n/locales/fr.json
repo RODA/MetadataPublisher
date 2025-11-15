@@ -1,5 +1,6 @@
 {
   "menu.file": "Fichier",
+  "menu.file.new": "Nouveau",
   "menu.file.load": "Charger un fichier de métadonnées",
   "menu.file.loadtitle": "Charger un ensemble de données ou un fichier de métadonnées",
   "menu.file.loadfilter": "Fichiers pris en charge (XML, SAV, POR, DTA, RDS, XPT, XLSX)",

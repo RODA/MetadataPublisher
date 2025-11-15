@@ -191,9 +191,12 @@ async function loadCodebookFile(hostFilePath: string) {
                     `codeBook <- getCodebook("${utils.escapeForR(hostFilePath)}", ignore = "dataDscr", dataset = TRUE)`
                 );
 
-                const response = await nativeRWorker.evalRString(
-                    'jsonlite::toJSON(normalize_codebook(codeBook), auto_unbox = TRUE)'
-                );
+                const response = await nativeRWorker.evalRString('normalize_codebook(codeBook)');
+
+                // Optional diagnostics: dump returned JSON for debugging in development mode
+                // try {
+                //     if (development) await writeDiagnosticFile('native-codebook', response);
+                // } catch { /* noop */ }
 
                 loadedCodebook = JSON.parse(response) as JsonValue;
                 console.log('[Main] native codebook loaded, tree root', (loadedCodebook as any)?.name);
@@ -222,11 +225,13 @@ async function loadCodebookFile(hostFilePath: string) {
                     `codeBook <- getCodebook("${utils.escapeForR(rPath)}", ignore = "dataDscr", dataset = TRUE)`
                 );
 
-                const responseWB = await webR.evalRString(
-                    'jsonlite::toJSON(normalize_codebook(codeBook), auto_unbox = TRUE)'
-                );
+                const response = await webR.evalRString('normalize_codebook(codeBook)');
 
-                loadedCodebook = JSON.parse(responseWB) as JsonValue;
+                // try {
+                //     if (development) await writeDiagnosticFile('webr-codebook', response);
+                // } catch { /* noop */ }
+
+                loadedCodebook = JSON.parse(response) as JsonValue;
             }
         } else { // using WebR
             if (backendMode === 'native') {
@@ -252,9 +257,11 @@ async function loadCodebookFile(hostFilePath: string) {
                 `codeBook <- getCodebook("${utils.escapeForR(rPath)}", ignore = "dataDscr", dataset = TRUE)`
             );
 
-            const response = await webR.evalRString(
-                'jsonlite::toJSON(normalize_codebook(codeBook), auto_unbox = TRUE)'
-            );
+            const response = await webR.evalRString('normalize_codebook(codeBook)');
+
+            // try {
+            //     if (development) await writeDiagnosticFile('webr-codebook', response);
+            // } catch { /* noop */ }
 
             loadedCodebook = JSON.parse(response) as JsonValue;
         }
@@ -342,9 +349,7 @@ async function initWebR() {
         // Source local R helper(s) after R initializes
         try {
             const bundle = await (getOrBuildDDITree(async () => {
-                const combined = await webR.evalRString(
-                    'jsonlite::toJSON(ddi_tree_elements(), auto_unbox = TRUE)'
-                );
+                const combined = await webR.evalRString('ddi_tree_elements()');
                 return JSON.parse(combined) as DDIBundle;
             })) as DDIBundle;
 
@@ -400,9 +405,7 @@ async function initializeRBackend() {
 
     if (nativeInitResult === 'ready' && nativeRscriptPath) {
         try {
-            const combined = await nativeRWorker.evalRString(
-                'jsonlite::toJSON(ddi_tree_elements(), auto_unbox = TRUE)'
-            );
+            const combined = await nativeRWorker.evalRString('ddi_tree_elements()');
             const bundle = JSON.parse(combined) as DDIBundle;
             dditree = bundle.tree;
             ddielements = bundle.elements;
@@ -528,6 +531,46 @@ function setupIPC() {
     try {
         ipcMain.handle('get-xmlcodebook', () => loadedCodebook);
         ipcMain.handle('get-ddi-elements', () => ddielements);
+        ipcMain.handle('get-variable-names', async () => {
+            try {
+                const backendMode = settings.get('backendMode');
+                if (backendMode === 'native') {
+                    const init = await ensureNativeRInitialized();
+                    if (init === 'ready') {
+                        const payload = await nativeRWorker.evalRString('variable_names()');
+                        const arr = JSON.parse(payload) as unknown;
+                        return Array.isArray(arr) ? (arr as string[]) : [];
+                    }
+                }
+                await ensureWebRInitialized();
+                const payloadWB = await webR.evalRString('variable_names()');
+                const arrWB = JSON.parse(payloadWB) as unknown;
+                return Array.isArray(arrWB) ? (arrWB as string[]) : [];
+            } catch {
+                return [] as string[];
+            }
+        });
+        // Dataset split proportions: left and top as fractions
+        ipcMain.handle('get-dataset-split', () => {
+            let left = 0.3, top = 0.5;
+            try {
+                const v = settings.get('dsSplit') as any;
+                if (v && typeof v === 'object') {
+                    const lf = Number(v.left); if (!Number.isNaN(lf) && lf > 0 && lf < 1) left = lf;
+                    const tf = Number(v.top);  if (!Number.isNaN(tf) && tf > 0 && tf < 1) top = tf;
+                }
+            } catch { /* noop */ }
+            return { left, top };
+        });
+        ipcMain.on('set-dataset-split', (_event, leftFrac: unknown, topFrac: unknown) => {
+            let left = Number(leftFrac); let top = Number(topFrac);
+            if (Number.isFinite(left) && Number.isFinite(top) && left > 0 && left < 1 && top > 0 && top < 1) {
+                // round to 3 decimals before persisting
+                const round3 = (v: number) => Math.round(v * 1000) / 1000;
+                left = round3(left); top = round3(top);
+                try { settings.set('dsSplit', { left, top }); } catch { /* noop */ }
+            }
+        });
         // Settings fetchers
         ipcMain.handle('get-tree-label-mode', () => {
             const v = settings.get('treeLabelMode');
@@ -558,6 +601,19 @@ function setupIPC() {
 
 function buildMainMenuTemplate(): MenuItemConstructorOptions[] {
     const fileSubmenu: MenuItemConstructorOptions[] = [
+        { // New document (reset)
+            label: i18n.t('menu.file.new'),
+            accelerator: 'CommandOrControl+N',
+            click: async () => {
+                try {
+                    // Clear current loaded codebook and notify renderers to reset UI
+                    loadedCodebook = null;
+                    BrowserWindow.getAllWindows().forEach((win) => {
+                        if (!win.isDestroyed()) win.webContents.send('newDocument');
+                    });
+                } catch { /* noop */ }
+            }
+        },
         { // Load
             label: i18n.t('menu.file.load'),
             accelerator: 'CommandOrControl+L',
@@ -722,6 +778,24 @@ async function findNativeRscript(): Promise<string | null> {
     });
 }
 
+// Persist and restore window size
+function readWindowBounds(): { width: number; height: number } | null {
+    try {
+        const v = settings.get('windowBounds') as any;
+        const w = Number(v?.width) || 0;
+        const h = Number(v?.height) || 0;
+        if (w > 400 && h > 300) return { width: w, height: h };
+    } catch { /* noop */ }
+    return null;
+}
+
+function saveWindowBounds(win: BrowserWindow) {
+    try {
+        const { width, height } = win.getBounds();
+        settings.set('windowBounds', { width, height });
+    } catch { /* noop */ }
+}
+
 app.whenReady().then(async () => {
   // Initialize i18n with saved language or system locale (best-effort)
     try {
@@ -748,7 +822,14 @@ app.whenReady().then(async () => {
         // console.log('[Main] Native Rscript not found; falling back to WebR for codebook loading');
     // }
 
+    const saved = readWindowBounds();
     createMainWindow();
+    if (saved) {
+        try { mainWindow.setSize(saved.width, saved.height); } catch { /* noop */ }
+    }
+    try {
+        mainWindow.on('resize', () => saveWindowBounds(mainWindow));
+    } catch { /* noop */ }
     setupIPC();
 
     initializeRBackend().catch((error) => {
