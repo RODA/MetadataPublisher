@@ -199,7 +199,8 @@ async function loadCodebookFile(hostFilePath: string) {
                 // } catch { /* noop */ }
 
                 loadedCodebook = JSON.parse(response) as JsonValue;
-                console.log('[Main] native codebook loaded, tree root', (loadedCodebook as any)?.name);
+
+                // console.log('[Main] native codebook loaded, tree root', (loadedCodebook as any)?.name);
 
             } catch (error: any) {
                 console.error('[Main] native codebook load failed', error);
@@ -548,6 +549,36 @@ function setupIPC() {
                 return Array.isArray(arrWB) ? (arrWB as string[]) : [];
             } catch {
                 return [] as string[];
+            }
+        });
+        ipcMain.handle('describe-variable', async (_event, variableName: unknown) => {
+            const name = typeof variableName === 'string' ? variableName : '';
+            if (!name) return null;
+            const command = `describe_variable("${utils.escapeForR(name)}")`;
+            const parsePayload = (raw: string) => {
+                try {
+                    const parsed = JSON.parse(raw) as unknown;
+                    // console.log(parsed);
+                    return parsed;
+                } catch {
+                    return null;
+                }
+            };
+            try {
+                const backendMode = settings.get('backendMode');
+                if (backendMode === 'native') {
+                    const init = await ensureNativeRInitialized();
+                    if (init === 'ready') {
+                        const payload = await nativeRWorker.evalRString(command);
+                        const parsed = parsePayload(payload);
+                        if (parsed) return parsed;
+                    }
+                }
+                await ensureWebRInitialized();
+                const payloadWB = await webR.evalRString(command);
+                return parsePayload(payloadWB);
+            } catch {
+                return null;
             }
         });
         // Dataset split proportions: left and top as fractions

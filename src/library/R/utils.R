@@ -109,14 +109,28 @@ env$normalize_codebook <- function(cb) {
     # cb is expected from keep_attributes(codeBook)
     cb <- keep_attributes(cb)
     attrs <- NULL
+    extra <- NULL
+
     if (is.list(cb) && !is.null(cb$.attributes)) {
         attrs <- cb$.attributes
         cb$.attributes <- NULL
     }
+
+    if (is.list(cb) && !is.null(cb$.extra)) {
+        extra <- cb$.extra
+        cb$.extra <- NULL
+    }
+
     node <- list(name = "codeBook")
+
+    if (!is.null(extra)) {
+        node$dataset_missing <- isTRUE(extra$dataset_missing)
+    }
+
     if (!is.null(attrs)) {
         node$attributes <- attrs
     }
+
     node$children <- normalize_children(cb)
     jsonlite::toJSON(
         node
@@ -181,6 +195,149 @@ env$variable_names <- function() {
         return(jsonlite::toJSON(character(), auto_unbox = TRUE))
     }
     jsonlite::toJSON(names(get("dataset", envir = .GlobalEnv)), auto_unbox = TRUE)
+}
+
+env$describe_variable <- function(name, wt = NULL) {
+    options(width = 200)  # ensure wide output for wtable
+
+    if (!is.null(wt) && !identical(variable, wt)) {
+        wt <- dataset[[wt]]
+    }
+
+    variable <- dataset[[name]]
+
+    # "char" just character
+    # "catchar": categorical with character codes
+    # "num": pure numeric
+    # "numcat": numeric with few values, can be interpreted as categorical
+    # "cat": pure categorical
+    # "catnum": categorical with many numeric codes, can be interpreted as numeric
+    ctype <- DDIwR::checkType(variable)
+
+    typesplit <- NULL
+
+    if (grepl("char", ctype)) {
+        typesplit <- c(typesplit, "character")
+    }
+
+    if (grepl("num", ctype)) {
+        typesplit <- c(typesplit, "numeric")
+    }
+
+    if (grepl("cat", ctype)) {
+        typesplit <- c(typesplit, "categorical")
+    }
+
+    # declared or inferred measurement level, possible values:
+    # "nominal", "ordinal", "interval", "ratio", "discrete", "continuous", "metric", "quantitative", "categorical"
+    # or any valid combination of both, e.g., "categorical, nominal"
+    # measmnt <- declared::measurement(variable)
+
+    result <- list(
+        type = typesplit
+        , na_values = declared::missing_values(variable)
+        , na_range = declared::missing_range(variable)
+        , measurement = declared::measurement(variable)
+        , numeric = admisc::possibleNumeric(variable)
+    )
+
+    labels <- attr(variable, "labels", exact = TRUE)
+
+    if (!is.null(labels) && length(labels) > 0) {
+        result$categories <- list(
+            values = unname(labels)
+            , labels = names(labels)
+        )
+    }
+
+    if (is.element("categorical", typesplit)) {
+        unweighted_table <- declared::wtable(variable)
+        output <- capture.output(unweighted_table)
+        toprint <- attr(
+            unweighted_table
+            , "toprint"
+            , exact = TRUE
+        )
+
+        attr(toprint, "labels") <- rep("", length(unweighted_table))
+        attr(unweighted_table, "toprint") <- toprint
+        outputnolab <- capture.output(unweighted_table)
+
+        result$unweighted_table = c(
+            list(
+                output = paste(
+                    output[-range(seq(length(output)))]
+                    , collapse = "\n"
+                )
+                , output_nolabels = paste(
+                    outputnolab[-range(seq(length(outputnolab)))]
+                    , collapse = "\n"
+                )
+                , values = attr(toprint, "values")
+                , names = names(unweighted_table)
+            )
+            , as.list(toprint)
+        )
+
+        if (!is.null(wt)) {
+            weighted_table <- declared::wtable(
+                variable
+                , wt = wt
+            )
+            output <- capture.output(weighted_table)
+            toprint <- attr(
+                weighted_table
+                , "toprint"
+                , exact = TRUE
+            )
+
+            attr(toprint, "labels") <- rep("", length(weighted_table))
+            attr(weighted_table, "toprint") <- toprint
+            outputnolab <- capture.output(weighted_table)
+
+            result$weighted_table = c(
+                list(
+                    output = paste(
+                        output[-range(seq(length(output)))]
+                        , collapse = "\n"
+                    )
+                    , output_nolabels = paste(
+                        outputnolab[-range(seq(length(outputnolab)))]
+                        , collapse = "\n"
+                    )
+                    , values = attr(toprint, "values")
+                    , names = names(weighted_table)
+                )
+                , as.list(toprint)
+            )
+        }
+    }
+
+    if (is.element("numeric", typesplit)) {
+        unweighted_summary <- c(
+            declared::wsummary(variable)[c(1:3, 5, 6, 4)]
+            , St.Dev. = declared::wsd(variable)
+        )
+
+        result$unweighted_summary = list(
+            values = as.vector(unweighted_summary)
+            , names = names(unweighted_summary)
+        )
+
+        if (!is.null(wt)) {
+            weighted_summary <- c(
+                declared::wsummary(variable, wt = wt)[c(1:3, 5, 6, 4)]
+                , St.Dev. = declared::wsd(variable, wt = wt)
+            )
+
+            result$weighted_summary = list(
+                values = as.vector(weighted_summary)
+                , names = names(weighted_summary)
+            )
+        }
+    }
+
+    return(jsonlite::toJSON(result))
 }
 
 # Hide the helper reference symbol to avoid polluting the workspace

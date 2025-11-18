@@ -11,4 +11,5 @@ export interface RenderUtils {
     clearTooltip: (anchor: HTMLElement) => void;
     addHighlight: (target: HTMLElement, kind?: 'field' | 'radio') => void;
     clearHighlight: (target: HTMLElement) => void;
+    makeCheckbox: (isMissing: boolean) => HTMLDivElement;
 }

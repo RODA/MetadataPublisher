@@ -1,5 +1,11 @@
 /* Page-specific styles */
 
+:root {
+  --tree-group-indent: 16px;
+  --tree-dataset-icon-width: 27px;
+  --tree-indicator-gap: 8px;
+}
+
 /* App grid: top toolbar + content area */
 .app {
   display: grid;
@@ -11,7 +17,7 @@
 /* Three-column content: tree | splitter | metadata */
 .content {
   display: grid;
-  grid-template-columns: var(--tree-width, 250px) var(--splitter-width, 2px) 1fr;
+  grid-template-columns: minmax(var(--tree-min-width, 200px), var(--tree-width, 250px)) var(--splitter-width, 2px) 1fr;
   min-height: 0;
 }
 
@@ -38,7 +44,7 @@
 .tree-area {
   background: #c5e2d0d7;
   border-right: 0;
-  padding: 8px 8px 40px 8px; /* extra bottom space for scroll buffer */
+  padding: 8px 0 40px 8px;
   overflow: auto;
   min-width: var(--tree-min-width, 200px);
   display: flex;
@@ -51,19 +57,13 @@
   display: flex;
   flex-direction: column;
   --tree-disclosure-half: 10px;
-}
-
-/* Ensure extra scroll space at bottom regardless of last child */
-.tree-wrapper::after {
-  content: '';
-  display: block;
-  flex: 0 0 30px; /* fixed spacer height */
+  padding-right: 8px;
 }
 
 .tree-indicator {
   display: flex;
   align-items: center;
-  gap: 8px;
+  gap: var(--tree-indicator-gap, 8px);
   padding-left: 4px;
   margin-top: 10px;
   margin-bottom: 0; /* no extra gap above children */
@@ -72,7 +72,7 @@
 .tree-indicator.is-clickable { cursor: pointer; }
 
 .tree-indicator__icon {
-  width: 27px;
+  width: var(--tree-dataset-icon-width, 27px);
   height: 23px;
   flex-shrink: 0;
   transform: translateX(calc(var(--tree-disclosure-half, 10px) - 50%));
@@ -127,12 +127,12 @@
   position: absolute;
   left: 50%;
   top: 50%;
-  width: var(--splash-width, 440px);
+  width: var(--splash-width, 375px);
   height: var(--splash-height, 300px);
   transform: translate(-50%, -50%);
-  background: url('../assets/stats.png') center center no-repeat;
+  background: url('../assets/statistics.svg') center center no-repeat;
   background-size: contain; /* keep intrinsic aspect ratio */
-  opacity: 0.7;
+  opacity: 0.9;
   filter: drop-shadow(0 0 12px rgba(0, 0, 0, 0.15));
   pointer-events: none;
   border-radius: 6px;
@@ -174,8 +174,8 @@
 
 .drop-area .metadata-pulse .pulse-icon {
   position: relative;
-  width: 72px;
-  height: 72px;
+  width: 60px;
+  height: 60px;
   border-radius: 50%;
   background: rgba(128, 0, 32, 0.45);
   display: inline-flex;
@@ -183,7 +183,7 @@
   justify-content: center;
   color: #fff;
   font-weight: 600;
-  font-size: 32px;
+  font-size: 25px;
 }
 
 .drop-area .metadata-pulse .pulse-icon::before,
@@ -255,31 +255,73 @@
   width: 100%;
   height: 100%;
 }
-.content.dataset-view .metadata-area { display: none; }
-.content.dataset-view .dataset-container { display: block; }
+
+.data-editor-area {
+  display: none; /* hidden by default */
+  background: #c5e2d0d7;
+  min-height: 0;
+  overflow: auto;
+  grid-column: 3;
+  grid-row: 1;
+  width: 100%;
+  height: 100%;
+  padding: 8px 12px;
+  box-sizing: border-box;
+}
+
+.content.dataset-view .metadata-area,
+.content.data-editor-view .metadata-area {
+  display: none;
+}
+
+.content.dataset-view .dataset-container {
+  display: block;
+}
+
+.content.data-editor-view .dataset-container {
+  display: none;
+}
+
+.content.data-editor-view .data-editor-area {
+  display: block;
+}
 
 /* Dataset area grid */
+
 .dataset-area {
   display: grid;
-  /* Use the same splitter thickness as the main app splitter */
-  grid-template-rows: var(--ds-top-height, 50%) var(--splitter-width, 2px) 1fr;
-  grid-template-columns: 1fr; /* single column: labels above, stats below */
+  grid-template-columns: minmax(var(--ds-left-min, 320px), var(--ds-left-width, 70%)) var(--splitter-width, 2px) minmax(var(--ds-right-min, 280px), 1fr);
   column-gap: 0;
-  row-gap: 0;
   width: 100%;
   height: 100%;
 }
 
+.dataset-area .left-panel {
+  display: grid;
+  grid-template-rows: var(--ds-top-height, 50%) var(--splitter-width, 2px) 1fr;
+  row-gap: 0;
+  width: 100%;
+  height: 100%;
+  overflow: hidden;
+}
+
 /* Dataset subpanels placement */
-#labelsArea    { grid-row: 1; grid-column: 1; overflow: auto; padding: 8px 12px; }
+#variableArea  { grid-row: 1; grid-column: 1; overflow: auto; padding: 8px 12px; }
 #dsSplitterH   {
   grid-row: 2;
   grid-column: 1;
   margin: 0;
   box-sizing: border-box;
-  height: var(--splitter-width, 2px); /* lock to same thickness as main splitter */
+  height: var(--splitter-width, 2px);
 }
-#statsArea     { grid-row: 3; grid-column: 1; overflow: auto; padding: 8px 12px; }
+#statsArea     { grid-row: 3; grid-column: 1; overflow: hidden; padding: 8px 12px; display: flex; height: 100%; min-height: 0; }
+#dsSplitterV   {
+  grid-row: 1 / span 3;
+  grid-column: 2;
+  box-sizing: border-box;
+  width: var(--splitter-width, 2px);
+}
+#labelsArea    { grid-row: 1 / span 3; grid-column: 3; overflow: auto; padding: 8px 12px; }
 
 /* Variables list styling */
 .variables-area .var-list { list-style: none; padding: 0; margin: 0; }
@@ -300,11 +342,23 @@
   overflow: hidden;
   text-overflow: ellipsis;
 }
-.variables-area .var-btn:hover { background: rgba(128, 0, 32, 0.08); }
-.variables-area .var-btn.is-selected { background: rgba(128, 0, 32, 0.22); }
+.variables-area .var-btn:hover { background: #4ca67b3a; }
+.variables-area .var-btn.is-selected { background: #4ca67b9c; }
 
 /* Variables list under dataset indicator in the tree */
-.tree-ds-vars { margin: 0 0 8px 0; padding-left: 0; display: none; }
+.tree-ds-vars { margin: 0 0 8px 0; display: none; }
+.tree-ds-children { margin: 0 0 8px 0; display: none; }
+.tree__group.tree-ds-children {
+  padding-left: calc(var(--tree-group-indent, 16px) + var(--tree-dataset-icon-width, 27px) + var(--tree-indicator-gap, 8px));
+}
+
+/*
+No extra indent for the variable names
+Now their labels begin exactly where the label "Variables" begins
+*/
+.tree__group.tree-ds-vars {
+  padding-left: 0;
+}
 
 /* Disclosure arrow for dataset indicator */
 .tree-indicator .tree__disclosure {
@@ -315,8 +369,8 @@
 
 /* Hover/selected visuals for inline variable items */
 /* Apply to the row only so hover doesn't override selection */
-.tree-ds-vars .tree__row:hover { background: rgba(128, 0, 32, 0.08); }
-.tree-ds-vars .tree__item.is-selected > .tree__row { background: rgba(128, 0, 32, 0.22); }
+.tree-ds-vars .tree__row:hover  { background: #4ca67b3a; }
+.tree-ds-vars .tree__item.is-selected > .tree__row { background: #4ca67b9c; }
 .tree-ds-vars .var-list { list-style: none; padding: 0; margin: 0; }
 .tree-ds-vars .var-item { margin: 0; }
 .tree-ds-vars .var-btn {
@@ -324,15 +378,15 @@
   padding: 2px 4px; margin: 0; background: transparent; border: none; color: inherit; cursor: pointer;
   font-size: inherit; line-height: 1.4; white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
 }
-.tree-ds-vars .var-btn:hover { background: rgba(128, 0, 32, 0.08); }
-.tree-ds-vars .var-btn.is-selected { background: rgba(128, 0, 32, 0.22); }
+.tree-ds-vars .var-btn:hover { background: #4ca67b3a; }
+.tree-ds-vars .var-btn.is-selected { background: #4ca67b9c; }
 
 /* Dataset splitters styling */
 .ds-splitter-h { cursor: row-resize; }
+.ds-splitter-v { cursor: col-resize; }
 
 
 .splitter {
-  cursor: col-resize;
   background-color: var(--splitter-color, #b5b5b5);
   box-shadow: none !important;
 }
@@ -340,13 +394,391 @@
 /* Orientation-specific splitter visuals (match main splitter) */
 .splitter[aria-orientation="vertical"] {
   background: var(--splitter-color, #b5b5b5);
+  cursor: col-resize;
 }
 .splitter[aria-orientation="horizontal"] {
   background: var(--splitter-color, #b5b5b5);
+  cursor: row-resize;
 }
 
 /* Ensure adjacent panels don't introduce visual seams */
-#labelsArea, #statsArea { background: transparent; }
+#labelsArea, #statsArea {
+  background: transparent;
+  padding: 6px;
+}
+
+.labels-area__message {
+  margin: 4px 0 0 0;
+  color: #3f4d63;
+  font-size: 0.9rem;
+}
+
+.ds-labels-table {
+  width: 100%;
+  border-collapse: collapse;
+  font-size: 0.9rem;
+  margin-top: 6px;
+}
+
+.ds-labels-table th,
+.ds-labels-table td {
+  /* border-bottom: 1px solid rgba(0, 0, 0, 0.12); */
+  padding: 4px 4px;
+  text-align: left;
+  vertical-align: middle;
+}
+
+.ds-labels-table__missing {
+  width: 20px;
+  min-width: 20px;
+  max-width: 20px;
+  text-align: center !important;
+  vertical-align: middle !important;
+  padding-left: 0px !important;
+}
+
+.ds-labels-table thead .ds-labels-table__missing {
+  position: relative;
+  left: 2px;
+}
+
+.ds-labels-table__value {
+  width: auto;
+  min-width: var(--ds-value-column-width, 45px);
+  max-width: var(--ds-value-column-width, 45px);
+}
+
+.ds-labels-table__label {
+  width: auto;
+}
+
+.ds-labels-range-controls {
+  display: flex;
+  align-items: center;
+  gap: 16px;
+  margin-top: 12px;
+  font-size: 0.9rem;
+  padding-left: 3px;
+  padding-right: 5px;
+}
+
+.ds-labels-range-controls--disabled {
+  opacity: 0.45;
+  pointer-events: none;
+}
+
+.ds-labels-range-checkbox {
+  display: flex;
+  align-items: center;
+  position: relative;
+  top: 7px;
+  gap: 8px;
+  /* color: #3f4d63; */
+  /* font-weight: 500; */
+}
+
+.ds-labels-range-label {
+  display: inline-flex;
+  align-items: center;
+}
+
+.ds-labels-range-inputs {
+  display: flex;
+  gap: 16px;
+  align-items: center;
+}
+
+.ds-labels-range-inputs__item {
+  display: flex;
+  flex-direction: column;
+  /* align-items: center; */
+  /* font-size: 0.8rem; */
+  /* color: #3f4d63; */
+}
+
+.ds-labels-range-input {
+  margin-top: 2px;
+  width: 75px;
+}
+
+.ds-labels-range-inputs--disabled {
+  opacity: 0.4;
+}
+
+/* Dataset statistics area */
+.ds-stats-layout {
+  display: flex;
+  gap: 12px;
+  align-items: flex-start;
+  flex: 1;
+  min-height: 0;
+}
+
+.ds-stats-options {
+  flex: 0 0 150px;
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+
+.ds-stats-options__heading {
+  margin: 8px 0 2px 0;
+  font-size: 0.82rem;
+  font-weight: 600;
+  color: #2f4158;
+  text-transform: uppercase;
+  letter-spacing: 0.02em;
+}
+
+.ds-stats-options__heading:first-child {
+  margin-top: 0;
+}
+
+.ds-stats-checkbox {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  font-size: 0.9rem;
+  color: #1f2b3c;
+  cursor: pointer;
+  margin-bottom: 3px;
+}
+
+.ds-stats-checkbox .custom-checkbox {
+  top: 2px;
+  left: 2px;
+  flex-shrink: 0;
+}
+
+.ds-stats-checkbox__text {
+  flex: 1;
+  position: relative;
+  top: 2px;
+}
+
+.ds-stats-checkbox.is-disabled {
+  opacity: 0.45;
+  cursor: default;
+}
+
+.ds-stats-content {
+  flex: 1;
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  min-width: 0;
+  height: 100%;
+  min-height: 0;
+  margin-left: 15px;
+}
+
+.ds-stats-section {
+  background: rgba(255, 255, 255, 0.55);
+  border-radius: 6px;
+  padding: 8px 10px;
+  box-shadow: inset 0 0 0 1px rgba(0, 0, 0, 0.03);
+}
+
+.ds-stats-section--frequencies {
+  flex: 1;
+  min-height: 0;
+  max-height: 100%;
+  overflow-y: auto;
+  display: flex;
+  flex-direction: column;
+}
+
+.ds-stats-section__title {
+  margin: 0 0 8px 0;
+  font-size: 0.95rem;
+  color: #1c2a3b;
+}
+
+.ds-stats-summary {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(57px, 1fr));
+  gap: 6px 10px;
+}
+
+.ds-stats-summary__item {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  padding: 6px 8px;
+  border-radius: 4px;
+  background: rgba(255, 255, 255, 0.65);
+}
+
+.ds-stats-summary__label {
+  font-size: 0.78rem;
+  color: #4c5b6f;
+}
+
+.ds-stats-summary__value {
+  font-size: 0.95rem;
+  font-variant-numeric: tabular-nums;
+  color: #101722;
+}
+
+.ds-stats-output {
+  margin: -5px 0 0 0;
+  padding: 0px 10px;
+  border-radius: 4px;
+  background: transparent;
+  color: #101722;
+  font-family: 'Roboto Mono', 'SFMono-Regular', Consolas, 'Liberation Mono', Menlo, monospace;
+  font-size: 0.85rem;
+  white-space: pre;
+  width: 100%;
+  max-width: 100%;
+  overflow-x: auto;
+  overflow-y: auto;
+  box-sizing: border-box;
+  flex: 1;
+  min-height: 0;
+}
+
+.ds-stats-table {
+  width: 100%;
+  border-collapse: separate;
+  border-spacing: 0;
+  font-size: 0.9rem;
+  table-layout: auto;
+}
+
+.ds-stats-table th,
+.ds-stats-table td {
+  border-bottom: 1px solid rgba(0, 0, 0, 0.1);
+  padding: 3px 4px;
+  font-variant-numeric: tabular-nums;
+}
+
+.ds-stats-table__value {
+  width: 56px;
+  text-align: left;
+  white-space: nowrap;
+}
+
+.ds-stats-table__label {
+  width: 32%;
+  text-align: left;
+  word-break: break-word;
+}
+
+.ds-stats-table__cases {
+  width: auto;
+  text-align: left;
+}
+
+.ds-stats-table__metric {
+  text-align: right;
+}
+
+.ds-stats-table tbody tr:last-child td {
+  border-bottom: none;
+}
+
+.ds-stats-table__cases-wrapper {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+}
+.ds-stats-bar-area {
+  flex: 1;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+}
+
+.ds-stats-table__cases-value {
+  font-weight: 400;
+  color: #122032;
+  min-width: 64px;
+}
+
+.ds-stats-bar {
+  width: 100%;
+  height: 16px;
+  background: transparent;
+  overflow: hidden;
+  flex: 1;
+}
+
+.ds-stats-bar__fill {
+  height: 100%;
+  background: #4ca67b;
+  display: block;
+  min-width: 2px;
+}
+.ds-stats-bar__percent {
+  font-weight: 400;
+  font-size: 0.85rem;
+  color: #10221c;
+  min-width: 48px;
+  text-align: left;
+  margin-left: 8px;
+}
+
+.custom-checkbox {
+  display: inline-block;
+  width: 14px;
+  height: 14px;
+  position: relative;
+  top: 2px;
+  left: 2px;
+  background-color: #fff;
+  border: 1px solid #777777;
+  border-radius: 0.1em;
+  box-sizing: border-box;
+  overflow: visible;
+  cursor: pointer;
+}
+
+.custom-checkbox--disabled {
+  opacity: 0.4;
+  cursor: not-allowed;
+  pointer-events: none;
+}
+
+.custom-checkbox[aria-checked="true"] {
+  background-color: var(--checkbox-color, #4ca67b);
+  border-color: #777777;
+}
+
+.custom-checkbox[data-fill="false"][aria-checked="true"] {
+  background-color: #fff;
+}
+
+.custom-checkbox svg {
+  width: calc(100% + 2px);
+  height: calc(100% + 2px);
+  fill: none;
+  pointer-events: none;
+}
+
+.tick-mark {
+  display: none;
+  stroke: #000;
+  stroke-width: 13;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+
+.custom-checkbox[aria-checked="true"] .tick-mark {
+  display: block;
+}
+
+.ds-labels-table__input {
+  width: 100%;
+  box-sizing: border-box;
+  border: 1px solid #b5c2d1;
+  border-radius: 3px;
+  padding: 2px 4px;
+  font-size: 0.9rem;
+  background: #fff;
+}
 
 .metadata-end-spacer {
   height: 48px;

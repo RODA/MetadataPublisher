@@ -28,12 +28,22 @@
     font-display: swap;
 }
 
+/* Roboto Mono for code/parsing output */
+@font-face {
+    font-family: 'Roboto Mono';
+    src: url('../assets/fonts/Roboto_Mono/RobotoMono-Regular.ttf') format('truetype');
+    font-weight: 400;
+    font-style: normal;
+    font-display: swap;
+}
+
 html, body {
     font-family: 'Inter', ui-sans-serif, system-ui, -apple-system, 'Segoe UI', Roboto, Helvetica, Arial, 'Noto Sans', 'Liberation Sans', sans-serif;
 }
 
 /* Enforce Inter everywhere in the app (UI, forms, content) */
-body, body *, input, select, textarea, button {
+/* Allow explicitly-set fonts (e.g., Roboto Mono) to override these global defaults */
+body, input, select, textarea, button {
     font-family: 'Inter', ui-sans-serif, system-ui, -apple-system, 'Segoe UI', Roboto, Helvetica, Arial, 'Noto Sans', 'Liberation Sans', sans-serif !important;
 }
 
@@ -41,12 +51,14 @@ body, body *, input, select, textarea, button {
 :root {
     --toolbar-height: 40px;
     --tree-width: 250px;
+    --tree-right-padding: 8px;
     --splitter-width: 2px; /* unified splitter thickness */
     --tree-min-width: 200px;
     --meta-min-width: 300px;
     --panel-bg: #eeeeee;
     --border-color: #898989;
     --splitter-color: #b5b5b5;
+    --ds-value-column-width: 45px;
 }
 
 html, body {

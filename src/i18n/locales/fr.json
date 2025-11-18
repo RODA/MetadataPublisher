@@ -40,6 +40,8 @@
   "page.main.title": "Metadata Publisher",
   "page.main.body": "Un outil pour documenter et publier des métadonnées utilisant la norme DDI Codebook.",
   "page.main.dataset": "Connexion à l'ensemble de données",
+  "page.main.dataEditor": "Éditeur de données",
+  "page.main.variables": "Variables",
   "page.main.drop.title": "Déposez ou sélectionnez un fichier de (méta)données",
   "page.main.drop.body": "Faites glisser un fichier compatible ou utilisez Fichier > Charger... pour modifier ses métadonnées. Formats pris en charge :",
   "page.main.drop.formats": "XML, SPSS (.sav, .por), Stata (.dta), R (.rds), SAS (.sas7bdat), Excel (.xls, .xlsx).",

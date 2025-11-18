@@ -23,16 +23,21 @@
 /* Hover and selection visuals (consistent with inline variable list) */
 /* Apply visuals to the row only, so parents don't highlight when hovering children */
 .tree__row:hover {
-  background: rgba(128, 0, 32, 0.08);
+  background: #4ca67b3a;
 }
 .tree__item.is-selected > .tree__row {
-  background: rgba(128, 0, 32, 0.22);
+  background: #4ca67b9c;
 }
 
 .tree__group {
   list-style: none;
   margin: 0;
   padding-left: 16px; /* indentation */
+}
+
+.tree__group > .tree__item:first-child,
+.tree > .tree__item:first-child {
+  margin-top: 4px;
 }
 
 .tree__row {

@@ -4,6 +4,8 @@ import { cover } from '../modules/cover';
 import { contextBridge, ipcRenderer } from 'electron';
 import { i18n } from '../i18n';
 import * as path from 'path';
+import { renderutils } from '../library/renderutils';
+import { utils } from '../library/utils';
 
 coms.on('addCover', (text: unknown) => {
   try {
@@ -21,6 +23,49 @@ export {};
 let FULL_PATH_RENDERING = false;
 let DEBUG_LABELS = false;
 let AVOID_DATA_DSCR = true;
+let labelsArea: HTMLElement | null = null;
+let statsArea: HTMLElement | null = null;
+
+const statsColumnDefs: { key: StatsColumnKey; label: string }[] = [
+  { key: 'cpd', label: 'Cumulative' },
+];
+
+const summaryFieldDefs: { key: SummaryFieldKey; label: string; summaryKey: string }[] = [
+  { key: 'min', label: 'Minimum', summaryKey: 'Min.' },
+  { key: 'q1', label: '1st Quartile', summaryKey: '1st Qu.' },
+  { key: 'median', label: 'Median', summaryKey: 'Median' },
+  { key: 'q3', label: '3rd Quartile', summaryKey: '3rd Qu.' },
+  { key: 'max', label: 'Maximum', summaryKey: 'Max.' },
+  { key: 'mean', label: 'Mean', summaryKey: 'Mean' },
+  { key: 'stddev', label: 'Standard deviation', summaryKey: 'St.Dev.' },
+];
+
+const statsOptions: StatsOptions = {
+  weighted: false,
+  rOutput: false,
+  validMode: false,
+  showBarChart: true,
+  showLabels: true,
+  showPercent: true,
+  showMissing: true,
+  columns: {
+    cpd: false,
+  },
+  summary: {
+    min: true,
+    q1: true,
+    median: true,
+    q3: true,
+    max: true,
+    mean: true,
+    stddev: true,
+  },
+};
+
+const statsState: { currentVar: string | null; data: VariableStatsDetails | null } = {
+  currentVar: null,
+  data: null,
+};
 
 // i18n: initialize with whatever main chose (will be synced shortly)
 try {
@@ -68,7 +113,10 @@ function initSplitter() {
   const LS_KEY = 'mp-left-width';
   const root = document.documentElement;
   const content = document.querySelector('.content') as HTMLElement | null;
+  const treeArea = document.querySelector('.tree-area') as HTMLElement | null;
   const splitter = document.getElementById('splitter') as HTMLElement | null;
+  const DATASET_MIN_WIDTH = 320 + 280 + 4;
+
   if (!content || !splitter) return;
 
   const getCssVarPx = (name: string): number => {
@@ -80,7 +128,6 @@ function initSplitter() {
     root.style.setProperty('--tree-width', `${px}px`);
   };
 
-  // Restore saved width if present
   try {
     const saved = localStorage.getItem(LS_KEY);
     if (saved) setTreeWidth(parseFloat(saved));
@@ -88,27 +135,48 @@ function initSplitter() {
 
   const defaultLeft = getCssVarPx('--tree-width');
   const splitterWidth = getCssVarPx('--splitter-width') || 3;
-  const getMinLeft = () => getCssVarPx('--tree-min-width') || 200;
-  const getMinMeta = () => getCssVarPx('--meta-min-width') || 260;
+  const getScrollReserve = () => {
+    if (!treeArea) return 0;
+    // Only reserve extra space if actual scrollbars are present (content overflows).
+    if (treeArea.scrollHeight <= treeArea.clientHeight) return 0;
+    const diff = treeArea.offsetWidth - treeArea.clientWidth;
+    return diff > 0 ? diff : 0;
+  };
+  const getMinLeft = () => (getCssVarPx('--tree-min-width') || 200) + getScrollReserve();
+  const getMinMeta = () => Math.max(getCssVarPx('--meta-min-width') || 260, DATASET_MIN_WIDTH);
 
   let dragging = false;
+  let pendingRaf = false;
+  let lastClientX = 0;
+
+  const scheduleMove = () => {
+    if (pendingRaf || !dragging) return;
+    pendingRaf = true;
+    window.requestAnimationFrame(() => {
+      pendingRaf = false;
+      if (!dragging) return;
+      const rect = content.getBoundingClientRect();
+      const MIN_LEFT = getMinLeft();
+      const MIN_META = getMinMeta();
+      const contentWidth = rect.width;
+      const maxLeft = contentWidth - splitterWidth - MIN_META;
+      let nextLeft = lastClientX - rect.left - splitterWidth / 2;
+      nextLeft = Math.max(MIN_LEFT, Math.min(maxLeft, nextLeft));
+      setTreeWidth(Math.round(nextLeft));
+    });
+  };
 
   const onPointerMove = (e: PointerEvent) => {
     if (!dragging) return;
-    const rect = content.getBoundingClientRect();
-    const contentWidth = rect.width;
-    let nextLeft = e.clientX - rect.left - splitterWidth / 2;
-    const MIN_LEFT = getMinLeft();
-    const MIN_META = getMinMeta();
-    const maxLeft = contentWidth - splitterWidth - MIN_META;
-    nextLeft = Math.max(MIN_LEFT, Math.min(maxLeft, nextLeft));
-    setTreeWidth(Math.round(nextLeft));
+    lastClientX = e.clientX;
+    scheduleMove();
   };
 
   const stopDragging = () => {
     if (!dragging) return;
     dragging = false;
     document.body.classList.remove('dragging');
+    scheduleMove();
     window.removeEventListener('pointermove', onPointerMove);
     window.removeEventListener('pointerup', stopDragging);
     try {
@@ -120,6 +188,7 @@ function initSplitter() {
   splitter.addEventListener('pointerdown', (e) => {
     e.preventDefault();
     dragging = true;
+    lastClientX = e.clientX;
     document.body.classList.add('dragging');
     window.addEventListener('pointermove', onPointerMove);
     window.addEventListener('pointerup', stopDragging);
@@ -159,20 +228,18 @@ function initDatasetSplitters() {
   if (!area || !splitV || !splitH) return;
 
   const getRect = () => area.getBoundingClientRect();
+  const LEFT_MIN = 320;
+  const RIGHT_MIN = 280;
 
-  // Persist proportions via main settings
-  let leftFrac = 0.3; // default 30% for variables
-  let topFrac = 0.5;  // default 50% top/bottom split
+  let leftFrac = 0.7;
+  let topFrac = 0.5;
 
   const applyFromFrac = () => {
     const rect = getRect();
-    const leftPx = Math.round(rect.width * leftFrac);
-    const topPx = Math.round(rect.height * topFrac);
-    area.style.setProperty('--ds-left-width', `${leftPx}px`);
-    area.style.setProperty('--ds-top-height', `${topPx}px`);
+    area.style.setProperty('--ds-left-width', `${Math.round(rect.width * leftFrac)}px`);
+    area.style.setProperty('--ds-top-height', `${Math.round(rect.height * topFrac)}px`);
   };
 
-  // Load fractions from main (settings.json)
   ipcRenderer.invoke('get-dataset-split')
     .then((v: any) => {
       if (v && typeof v === 'object') {
@@ -181,15 +248,10 @@ function initDatasetSplitters() {
         if (Number.isFinite(tf) && tf > 0 && tf < 1) topFrac = tf;
       }
     })
-    .finally(() => {
-      applyFromFrac();
-    })
-    .catch(() => { applyFromFrac(); });
+    .finally(() => applyFromFrac())
+    .catch(() => applyFromFrac());
 
-  // Re-apply on window resize to maintain proportions
   window.addEventListener('resize', () => applyFromFrac());
-
-  // If dataset view becomes active later, apply sizes based on saved fractions
   try {
     const contentArea = document.querySelector('.content') as HTMLElement | null;
     if (contentArea) {
@@ -204,70 +266,1004 @@ function initDatasetSplitters() {
 
   const saveFracs = () => {
     const rect = getRect();
+    const splitWidth = splitV.getBoundingClientRect().width || 2;
+    const usableWidth = Math.max(1, rect.width - splitWidth);
     const leftPx = parseFloat(getComputedStyle(area).getPropertyValue('--ds-left-width').replace('px', '').trim()) || 0;
     const topPx  = parseFloat(getComputedStyle(area).getPropertyValue('--ds-top-height').replace('px', '').trim()) || 0;
-    const lf = Math.max(0.05, Math.min(0.95, leftPx / Math.max(1, rect.width)));
-    const tf = Math.max(0.1, Math.min(0.9, topPx / Math.max(1, rect.height)));
-    leftFrac = lf; topFrac = tf;
-    // send to main to persist
-    try { ipcRenderer.send('set-dataset-split', lf, tf); } catch { /* noop */ }
+    leftFrac = Math.max(0.05, Math.min(0.95, leftPx / usableWidth));
+    topFrac = Math.max(0.1, Math.min(0.9, topPx / Math.max(1, rect.height)));
+    try { ipcRenderer.send('set-dataset-split', leftFrac, topFrac); } catch { /* noop */ }
   };
 
   const setLeft = (px: number) => {
     const rect = getRect();
-    const min = 120; const max = Math.max(min, rect.width - 120);
-    const clamped = Math.min(max, Math.max(min, Math.round(px)));
-    area.style.setProperty('--ds-left-width', `${clamped}px`);
+    const splitWidth = splitV.getBoundingClientRect().width || 2;
+    const min = LEFT_MIN;
+    const max = Math.max(min, rect.width - splitWidth - RIGHT_MIN);
+    area.style.setProperty('--ds-left-width', `${Math.min(max, Math.max(min, Math.round(px)))}px`);
   };
   const setTop = (px: number) => {
     const rect = getRect();
     const min = 120; const max = Math.max(min, rect.height - 120);
-    const clamped = Math.min(max, Math.max(min, Math.round(px)));
-    area.style.setProperty('--ds-top-height', `${clamped}px`);
+    area.style.setProperty('--ds-top-height', `${Math.min(max, Math.max(min, Math.round(px)))}px`);
   };
 
-  // Drag handlers for vertical splitter
   let draggingV = false;
-  const getLeft = (): number => {
-    const v = parseFloat(getComputedStyle(area).getPropertyValue('--ds-left-width').replace('px', '').trim());
-    return Number.isFinite(v) ? v : 0;
-  };
-  const getTop = (): number => {
-    const v = parseFloat(getComputedStyle(area).getPropertyValue('--ds-top-height').replace('px', '').trim());
-    return Number.isFinite(v) ? v : 0;
-  };
-
   const onMoveV = (e: MouseEvent) => {
     if (!draggingV) return;
-    const rect = getRect();
-    const px = e.clientX - rect.left;
-    setLeft(px);
+    setLeft(e.clientX - getRect().left);
   };
   const endV = () => { draggingV = false; window.removeEventListener('mousemove', onMoveV); window.removeEventListener('mouseup', endV); saveFracs(); };
   splitV.addEventListener('mousedown', (e) => { draggingV = true; window.addEventListener('mousemove', onMoveV); window.addEventListener('mouseup', endV); e.preventDefault(); });
   splitV.addEventListener('keydown', (e) => {
     const step = (e.shiftKey ? 25 : 10);
-    if (e.key === 'ArrowLeft') { setLeft(getLeft() - step); e.preventDefault(); }
-    if (e.key === 'ArrowRight') { setLeft(getLeft() + step); e.preventDefault(); }
+    const current = parseFloat(getComputedStyle(area).getPropertyValue('--ds-left-width').replace('px', '').trim()) || 0;
+    if (e.key === 'ArrowLeft') { setLeft(current - step); e.preventDefault(); }
+    if (e.key === 'ArrowRight') { setLeft(current + step); e.preventDefault(); }
     saveFracs();
   });
 
-  // Drag handlers for horizontal splitter
   let draggingH = false;
   const onMoveH = (e: MouseEvent) => {
     if (!draggingH) return;
-    const rect = getRect();
-    const px = e.clientY - rect.top;
-    setTop(px);
+    setTop(e.clientY - getRect().top);
   };
   const endH = () => { draggingH = false; window.removeEventListener('mousemove', onMoveH); window.removeEventListener('mouseup', endH); saveFracs(); };
   splitH.addEventListener('mousedown', (e) => { draggingH = true; window.addEventListener('mousemove', onMoveH); window.addEventListener('mouseup', endH); e.preventDefault(); });
   splitH.addEventListener('keydown', (e) => {
     const step = (e.shiftKey ? 25 : 10);
-    if (e.key === 'ArrowUp') { setTop(getTop() - step); e.preventDefault(); }
-    if (e.key === 'ArrowDown') { setTop(getTop() + step); e.preventDefault(); }
+    const current = parseFloat(getComputedStyle(area).getPropertyValue('--ds-top-height').replace('px', '').trim()) || 0;
+    if (e.key === 'ArrowUp') { setTop(current - step); e.preventDefault(); }
+    if (e.key === 'ArrowDown') { setTop(current + step); e.preventDefault(); }
     saveFracs();
   });
+}
+
+type VariableCategories = {
+  values?: unknown;
+  labels?: unknown;
+  na_values?: unknown;
+  na_range?: unknown;
+  type?: unknown;
+};
+
+type LabelRow = {
+  value: string;
+  label: string;
+  isMissing: boolean;
+};
+
+type NumericRange = {
+  min: number;
+  max: number;
+};
+
+type VariableTableDetails = {
+  output: string | null;
+  outputNoLabels: string | null;
+  values: string[];
+  names: string[];
+  fre: (string | null)[];
+  rel: (string | null)[];
+  per: (string | null)[];
+  vld: (string | null)[];
+  cpd: (string | null)[];
+};
+
+type VariableSummaryDetails = {
+  names: string[];
+  values: (string | null)[];
+};
+
+type VariableStatsDetails = {
+  unweightedTable: VariableTableDetails | null;
+  weightedTable: VariableTableDetails | null;
+  unweightedSummary: VariableSummaryDetails | null;
+  weightedSummary: VariableSummaryDetails | null;
+};
+
+type StatsColumnKey = 'cpd';
+type SummaryFieldKey = 'min' | 'q1' | 'median' | 'q3' | 'max' | 'mean' | 'stddev';
+
+type StatsOptions = {
+  weighted: boolean;
+  rOutput: boolean;
+  validMode: boolean;
+  showBarChart: boolean;
+  showLabels: boolean;
+  showPercent: boolean;
+  showMissing: boolean;
+  columns: Record<StatsColumnKey, boolean>;
+  summary: Record<SummaryFieldKey, boolean>;
+};
+
+const normalizeStringList = (src: unknown): string[] => {
+  if (!Array.isArray(src)) return [];
+  return src.map((value) => {
+    if (value === null || value === undefined) return '';
+    return String(value);
+  });
+};
+
+const normalizeNumericRange = (src: unknown): NumericRange | null => {
+  if (!Array.isArray(src) || src.length < 2) return null;
+  const first = utils.asNumeric(src[0]);
+  const second = utils.asNumeric(src[1]);
+  if (Number.isNaN(first) || Number.isNaN(second)) return null;
+  return {
+    min: Math.min(first, second),
+    max: Math.max(first, second),
+  };
+};
+
+const normalizeStatColumn = (src: unknown): (string | null)[] => {
+  if (!Array.isArray(src)) return [];
+  return src.map((value) => {
+    if (value === null || value === undefined) return null;
+    const text = String(value).trim();
+    if (!text || text.toLowerCase() === 'na' || text.toLowerCase() === 'nan') return null;
+    return text;
+  });
+};
+
+const normalizeSummaryValues = (src: unknown): (string | null)[] => {
+  if (!Array.isArray(src)) return [];
+  return src.map((value) => {
+    if (value === null || value === undefined) return null;
+    const num = utils.asNumeric(value);
+    if (Number.isNaN(num)) return String(value);
+    return String(num);
+  });
+};
+
+const normalizeOutputText = (src: unknown): string | null => {
+  if (typeof src === 'string') return src;
+  if (Array.isArray(src)) return src.map((value) => (value === null || value === undefined ? '' : String(value))).join('\n');
+  return null;
+};
+
+const normalizeTableDetails = (src: unknown): VariableTableDetails | null => {
+  if (!src || typeof src !== 'object') return null;
+  const obj = src as Record<string, unknown>;
+  return {
+    output: normalizeOutputText(obj.output),
+    outputNoLabels: normalizeOutputText((obj as any).output_nolabels),
+    values: normalizeStringList(obj.values),
+    names: normalizeStringList(obj.names),
+    fre: normalizeStatColumn(obj.fre),
+    rel: normalizeStatColumn(obj.rel),
+    per: normalizeStatColumn(obj.per),
+    vld: normalizeStatColumn(obj.vld),
+    cpd: normalizeStatColumn(obj.cpd),
+  };
+};
+
+const normalizeSummaryDetails = (src: unknown): VariableSummaryDetails | null => {
+  if (!src || typeof src !== 'object') return null;
+  const obj = src as Record<string, unknown>;
+  return {
+    names: normalizeStringList(obj.names),
+    values: normalizeSummaryValues(obj.values),
+  };
+};
+
+const isValueWithinRange = (value: string, range: NumericRange | null): boolean => {
+  if (!range) return false;
+  const numericValue = utils.asNumeric(value);
+  if (Number.isNaN(numericValue)) return false;
+  return numericValue >= range.min && numericValue <= range.max;
+};
+
+const typeIncludesCharacter = (typeInfo: unknown): boolean => {
+  if (!typeInfo) return false;
+  const matcher = (value: unknown) => typeof value === 'string' && value.toLowerCase() === 'character';
+  if (Array.isArray(typeInfo)) return typeInfo.some(matcher);
+  return matcher(typeInfo);
+};
+
+let variableDetailsNonce = 0;
+
+const renderLabelsArea = (
+  varName: string | null,
+  categories?: VariableCategories | null,
+  opts?: { loading?: boolean; error?: boolean }
+) => {
+  if (!labelsArea) return;
+  labelsArea.innerHTML = '';
+
+  if (!varName) {
+    const prompt = document.createElement('p');
+    prompt.className = 'labels-area__message';
+    if (opts?.error) prompt.textContent = 'Unable to load variable categories.';
+    else prompt.textContent = 'Select a variable to view its categories.';
+    labelsArea.appendChild(prompt);
+    return;
+  }
+
+  if (opts?.loading) {
+    const loading = document.createElement('p');
+    loading.className = 'labels-area__message';
+    loading.textContent = 'Loading categories…';
+    labelsArea.appendChild(loading);
+    return;
+  }
+
+  if (opts?.error) {
+    const msg = document.createElement('p');
+    msg.className = 'labels-area__message';
+    msg.textContent = 'Unable to load variable categories.';
+    labelsArea.appendChild(msg);
+    return;
+  }
+
+  const values = normalizeStringList(categories?.values);
+  const labels = normalizeStringList(categories?.labels);
+  const missingValues = normalizeStringList(categories?.na_values);
+  const missingRange = normalizeNumericRange(categories?.na_range);
+  let rangeActive = !!missingRange;
+  const rangeAllowed = !typeIncludesCharacter(categories?.type);
+  if (!rangeAllowed) rangeActive = false;
+  const rows = Math.max(values.length, labels.length);
+
+  if (!rows) {
+    const empty = document.createElement('p');
+    empty.className = 'labels-area__message';
+    empty.textContent = 'No categories available for this variable.';
+    labelsArea.appendChild(empty);
+    return;
+  }
+
+  const missingSet = new Set(missingValues);
+  const labelCheckboxes: HTMLElement[] = [];
+  const setLabelCheckboxesDisabled = (disabled: boolean) => {
+    labelCheckboxes.forEach((checkbox) => {
+      checkbox.classList.toggle('custom-checkbox--disabled', disabled);
+      checkbox.setAttribute('aria-disabled', disabled ? 'true' : 'false');
+      const nextTabIndex = disabled ? -1 : 0;
+      if (checkbox.tabIndex !== nextTabIndex) checkbox.tabIndex = nextTabIndex;
+    });
+  };
+  const isMissingValue = (valueText: string): boolean => (
+    missingSet.has(valueText) || isValueWithinRange(valueText, missingRange)
+  );
+  const rowData: LabelRow[] = [];
+  for (let i = 0; i < rows; i += 1) {
+    const valueStr = values[i] ?? '';
+    const labelStr = labels[i] ?? '';
+    rowData.push({
+      value: valueStr,
+      label: labelStr,
+      isMissing: isMissingValue(valueStr),
+    });
+  }
+  const parseNegativeNumber = (value: string): number | null => {
+    const numericValue = utils.asNumeric(value);
+    if (Number.isNaN(numericValue) || numericValue >= 0) return null;
+    return numericValue;
+  };
+  const nonMissingRows = rowData.filter((row) => !row.isMissing);
+  const missingRows = rowData.filter((row) => row.isMissing);
+  const missingRowsWithNumbers = missingRows.map((row) => ({
+    row,
+    numericValue: parseNegativeNumber(row.value),
+  }));
+  const missingNegativeRows = missingRowsWithNumbers
+    .filter((entry): entry is { row: LabelRow; numericValue: number } => entry.numericValue !== null)
+    .sort((a, b) => b.numericValue - a.numericValue)
+    .map((entry) => entry.row);
+  const missingOtherRows = missingRowsWithNumbers
+    .filter((entry) => entry.numericValue === null)
+    .map((entry) => entry.row);
+  const orderedRows = [
+    ...nonMissingRows,
+    ...missingNegativeRows,
+    ...missingOtherRows,
+  ];
+  const table = document.createElement('table');
+  table.className = 'ds-labels-table';
+  const thead = document.createElement('thead');
+  const headRow = document.createElement('tr');
+  ['M', 'Value', 'Label'].forEach((column, idx) => {
+    const th = document.createElement('th');
+    if (idx === 0) th.className = 'ds-labels-table__missing';
+    if (idx === 1) th.className = 'ds-labels-table__value';
+    if (idx === 2) th.className = 'ds-labels-table__label';
+    th.textContent = column;
+    headRow.appendChild(th);
+  });
+  thead.appendChild(headRow);
+  table.appendChild(thead);
+  const tbody = document.createElement('tbody');
+  orderedRows.forEach(({ value, label, isMissing }) => {
+    const tr = document.createElement('tr');
+
+    const missingCell = document.createElement('td');
+    missingCell.className = 'ds-labels-table__missing';
+
+    const customCheckbox = renderutils.makeCheckbox(isMissing);
+    const toggleCustomCheckbox = () => {
+      if (rangeActive) return;
+      const current = customCheckbox.getAttribute('aria-checked') === 'true';
+      customCheckbox.setAttribute('aria-checked', current ? 'false' : 'true');
+    };
+    customCheckbox.addEventListener('click', () => toggleCustomCheckbox());
+    customCheckbox.addEventListener('keydown', (event) => {
+      if (event.key === ' ' || event.key === 'Enter') {
+        event.preventDefault();
+        toggleCustomCheckbox();
+      }
+    });
+    labelCheckboxes.push(customCheckbox);
+    missingCell.appendChild(customCheckbox);
+    tr.appendChild(missingCell);
+
+    const valueCell = document.createElement('td');
+    valueCell.className = 'ds-labels-table__value';
+    const valueInput = document.createElement('input');
+    valueInput.type = 'text';
+    valueInput.value = value;
+    valueInput.className = 'ds-labels-table__input';
+    valueCell.appendChild(valueInput);
+    tr.appendChild(valueCell);
+
+    const labelCell = document.createElement('td');
+    labelCell.className = 'ds-labels-table__label';
+    const labelInput = document.createElement('input');
+    labelInput.type = 'text';
+    labelInput.value = label;
+    labelInput.className = 'ds-labels-table__input';
+    labelCell.appendChild(labelInput);
+    tr.appendChild(labelCell);
+
+    tbody.appendChild(tr);
+  });
+  table.appendChild(tbody);
+
+  const rangeControls = document.createElement('div');
+  rangeControls.className = 'ds-labels-range-controls';
+  const rangeCheckboxWrapper = document.createElement('div');
+  rangeCheckboxWrapper.className = 'ds-labels-range-checkbox';
+  const rangeCheckbox = renderutils.makeCheckbox(rangeActive);
+  const toggleRangeCheckbox = () => {
+    if (!rangeAllowed) return;
+    rangeActive = !rangeActive;
+    updateRangeUI();
+  };
+  rangeCheckbox.addEventListener('click', () => toggleRangeCheckbox());
+  rangeCheckboxWrapper.appendChild(rangeCheckbox);
+  const rangeLabel = document.createElement('span');
+  rangeLabel.className = 'ds-labels-range-label';
+  rangeLabel.textContent = 'Range';
+  rangeCheckboxWrapper.appendChild(rangeLabel);
+
+  const rangeInputs = document.createElement('div');
+  rangeInputs.className = 'ds-labels-range-inputs';
+  const minWrapper = document.createElement('label');
+  minWrapper.className = 'ds-labels-range-inputs__item';
+  const minCaption = document.createElement('span');
+  minCaption.textContent = 'Min';
+  minCaption.style.position = 'relative';
+  minCaption.style.left = '5px';
+  const minInput = document.createElement('input');
+  minInput.type = 'text';
+  minInput.value = missingRange ? String(missingRange.min) : '';
+  minInput.className = 'ds-labels-table__input ds-labels-range-input';
+  minWrapper.appendChild(minCaption);
+  minWrapper.appendChild(minInput);
+
+  const maxWrapper = document.createElement('label');
+  maxWrapper.className = 'ds-labels-range-inputs__item';
+  const maxCaption = document.createElement('span');
+  maxCaption.textContent = 'Max';
+  maxCaption.style.position = 'relative';
+  maxCaption.style.left = '5px';
+  const maxInput = document.createElement('input');
+  maxInput.type = 'text';
+  maxInput.value = missingRange ? String(missingRange.max) : '';
+  maxInput.className = 'ds-labels-table__input ds-labels-range-input';
+  maxWrapper.appendChild(maxCaption);
+  maxWrapper.appendChild(maxInput);
+
+  rangeInputs.appendChild(minWrapper);
+  rangeInputs.appendChild(maxWrapper);
+
+  labelsArea.appendChild(table);
+
+  rangeControls.appendChild(rangeCheckboxWrapper);
+  rangeControls.appendChild(rangeInputs);
+
+  const updateRangeUI = () => {
+    const inputsEnabled = rangeAllowed && rangeActive;
+    rangeCheckbox.setAttribute('aria-checked', rangeActive ? 'true' : 'false');
+    rangeCheckbox.setAttribute('aria-disabled', rangeAllowed ? 'false' : 'true');
+    rangeCheckbox.classList.toggle('custom-checkbox--disabled', !rangeAllowed);
+    rangeCheckbox.tabIndex = rangeAllowed ? 0 : -1;
+    rangeCheckboxWrapper.setAttribute('aria-disabled', rangeAllowed ? 'false' : 'true');
+    rangeControls.setAttribute('aria-disabled', rangeAllowed ? 'false' : 'true');
+    rangeControls.classList.toggle('ds-labels-range-controls--disabled', !rangeAllowed);
+    minInput.disabled = !inputsEnabled;
+    maxInput.disabled = !inputsEnabled;
+    rangeInputs.classList.toggle('ds-labels-range-inputs--disabled', !inputsEnabled);
+    setLabelCheckboxesDisabled(inputsEnabled);
+  };
+  updateRangeUI();
+  labelsArea.appendChild(rangeControls);
+};
+
+const formatNumberValue = (numeric: number, opts?: Intl.NumberFormatOptions): string => (
+  numeric.toLocaleString(undefined, { maximumFractionDigits: 3, ...opts })
+);
+
+const formatStatDisplay = (value: string | null, fallbackDash = false): string => {
+  if (value === null || value === undefined) return fallbackDash ? '—' : '';
+  const text = String(value).trim();
+  if (!text) return fallbackDash ? '—' : '';
+  const numeric = utils.asNumeric(text);
+  if (Number.isNaN(numeric)) return text;
+  return formatNumberValue(numeric);
+};
+
+const rerenderStatsAreaContent = () => {
+  if (!statsState.currentVar || !statsState.data) return;
+  renderStatsArea(statsState.currentVar, statsState.data);
+};
+
+const renderStatsArea = (
+  varName: string | null,
+  statsData?: VariableStatsDetails | null,
+  opts?: { loading?: boolean; error?: boolean }
+) => {
+  if (!statsArea) return;
+  statsArea.innerHTML = '';
+
+  const makeMessage = (text: string) => {
+    const p = document.createElement('p');
+    p.className = 'labels-area__message';
+    p.textContent = text;
+    return p;
+  };
+
+  if (!varName) {
+    statsState.currentVar = null;
+    statsState.data = null;
+    statsArea.appendChild(makeMessage('Select a variable to view statistics.'));
+    return;
+  }
+
+  if (opts?.loading) {
+    statsArea.appendChild(makeMessage('Loading statistics…'));
+    return;
+  }
+
+  if (opts?.error || !statsData) {
+    statsState.currentVar = varName;
+    statsState.data = null;
+    const msg = opts?.error ? 'Unable to load statistics.' : 'No statistics available for this variable.';
+    statsArea.appendChild(makeMessage(msg));
+    return;
+  }
+
+  statsState.currentVar = varName;
+  statsState.data = statsData;
+
+  const weightedSupported = !!statsData.weightedTable || !!statsData.weightedSummary;
+  if (statsOptions.weighted && !weightedSupported) statsOptions.weighted = false;
+
+  const layout = document.createElement('div');
+  layout.className = 'ds-stats-layout';
+  const optionsCol = document.createElement('div');
+  optionsCol.className = 'ds-stats-options';
+  const contentCol = document.createElement('div');
+  contentCol.className = 'ds-stats-content';
+  layout.appendChild(optionsCol);
+  layout.appendChild(contentCol);
+  statsArea.appendChild(layout);
+
+  type CheckboxControl = {
+    wrapper: HTMLElement;
+    setChecked: (next: boolean) => void;
+    setDisabled: (flag: boolean) => void;
+    isChecked: () => boolean;
+  };
+
+  const createOptionCheckbox = (
+    labelText: string,
+    checked: boolean,
+    onChange: (next: boolean) => void,
+    opts?: { disabled?: boolean; parent?: HTMLElement },
+  ): CheckboxControl => {
+    const wrapper = document.createElement('label');
+    wrapper.className = 'ds-stats-checkbox';
+    const checkbox = renderutils.makeCheckbox(checked);
+    checkbox.classList.add('ds-stats-checkbox__box');
+    const text = document.createElement('span');
+    text.className = 'ds-stats-checkbox__text';
+    text.textContent = labelText;
+    wrapper.appendChild(checkbox);
+    wrapper.appendChild(text);
+    const parent = opts?.parent ?? optionsCol;
+    parent.appendChild(wrapper);
+    let disabled = !!opts?.disabled;
+    const applyDisabled = () => {
+      checkbox.classList.toggle('custom-checkbox--disabled', disabled);
+      checkbox.setAttribute('aria-disabled', disabled ? 'true' : 'false');
+      wrapper.classList.toggle('is-disabled', disabled);
+    };
+    const isChecked = () => checkbox.getAttribute('aria-checked') === 'true';
+    const setChecked = (next: boolean, emit = false) => {
+      checkbox.setAttribute('aria-checked', next ? 'true' : 'false');
+      if (emit) onChange(next);
+    };
+    const toggle = () => {
+      if (disabled) return;
+      const next = !isChecked();
+      setChecked(next, true);
+    };
+    checkbox.addEventListener('click', (event) => { event.preventDefault(); toggle(); });
+    checkbox.addEventListener('keydown', (event) => {
+      if (event.key === ' ' || event.key === 'Enter') {
+        event.preventDefault();
+        toggle();
+      }
+    });
+    wrapper.addEventListener('click', (event) => {
+      const target = event.target as HTMLElement;
+      if (target && target.closest('.custom-checkbox')) return;
+      event.preventDefault();
+      toggle();
+    });
+    applyDisabled();
+    return {
+      wrapper,
+      setChecked: (next: boolean) => setChecked(next, false),
+      setDisabled: (flag: boolean) => { disabled = flag; applyDisabled(); },
+      isChecked,
+    };
+  };
+
+  const optionsHeading = document.createElement('div');
+  optionsHeading.className = 'ds-stats-options__heading';
+  optionsHeading.textContent = 'Options';
+  optionsHeading.style.marginTop = '10px';
+  optionsCol.appendChild(optionsHeading);
+
+  createOptionCheckbox(
+    'Weighted',
+    statsOptions.weighted,
+    (next) => {
+      statsOptions.weighted = next;
+      rerenderStatsAreaContent();
+    }, { disabled: !weightedSupported }
+  );
+
+  const summaryHeading = document.createElement('div');
+  summaryHeading.className = 'ds-stats-options__heading';
+  summaryHeading.textContent = 'Summary metrics';
+  summaryHeading.style.marginTop = '15px';
+  optionsCol.appendChild(summaryHeading);
+  summaryFieldDefs.forEach((def) => {
+    createOptionCheckbox(
+      def.label,
+      statsOptions.summary[def.key],
+      (next) => {
+        statsOptions.summary[def.key] = next;
+        rerenderStatsAreaContent();
+      }
+    );
+  });
+
+  const columnsHeading = document.createElement('div');
+  columnsHeading.className = 'ds-stats-options__heading';
+  columnsHeading.textContent = 'Frequency options';
+  columnsHeading.style.marginTop = '15px';
+  optionsCol.appendChild(columnsHeading);
+
+  const columnControls: Partial<Record<StatsColumnKey, CheckboxControl>> = {};
+  const frequencyControls: {
+    showMissing?: CheckboxControl;
+    showBar?: CheckboxControl;
+    valid?: CheckboxControl;
+    percent?: CheckboxControl;
+  } = {};
+  const applyCumulativeGuard = () => {
+    const control = columnControls.cpd;
+    if (!control) return;
+    const percentEnabled = statsOptions.showPercent;
+    const allow = percentEnabled;
+    control.setDisabled(!allow);
+    if (!allow) {
+      statsOptions.columns.cpd = false;
+      control.setChecked(false);
+    }
+  };
+
+  const updateFrequencyLocks = () => {
+    const disable = statsOptions.rOutput;
+    frequencyControls.showMissing?.setDisabled(disable);
+    frequencyControls.showBar?.setDisabled(disable);
+    frequencyControls.valid?.setDisabled(disable);
+    frequencyControls.percent?.setDisabled(disable);
+    if (disable) {
+      columnControls.cpd?.setDisabled(true);
+    } else {
+      applyCumulativeGuard();
+    }
+  };
+
+  createOptionCheckbox('R output', statsOptions.rOutput, (next) => {
+    statsOptions.rOutput = next;
+    updateFrequencyLocks();
+    rerenderStatsAreaContent();
+  });
+
+  frequencyControls.showMissing = createOptionCheckbox('Show missing', statsOptions.showMissing, (next) => {
+    statsOptions.showMissing = next;
+    rerenderStatsAreaContent();
+  });
+
+  frequencyControls.showBar = createOptionCheckbox('Bar chart', statsOptions.showBarChart, (next) => {
+    statsOptions.showBarChart = next;
+    rerenderStatsAreaContent();
+  });
+
+  frequencyControls.valid = createOptionCheckbox('Valid', statsOptions.validMode, (next) => {
+    statsOptions.validMode = next;
+    rerenderStatsAreaContent();
+  });
+
+  frequencyControls.percent = createOptionCheckbox('Percent', statsOptions.showPercent, (next) => {
+    statsOptions.showPercent = next;
+    applyCumulativeGuard();
+    rerenderStatsAreaContent();
+  });
+
+  createOptionCheckbox('Labels', statsOptions.showLabels, (next) => {
+    statsOptions.showLabels = next;
+    rerenderStatsAreaContent();
+  });
+  statsColumnDefs.forEach((def) => {
+    columnControls[def.key] = createOptionCheckbox(def.label, statsOptions.columns[def.key], (next) => {
+      statsOptions.columns[def.key] = next;
+      rerenderStatsAreaContent();
+    });
+  });
+  applyCumulativeGuard();
+  updateFrequencyLocks();
+
+  const resolveSummary = (): VariableSummaryDetails | null => {
+    const preferred = statsOptions.weighted ? statsData.weightedSummary : statsData.unweightedSummary;
+    if (preferred) return preferred;
+    return statsOptions.weighted ? statsData.unweightedSummary : statsData.weightedSummary;
+  };
+
+  const resolveTable = (): VariableTableDetails | null => {
+    const preferred = statsOptions.weighted ? statsData.weightedTable : statsData.unweightedTable;
+    if (preferred) return preferred;
+    return statsOptions.weighted ? statsData.unweightedTable : statsData.weightedTable;
+  };
+
+  const summarySection = document.createElement('div');
+  summarySection.className = 'ds-stats-section';
+  const summaryTitle = document.createElement('h3');
+  summaryTitle.className = 'ds-stats-section__title';
+  summaryTitle.textContent = statsOptions.weighted ? 'Weighted summary' : 'Summary';
+  if (statsOptions.weighted && !statsData.weightedSummary) summaryTitle.textContent += ' (fallback)';
+  summarySection.appendChild(summaryTitle);
+
+  const summaryData = resolveSummary();
+  const activeFields = summaryFieldDefs.filter((def) => statsOptions.summary[def.key]);
+  if (!summaryData || !activeFields.length) {
+    const msg = !activeFields.length
+      ? 'Select at least one summary metric to display values.'
+      : 'No numeric summary available for this variable.';
+    summarySection.appendChild(makeMessage(msg));
+  } else {
+    const summaryMap = new Map<string, string | null>();
+    summaryData.names.forEach((name, idx) => {
+      summaryMap.set(name, summaryData.values[idx] ?? null);
+    });
+    const summaryGrid = document.createElement('div');
+    summaryGrid.className = 'ds-stats-summary';
+    activeFields.forEach((field) => {
+      const value = summaryMap.get(field.summaryKey);
+      if (value === undefined) return;
+      const item = document.createElement('div');
+      item.className = 'ds-stats-summary__item';
+      const label = document.createElement('span');
+      label.className = 'ds-stats-summary__label';
+      label.textContent = field.summaryKey;
+      const val = document.createElement('span');
+      val.className = 'ds-stats-summary__value';
+      val.textContent = formatStatDisplay(value ?? null, true);
+      item.appendChild(label);
+      item.appendChild(val);
+      summaryGrid.appendChild(item);
+    });
+    if (!summaryGrid.children.length) summarySection.appendChild(makeMessage('Selected summary metrics are unavailable.'));
+    else summarySection.appendChild(summaryGrid);
+  }
+  contentCol.appendChild(summarySection);
+
+  const tableSection = document.createElement('div');
+  tableSection.className = 'ds-stats-section ds-stats-section--frequencies';
+  const tableTitle = document.createElement('h3');
+  tableTitle.className = 'ds-stats-section__title';
+  tableTitle.textContent = statsOptions.weighted ? 'Weighted frequencies' : 'Frequencies';
+  if (statsOptions.weighted && !statsData.weightedTable) tableTitle.textContent += ' (fallback)';
+  tableSection.appendChild(tableTitle);
+
+  const tableData = resolveTable();
+  if (!tableData) {
+    tableSection.appendChild(makeMessage('Frequency table unavailable for this variable.'));
+    contentCol.appendChild(tableSection);
+    return;
+  }
+
+  if (statsOptions.rOutput) {
+    const outputText = statsOptions.showLabels ? (tableData.output ?? '') : (tableData.outputNoLabels ?? tableData.output ?? '');
+    if (outputText) {
+      const pre = document.createElement('pre');
+      pre.className = 'ds-stats-output';
+      pre.textContent = outputText;
+      tableSection.appendChild(pre);
+    } else {
+      tableSection.appendChild(makeMessage('R output not available for this variable.'));
+    }
+    contentCol.appendChild(tableSection);
+    return;
+  }
+
+  const showLabelColumn = !!statsOptions.showLabels;
+
+  const values = tableData.values;
+  const labels = tableData.names;
+  const rowCount = Math.max(
+    values.length,
+    labels.length,
+    tableData.fre.length,
+    tableData.rel.length,
+    tableData.per.length,
+    tableData.cpd.length,
+  );
+  if (!rowCount) {
+    tableSection.appendChild(makeMessage('No frequency information available.'));
+    contentCol.appendChild(tableSection);
+    return;
+  }
+
+  const valueBoundary = values.length;
+  const tableEl = document.createElement('table');
+  tableEl.className = 'ds-stats-table';
+  const thead = document.createElement('thead');
+  const headRow = document.createElement('tr');
+  const headerLabels: string[] = ['Value'];
+  if (showLabelColumn) headerLabels.push('Label');
+  headerLabels.push('Cases');
+  headerLabels.forEach((labelText, idx) => {
+    const th = document.createElement('th');
+    if (idx === 0) th.className = 'ds-stats-table__value';
+    if (showLabelColumn && idx === 1) th.className = 'ds-stats-table__label';
+    const casesIndex = showLabelColumn ? 2 : 1;
+    if (idx === casesIndex) th.className = 'ds-stats-table__cases';
+    th.textContent = labelText;
+    headRow.appendChild(th);
+  });
+  thead.appendChild(headRow);
+  tableEl.appendChild(thead);
+  const tbody = document.createElement('tbody');
+  const computePercentValue = (idx: number, isMissing: boolean): number | null => {
+    if (isMissing && statsOptions.validMode) return null;
+    if (statsOptions.columns.cpd) {
+      const raw = tableData.cpd[idx];
+      if (raw === undefined || raw === null) return null;
+      const numeric = utils.asNumeric(raw);
+      if (Number.isNaN(numeric)) return null;
+      return numeric;
+    }
+    if (statsOptions.validMode) {
+      const raw = tableData.per[idx];
+      if (raw === undefined || raw === null) return null;
+      const numeric = utils.asNumeric(raw);
+      if (Number.isNaN(numeric)) return null;
+      return numeric;
+    }
+    const raw = tableData.rel[idx];
+    if (raw === undefined || raw === null) return null;
+    const numeric = utils.asNumeric(raw);
+    if (Number.isNaN(numeric)) return null;
+    return numeric * 100;
+  };
+
+  const formatPercentLabel = (value: number | null): string => {
+    if (value === null || Number.isNaN(value)) return '';
+    const formatted = formatNumberValue(value, {
+      useGrouping: false,
+      minimumFractionDigits: value > 0 && value < 1 ? 1 : 0,
+      maximumFractionDigits: 1,
+    });
+    return `${formatted}%`;
+  };
+
+  const detectMissingRow = (idx: number): boolean => {
+    const beyondValues = valueBoundary > 0 && idx >= valueBoundary;
+    const vldArray = tableData.vld;
+    const hasVldData = Array.isArray(vldArray) && vldArray.length > idx;
+    const vldEntry = hasVldData ? vldArray[idx] : undefined;
+    const vldMissing = hasVldData && (vldEntry === null || vldEntry === undefined);
+    return beyondValues || vldMissing;
+  };
+
+  type RowRenderInfo = {
+    idx: number;
+    valueText: string;
+    labelText: string;
+    isMissing: boolean;
+    percentValue: number | null;
+  };
+  const rowsToRender: RowRenderInfo[] = [];
+  for (let idx = 0; idx < rowCount; idx += 1) {
+    const isMissing = detectMissingRow(idx);
+    if (!statsOptions.showMissing && isMissing) continue;
+    const valueText = values[idx] ?? (isMissing ? '—' : '');
+    const resolvedLabel = labels[idx] ?? '';
+    const labelText = resolvedLabel || valueText || (isMissing ? 'Missing' : '');
+    const percentValue = computePercentValue(idx, isMissing);
+    rowsToRender.push({ idx, valueText, labelText, isMissing, percentValue });
+  }
+  const maxPercent = rowsToRender.reduce((max, row) => {
+    if (row.percentValue === null || Number.isNaN(row.percentValue)) return max;
+    return Math.max(max, row.percentValue);
+  }, 0);
+
+  rowsToRender.forEach((rowInfo) => {
+    const { idx, valueText, labelText, isMissing, percentValue } = rowInfo;
+    const row = document.createElement('tr');
+    const valueCell = document.createElement('td');
+    valueCell.className = 'ds-stats-table__value';
+    valueCell.textContent = valueText;
+    row.appendChild(valueCell);
+    if (showLabelColumn) {
+      const labelCell = document.createElement('td');
+      labelCell.className = 'ds-stats-table__label';
+      labelCell.textContent = labelText;
+      row.appendChild(labelCell);
+    }
+    const caseCell = document.createElement('td');
+    caseCell.className = 'ds-stats-table__cases';
+    const wrapper = document.createElement('div');
+    wrapper.className = 'ds-stats-table__cases-wrapper';
+    const caseValue = document.createElement('span');
+    caseValue.className = 'ds-stats-table__cases-value';
+    caseValue.textContent = formatStatDisplay(tableData.fre[idx] ?? null, false);
+    wrapper.appendChild(caseValue);
+    const barArea = document.createElement('div');
+    barArea.className = 'ds-stats-bar-area';
+    if (statsOptions.showBarChart && percentValue !== null && maxPercent > 0) {
+      const relativePercent = Math.max(0, Math.min(100, (percentValue / maxPercent) * 100));
+      const bar = document.createElement('div');
+      bar.className = 'ds-stats-bar';
+      const fill = document.createElement('div');
+      fill.className = 'ds-stats-bar__fill';
+      fill.style.width = `${relativePercent}%`;
+      bar.appendChild(fill);
+      barArea.appendChild(bar);
+    }
+    const percentText = statsOptions.showPercent ? formatPercentLabel(percentValue) : '';
+    if (statsOptions.showPercent && percentText) {
+      const pctLabel = document.createElement('span');
+      pctLabel.className = 'ds-stats-bar__percent';
+      pctLabel.textContent = percentText;
+      barArea.appendChild(pctLabel);
+    }
+    wrapper.appendChild(barArea);
+    caseCell.appendChild(wrapper);
+    row.appendChild(caseCell);
+    tbody.appendChild(row);
+  });
+
+  if (!tbody.children.length) {
+    tableSection.appendChild(makeMessage('No rows to display with the current selections.'));
+  } else {
+    tableEl.appendChild(tbody);
+    tableSection.appendChild(tableEl);
+  }
+  contentCol.appendChild(tableSection);
+};
+
+const loadVariableDetails = async (varName: string) => {
+  variableDetailsNonce += 1;
+  const nonce = variableDetailsNonce;
+  renderLabelsArea(varName, undefined, { loading: true });
+  renderStatsArea(varName, null, { loading: true });
+  try {
+    // console.log('[Dataset] Requesting categories for variable:', varName);
+    const payload: unknown = await ipcRenderer.invoke('describe-variable', varName);
+    // console.log('[Dataset] Received categories payload:', varName, payload);
+    if (nonce !== variableDetailsNonce) return;
+    let categories: VariableCategories | null = null;
+    let statsDetails: VariableStatsDetails | null = null;
+    if (payload && typeof payload === 'object') {
+      const payloadObj = payload as Record<string, unknown>;
+      const rawCategories = payloadObj.categories && typeof payloadObj.categories === 'object'
+        ? payloadObj.categories as Record<string, unknown>
+        : null;
+      if (rawCategories) {
+        const typeInfo = payloadObj.type ?? (rawCategories as { type?: unknown }).type;
+        categories = {
+          values: rawCategories.values,
+          labels: rawCategories.labels,
+          na_values: payloadObj.na_values ?? rawCategories.na_values,
+          na_range: payloadObj.na_range ?? rawCategories.na_range,
+          type: typeInfo,
+        };
+      }
+      const statsCandidate: VariableStatsDetails = {
+        unweightedTable: normalizeTableDetails(payloadObj['unweighted_table']),
+        weightedTable: normalizeTableDetails(payloadObj['weighted_table']),
+        unweightedSummary: normalizeSummaryDetails(payloadObj['unweighted_summary']),
+        weightedSummary: normalizeSummaryDetails(payloadObj['weighted_summary']),
+      };
+      if (statsCandidate.unweightedTable || statsCandidate.weightedTable || statsCandidate.unweightedSummary || statsCandidate.weightedSummary) {
+        statsDetails = statsCandidate;
+      }
+    }
+    renderLabelsArea(varName, categories || undefined);
+    renderStatsArea(varName, statsDetails);
+  } catch (error) {
+    // console.error('[Dataset] Failed to load categories for variable:', varName, error);
+    if (nonce !== variableDetailsNonce) return;
+    renderLabelsArea(varName, undefined, { error: true });
+    renderStatsArea(varName, null, { error: true });
+  }
+};
+
+function applyDatasetToolbarState() {
+  const toolbar = document.getElementById('toolbar') as HTMLElement | null;
+  const controlsSlot = toolbar?.querySelector('.tree-controls') as HTMLElement | null;
+  if (!controlsSlot) return;
+  const contentArea = document.querySelector('.content') as HTMLElement | null;
+  const disable = !!(contentArea?.classList.contains('dataset-view') || contentArea?.classList.contains('data-editor-view'));
+  const buttons = controlsSlot.querySelectorAll('button');
+  buttons.forEach((button) => {
+    const btn = button as HTMLButtonElement;
+    if (disable) {
+      if (!btn.dataset.dsLock) btn.dataset.dsLock = btn.disabled ? '1' : '0';
+      btn.disabled = true;
+    } else if (btn.dataset.dsLock) {
+      if (btn.dataset.dsLock === '0') btn.disabled = false;
+      delete btn.dataset.dsLock;
+    }
+  });
+  controlsSlot.classList.toggle('dataset-controls-disabled', disable);
+}
+
+type ContentView = 'metadata' | 'dataset' | 'data-editor';
+
+function setContentView(mode: ContentView) {
+  const contentArea = document.querySelector('.content') as HTMLElement | null;
+  if (!contentArea) return;
+  if (mode === 'metadata') {
+    contentArea.classList.remove('dataset-view', 'data-editor-view');
+  } else if (mode === 'dataset') {
+    contentArea.classList.add('dataset-view');
+    contentArea.classList.remove('data-editor-view');
+  } else if (mode === 'data-editor') {
+    contentArea.classList.add('data-editor-view');
+    contentArea.classList.remove('dataset-view');
+  }
+  applyDatasetToolbarState();
+}
+
+function showDatasetView() {
+  setContentView('dataset');
+}
+
+function showDataEditorView() {
+  setContentView('data-editor');
+}
+
+function hideDatasetView() {
+  setContentView('metadata');
 }
 
 // --- ARIA Tree renderer (minimal) ---
@@ -319,7 +1315,8 @@ function initTree() {
   const metaArea = document.querySelector('.metadata-area') as HTMLElement | null;
   const contentArea = document.querySelector('.content') as HTMLElement | null;
   const metaContent = document.querySelector('.meta-content') as HTMLElement | null;
-  const datasetArea = document.getElementById('datasetArea') as HTMLElement | null;
+  labelsArea = document.getElementById('labelsArea') as HTMLElement | null;
+  statsArea = document.getElementById('statsArea') as HTMLElement | null;
   const dropTarget = document.getElementById('dropArea') as HTMLElement | null;
   const topToolbar = document.getElementById('toolbar') as HTMLElement | null;
   // Slot inside top toolbar to host context controls
@@ -332,6 +1329,10 @@ function initTree() {
       topToolbar.appendChild(controlsSlot);
     }
   }
+  applyDatasetToolbarState();
+  renderLabelsArea(null, undefined);
+  renderStatsArea(null, undefined);
+
 
   function resolveNormPath(root: NormNode, path: number[]): { parent: NormNode | null; index: number; node: NormNode; namePath: string[] } | null {
     let parent: NormNode | null = null;
@@ -397,6 +1398,7 @@ function initTree() {
     treeRoot: null as NormNode | null,
     selectedId: 'root',
     selectedPath: [] as number[],
+    datasetMissing: false,
   };
 
   const isDataDscrName = (name?: string | null): boolean => {
@@ -413,7 +1415,7 @@ function initTree() {
     // When a tree node is selected, ensure dataset view is hidden
     const contentArea = document.querySelector('.content') as HTMLElement | null;
     const wasDataset = !!contentArea?.classList.contains('dataset-view');
-    if (contentArea) contentArea.classList.remove('dataset-view');
+    hideDatasetView();
     // If we were just leaving dataset view and selection didn't change,
     // avoid re-rendering metadata to prevent visible delay.
     if (wasDataset && prevSelected === nodeId) return;
@@ -540,14 +1542,14 @@ function initTree() {
     event.preventDefault();
   });
 
-      window.addEventListener('drop', (event) => {
-        event.preventDefault();
-        dragDepth = 0;
-        setDragHighlight(false);
-        console.log('[Drop] window drop', event.target, event.dataTransfer);
-        console.log('[Drop] drop types', event.dataTransfer?.types);
+  window.addEventListener('drop', (event) => {
+    event.preventDefault();
+    dragDepth = 0;
+    setDragHighlight(false);
+    console.log('[Drop] window drop', event.target, event.dataTransfer);
+    console.log('[Drop] drop types', event.dataTransfer?.types);
     void dispatchFileLoad(event.dataTransfer?.files ?? null, event);
-      });
+  });
 
   const render = (rootJson: unknown) => {
     if (!rootJson) return;
@@ -568,7 +1570,12 @@ function initTree() {
       return;
     }
     if (metaArea) { metaArea.classList.add('has-metadata'); }
-    if (contentArea) contentArea.classList.remove('dataset-view');
+    // Inspect root flag to determine if dataset is missing
+    try {
+      const flag = (treeRoot as any)?.dataset_missing;
+      state.datasetMissing = flag === true;
+    } catch { state.datasetMissing = false; }
+    hideDatasetView();
     state.treeRoot = treeRoot;
     state.selectedId = 'root';
     state.selectedPath = [];
@@ -579,7 +1586,7 @@ function initTree() {
     }
     const treeData = normToTree(treeRoot, state.elements, state.mode, 'root', []);
     treeUiState.delete(container);
-    mountAriaTree(container, treeData, handleTreeSelect, state.selectedId || undefined);
+    mountAriaTree(container, treeData, handleTreeSelect, state.selectedId || undefined, { datasetMissing: state.datasetMissing });
     renderMetadata();
   };
 
@@ -634,7 +1641,7 @@ function initTree() {
     if (state.treeRoot) {
       // Re-render tree labels with new elements map
       const treeData = normToTree(state.treeRoot, state.elements, state.mode, 'root', []);
-      mountAriaTree(container, treeData, handleTreeSelect, state.selectedId || undefined);
+      mountAriaTree(container, treeData, handleTreeSelect, state.selectedId || undefined, { datasetMissing: state.datasetMissing });
       renderMetadata();
     }
   };
@@ -653,11 +1660,17 @@ function initTree() {
       state.treeRoot = null;
       state.selectedId = 'root';
       state.selectedPath = [];
+      state.datasetMissing = false;
       if (metaContent) metaContent.innerHTML = '';
-      if (datasetArea) datasetArea.innerHTML = '';
+      const variableAreaEl = document.getElementById('variableArea') as HTMLElement | null;
+      if (variableAreaEl) variableAreaEl.innerHTML = '';
+      const statsAreaEl = document.getElementById('statsArea') as HTMLElement | null;
+      if (statsAreaEl) statsAreaEl.innerHTML = '';
       if (metaArea) { metaArea.classList.remove('has-metadata'); }
       const contentArea = document.querySelector('.content') as HTMLElement | null;
-      if (contentArea) contentArea.classList.remove('dataset-view');
+      hideDatasetView();
+      renderLabelsArea(null, undefined);
+      renderStatsArea(null, undefined);
       // Clear tree UI entirely (tree list + dataset indicator)
       const tw = document.querySelector('.tree-wrapper') as HTMLElement | null;
       if (tw) tw.innerHTML = '';
@@ -802,7 +1815,7 @@ function initTree() {
         const newSelectedId = buildIdFromPath(newSelectedPath);
         state.selectedPath = newSelectedPath;
         state.selectedId = newSelectedId;
-        mountAriaTree(container!, treeData, handleTreeSelect, newSelectedId);
+        mountAriaTree(container!, treeData, handleTreeSelect, newSelectedId, { datasetMissing: state.datasetMissing });
         renderMetadata();
       });
       controlsSlot.appendChild(addBtn);
@@ -824,7 +1837,7 @@ function initTree() {
         }
         state.selectedPath = nextPath;
         state.selectedId = buildIdFromPath(nextPath);
-        mountAriaTree(container!, treeData, handleTreeSelect, state.selectedId);
+        mountAriaTree(container!, treeData, handleTreeSelect, state.selectedId || undefined, { datasetMissing: state.datasetMissing });
         renderMetadata();
       });
       controlsSlot.appendChild(delBtn);
@@ -844,14 +1857,14 @@ function initTree() {
         if (i > 0) { const a = order[i - 1], b = order[i]; swapChildren(parent, a, b);
           const treeData = normToTree(state.treeRoot as NormNode, state.elements, state.mode, 'root', []);
           const p = keyPath.slice(0, -1).concat([a]); state.selectedPath = p; state.selectedId = buildIdFromPath(p);
-          mountAriaTree(container!, treeData, handleTreeSelect, state.selectedId); renderMetadata(); }
+          mountAriaTree(container!, treeData, handleTreeSelect, state.selectedId || undefined, { datasetMissing: state.datasetMissing }); renderMetadata(); }
       });
       dnBtn.addEventListener('click', () => {
         const order = siblingOrder(parent, baseName); const i = order.indexOf(index);
         if (i !== -1 && i < order.length - 1) { const a = order[i], b = order[i + 1]; swapChildren(parent, a, b);
           const treeData = normToTree(state.treeRoot as NormNode, state.elements, state.mode, 'root', []);
           const p = keyPath.slice(0, -1).concat([b]); state.selectedPath = p; state.selectedId = buildIdFromPath(p);
-          mountAriaTree(container!, treeData, handleTreeSelect, state.selectedId); renderMetadata(); }
+          mountAriaTree(container!, treeData, handleTreeSelect, state.selectedId || undefined, { datasetMissing: state.datasetMissing }); renderMetadata(); }
       });
       controlsSlot.appendChild(upBtn); controlsSlot.appendChild(dnBtn);
 
@@ -1003,7 +2016,7 @@ function initTree() {
 // Preserve expand/selection state across remounts
 const treeUiState = new WeakMap<HTMLElement, { expanded: Set<string>; focusedId: string | null; selectedId: string | null }>();
 
-function mountAriaTree(container: HTMLElement, data: TreeNode, onSelect?: (id: string, path: number[]) => void, initialSelectedId?: string) {
+function mountAriaTree(container: HTMLElement, data: TreeNode, onSelect?: (id: string, path: number[]) => void, initialSelectedId?: string, opts?: { datasetMissing?: boolean }) {
   container.innerHTML = '';
   const prev = treeUiState.get(container);
   const expanded = prev?.expanded ? new Set(prev.expanded) : new Set<string>([data.id]);
@@ -1014,22 +2027,26 @@ function mountAriaTree(container: HTMLElement, data: TreeNode, onSelect?: (id: s
   const root = document.createElement('ul');
   root.className = 'tree';
   root.setAttribute('role', 'tree');
-  const indicator = document.createElement('div');
-  indicator.className = 'tree-indicator';
-  indicator.setAttribute('aria-label', 'Dataset indicator');
-  const icon = document.createElement('img');
-  icon.className = 'tree-indicator__icon';
-  icon.src = '../assets/database.svg';
-  icon.alt = '';
-  icon.setAttribute('aria-hidden', 'true');
-  const label = document.createElement('span');
-  label.className = 'tree-indicator__label tree__label';
-  label.setAttribute('data-i18n', 'page.main.dataset');
-  label.textContent = i18n.t('page.main.dataset');
-  indicator.appendChild(icon);
-  indicator.appendChild(label);
   container.appendChild(root);
-  container.appendChild(indicator);
+  let indicator: HTMLDivElement | null = null;
+  const datasetMissing = !!opts?.datasetMissing;
+  if (!datasetMissing) {
+    indicator = document.createElement('div');
+    indicator.className = 'tree-indicator';
+    indicator.setAttribute('aria-label', 'Dataset indicator');
+    const icon = document.createElement('img');
+    icon.className = 'tree-indicator__icon';
+    icon.src = '../assets/database.svg';
+    icon.alt = '';
+    icon.setAttribute('aria-hidden', 'true');
+    const label = document.createElement('span');
+    label.className = 'tree-indicator__label tree__label';
+    label.setAttribute('data-i18n', 'page.main.dataset');
+    label.textContent = i18n.t('page.main.dataset');
+    indicator.appendChild(icon);
+    indicator.appendChild(label);
+    container.appendChild(indicator);
+  }
   i18n.translateDocument(document, path.resolve(__dirname));
 
   // Add extra bottom spacing so the tree and inline variables
@@ -1041,19 +2058,69 @@ function mountAriaTree(container: HTMLElement, data: TreeNode, onSelect?: (id: s
   } catch { /* noop */ }
 
   // Allow switching to dataset view when indicator is clicked or activated via keyboard
-  try {
+  if (indicator) try {
     indicator.classList.add('is-clickable');
     indicator.tabIndex = 0;
-    const contentArea = document.querySelector('.content') as HTMLElement | null;
-    const labelsArea = document.getElementById('labelsArea') as HTMLElement | null;
     // Insert a disclosure arrow before the label for collapsible behavior
     const arrow = document.createElement('span');
     arrow.className = 'tree__disclosure';
     indicator.insertBefore(arrow, indicator.querySelector('.tree-indicator__label'));
-    // Container to host variables below the dataset indicator, styled as a tree group
+    const childrenHost = document.createElement('ul');
+    childrenHost.className = 'tree__group tree-ds-children';
+    childrenHost.setAttribute('role', 'group');
+    childrenHost.style.display = 'none';
+    indicator.setAttribute('aria-expanded', 'false');
+    indicator.insertAdjacentElement('afterend', childrenHost);
+
+    const clearDatasetSelection = () => {
+      try { childrenHost.querySelectorAll('.tree__item.is-selected').forEach((el) => el.classList.remove('is-selected')); } catch {}
+    };
+
+    let dsChildrenExpanded = false;
+    const toggleChildren = () => {
+      dsChildrenExpanded = !dsChildrenExpanded;
+      indicator?.classList.toggle('is-open', dsChildrenExpanded);
+      indicator?.setAttribute('aria-expanded', dsChildrenExpanded ? 'true' : 'false');
+      childrenHost.style.display = dsChildrenExpanded ? 'block' : 'none';
+    };
+
+    const editorItem = document.createElement('li');
+    editorItem.className = 'tree__item';
+    editorItem.setAttribute('role', 'treeitem');
+    const editorRow = document.createElement('div'); editorRow.className = 'tree__row';
+    const editorDisc = document.createElement('span'); editorDisc.className = 'tree__disclosure is-leaf';
+    const editorLabel = document.createElement('span');
+    editorLabel.className = 'tree__label';
+    editorLabel.setAttribute('data-i18n', 'page.main.dataEditor');
+    editorLabel.textContent = i18n.t('page.main.dataEditor');
+    editorRow.appendChild(editorDisc); editorRow.appendChild(editorLabel);
+    editorItem.appendChild(editorRow);
+    editorRow.addEventListener('click', (e) => {
+      e.preventDefault(); e.stopPropagation();
+      clearDatasetSelection();
+      editorItem.classList.add('is-selected');
+      showDataEditorView();
+    });
+    childrenHost.appendChild(editorItem);
+
+    const varsItem = document.createElement('li');
+    varsItem.className = 'tree__item';
+    varsItem.setAttribute('role', 'treeitem');
+    const varsRow = document.createElement('div'); varsRow.className = 'tree__row';
+    const varsDisc = document.createElement('span'); varsDisc.className = 'tree__disclosure';
+    const varsLabel = document.createElement('span');
+    varsLabel.className = 'tree__label';
+    varsLabel.setAttribute('data-i18n', 'page.main.variables');
+    varsLabel.textContent = i18n.t('page.main.variables');
+    varsRow.appendChild(varsDisc); varsRow.appendChild(varsLabel);
+    varsItem.appendChild(varsRow);
+    varsItem.setAttribute('aria-expanded', 'false');
     const varsHost = document.createElement('ul');
     varsHost.className = 'tree__group tree-ds-vars';
-    indicator.insertAdjacentElement('afterend', varsHost);
+    varsHost.setAttribute('role', 'group');
+    varsHost.style.display = 'none';
+    varsItem.appendChild(varsHost);
+    childrenHost.appendChild(varsItem);
 
     let varsLoaded = false;
     let varsExpanded = false;
@@ -1075,46 +2142,62 @@ function mountAriaTree(container: HTMLElement, data: TreeNode, onSelect?: (id: s
           const lab = document.createElement('span'); lab.className = 'tree__label'; lab.textContent = String(name);
           row.appendChild(disc); row.appendChild(lab); li.appendChild(row);
           row.addEventListener('click', () => {
-            try { varsHost.querySelectorAll('.tree__item.is-selected').forEach((el) => el.classList.remove('is-selected')); } catch {}
+            clearDatasetSelection();
             li.classList.add('is-selected');
-            if (contentArea) contentArea.classList.add('dataset-view');
-            if (labelsArea) labelsArea.textContent = String(name);
+            showDatasetView();
+            void loadVariableDetails(String(name));
           });
           varsHost.appendChild(li);
         }
         varsLoaded = true;
       } catch {
         varsHost.textContent = '';
-        if (labelsArea) labelsArea.textContent = '';
+        renderLabelsArea(null, undefined, { error: true });
       }
     };
 
-    const toggleVars = async () => {
+    const setVarsExpanded = async (nextState: boolean) => {
       if (!varsLoaded) await ensureVarsLoaded();
-      varsExpanded = !varsExpanded;
-      indicator.classList.toggle('is-open', varsExpanded);
-      indicator.setAttribute('aria-expanded', varsExpanded ? 'true' : 'false');
+      varsExpanded = nextState;
+      varsItem.setAttribute('aria-expanded', varsExpanded ? 'true' : 'false');
       varsHost.style.display = varsExpanded ? 'block' : 'none';
     };
 
-    // Clicking the indicator shows the dataset area, does NOT toggle collapse
+    const toggleVars = async () => {
+      await setVarsExpanded(!varsExpanded);
+    };
+
     indicator.addEventListener('click', (e) => {
       e.preventDefault();
-      if (contentArea) contentArea.classList.add('dataset-view');
+      showDatasetView();
     });
     indicator.addEventListener('keydown', (e: KeyboardEvent) => {
       if (e.key === 'Enter' || e.key === ' ') {
         e.preventDefault();
-        if (contentArea) contentArea.classList.add('dataset-view');
+        showDatasetView();
       }
     });
 
-    // Only the disclosure arrow toggles expand/collapse of the variables list
-    arrow.addEventListener('click', (e) => { e.preventDefault(); e.stopPropagation(); void toggleVars(); });
+    arrow.addEventListener('click', (e) => { e.preventDefault(); e.stopPropagation(); toggleChildren(); });
     arrow.addEventListener('keydown', (e: KeyboardEvent) => {
+      if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); e.stopPropagation(); toggleChildren(); }
+      if (e.key === 'ArrowRight' && !dsChildrenExpanded) { e.preventDefault(); e.stopPropagation(); toggleChildren(); }
+      if (e.key === 'ArrowLeft' && dsChildrenExpanded) { e.preventDefault(); e.stopPropagation(); toggleChildren(); }
+    });
+
+    varsRow.addEventListener('click', (e) => {
+      e.preventDefault(); e.stopPropagation();
+      clearDatasetSelection();
+      varsItem.classList.add('is-selected');
+      showDatasetView();
+      void setVarsExpanded(true);
+    });
+
+    varsDisc.addEventListener('click', (e) => { e.preventDefault(); e.stopPropagation(); void toggleVars(); });
+    varsDisc.addEventListener('keydown', (e: KeyboardEvent) => {
       if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); e.stopPropagation(); void toggleVars(); }
-      if (e.key === 'ArrowRight' && !varsExpanded) { e.preventDefault(); e.stopPropagation(); void toggleVars(); }
-      if (e.key === 'ArrowLeft' && varsExpanded) { e.preventDefault(); e.stopPropagation(); void toggleVars(); }
+      if (e.key === 'ArrowRight' && !varsExpanded) { e.preventDefault(); e.stopPropagation(); void setVarsExpanded(true); }
+      if (e.key === 'ArrowLeft' && varsExpanded) { e.preventDefault(); e.stopPropagation(); void setVarsExpanded(false); }
     });
   } catch { /* noop */ }
 
