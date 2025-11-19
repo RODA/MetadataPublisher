@@ -197,10 +197,17 @@ env$variable_names <- function() {
     jsonlite::toJSON(names(get("dataset", envir = .GlobalEnv)), auto_unbox = TRUE)
 }
 
-env$describe_variable <- function(name, wt = NULL) {
-    options(width = 200)  # ensure wide output for wtable
+env$describe_variable <- function(name, wt = NULL, json = TRUE) {
 
-    if (!is.null(wt) && !identical(variable, wt)) {
+    # on.exit(sink())
+
+    # sink("~/log.txt")
+
+    if (identical(wt, name) || identical(wt, "")) {
+        wt <- NULL
+    }
+
+    if (!is.null(wt)) {
         wt <- dataset[[wt]]
     }
 
@@ -239,11 +246,12 @@ env$describe_variable <- function(name, wt = NULL) {
         , na_range = declared::missing_range(variable)
         , measurement = declared::measurement(variable)
         , numeric = admisc::possibleNumeric(variable)
+        , possible_weight = FALSE
     )
 
     labels <- attr(variable, "labels", exact = TRUE)
 
-    if (!is.null(labels) && length(labels) > 0) {
+    if (length(labels) > 0) {
         result$categories <- list(
             values = unname(labels)
             , labels = names(labels)
@@ -335,9 +343,17 @@ env$describe_variable <- function(name, wt = NULL) {
                 , names = names(weighted_summary)
             )
         }
+
+        result$possible_weight <- !anyNA(variable) &&
+                                length(labels) == 0 &&
+                                all(variable >= 0)
     }
 
-    return(jsonlite::toJSON(result))
+    if (json) {
+        return(jsonlite::toJSON(result))
+    } else {
+        return(result)
+    }
 }
 
 # Hide the helper reference symbol to avoid polluting the workspace

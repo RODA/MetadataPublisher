@@ -551,32 +551,27 @@ function setupIPC() {
                 return [] as string[];
             }
         });
-        ipcMain.handle('describe-variable', async (_event, variableName: unknown) => {
+        ipcMain.handle('describe-variable', async (_event, variableName: string, weightVariableName?: string) => {
             const name = typeof variableName === 'string' ? variableName : '';
             if (!name) return null;
-            const command = `describe_variable("${utils.escapeForR(name)}")`;
-            const parsePayload = (raw: string) => {
-                try {
-                    const parsed = JSON.parse(raw) as unknown;
-                    // console.log(parsed);
-                    return parsed;
-                } catch {
-                    return null;
-                }
-            };
+
+            const wt = weightVariableName ? ('"' + utils.escapeForR(weightVariableName) + '"') : 'NULL';
+            const command = `describe_variable("${utils.escapeForR(name)}", wt = ${wt})`;
+            // console.log(command);
+
             try {
                 const backendMode = settings.get('backendMode');
                 if (backendMode === 'native') {
                     const init = await ensureNativeRInitialized();
                     if (init === 'ready') {
                         const payload = await nativeRWorker.evalRString(command);
-                        const parsed = parsePayload(payload);
+                        const parsed = utils.parseJSON(payload);
                         if (parsed) return parsed;
                     }
                 }
                 await ensureWebRInitialized();
                 const payloadWB = await webR.evalRString(command);
-                return parsePayload(payloadWB);
+                return utils.parseJSON(payloadWB);
             } catch {
                 return null;
             }

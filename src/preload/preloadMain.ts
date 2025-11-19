@@ -27,11 +27,12 @@ let labelsArea: HTMLElement | null = null;
 let statsArea: HTMLElement | null = null;
 const I18N_BASE = path.resolve(__dirname);
 let refreshTreeLabelsForLocale: (() => void) | null = null;
+let weightVariableName: string | null = null;
 
 const labelsState: {
   currentVar: string | null;
   categories: VariableCategories | null;
-  lastOptions: { loading?: boolean; error?: boolean } | undefined;
+  lastOptions: { loading?: boolean; error?: boolean; statsAvailable?: boolean } | undefined;
 } = {
   currentVar: null,
   categories: null,
@@ -59,6 +60,7 @@ type SummaryFieldDef = {
   dataKeys: string[];
   cardLabelClass?: string;
 };
+
 type SummaryFieldConfig = {
   key: SummaryFieldKey;
   dataKey: string;
@@ -435,6 +437,7 @@ type VariableCategories = {
   na_values?: unknown;
   na_range?: unknown;
   type?: unknown;
+  possibleWeight?: boolean;
 };
 
 type LabelRow = {
@@ -576,7 +579,7 @@ let variableDetailsNonce = 0;
 const renderLabelsArea = (
   varName: string | null,
   categories?: VariableCategories | null,
-  opts?: { loading?: boolean; error?: boolean }
+  opts?: { loading?: boolean; error?: boolean; statsAvailable?: boolean }
 ) => {
   if (!labelsArea) return;
   labelsArea.innerHTML = '';
@@ -617,14 +620,6 @@ const renderLabelsArea = (
   const rangeAllowed = !typeIncludesCharacter(categories?.type);
   if (!rangeAllowed) rangeActive = false;
   const rows = Math.max(values.length, labels.length);
-
-  if (!rows) {
-    const empty = document.createElement('p');
-    empty.className = 'labels-area__message';
-    empty.textContent = 'No categories available for this variable.';
-    labelsArea.appendChild(empty);
-    return;
-  }
 
   const missingSet = new Set(missingValues);
   const labelCheckboxes: HTMLElement[] = [];
@@ -672,123 +667,87 @@ const renderLabelsArea = (
     ...missingNegativeRows,
     ...missingOtherRows,
   ];
-  const table = document.createElement('table');
-  table.className = 'ds-labels-table';
-  const thead = document.createElement('thead');
-  const headRow = document.createElement('tr');
-  const labelsHeader = i18n.t('page.metadata.label');
-  const valueHeader = i18n.t('page.metadata.value');
-  const missingHeader = i18n.t('page.metadata.missingFlag');
-  [missingHeader, valueHeader, labelsHeader].forEach((column, idx) => {
-    const th = document.createElement('th');
-    if (idx === 0) th.className = 'ds-labels-table__missing';
-    if (idx === 1) th.className = 'ds-labels-table__value';
-    if (idx === 2) th.className = 'ds-labels-table__label';
-    th.textContent = column;
-    headRow.appendChild(th);
-  });
-  thead.appendChild(headRow);
-  table.appendChild(thead);
-  const tbody = document.createElement('tbody');
-  orderedRows.forEach(({ value, label, isMissing }) => {
-    const tr = document.createElement('tr');
 
-    const missingCell = document.createElement('td');
-    missingCell.className = 'ds-labels-table__missing';
-
-    const customCheckbox = renderutils.makeCheckbox(isMissing);
-    const toggleCustomCheckbox = () => {
-      if (rangeActive) return;
-      const current = customCheckbox.getAttribute('aria-checked') === 'true';
-      customCheckbox.setAttribute('aria-checked', current ? 'false' : 'true');
-    };
-    customCheckbox.addEventListener('click', () => toggleCustomCheckbox());
-    customCheckbox.addEventListener('keydown', (event) => {
-      if (event.key === ' ' || event.key === 'Enter') {
-        event.preventDefault();
-        toggleCustomCheckbox();
-      }
+  if (!orderedRows.length) {
+    const empty = document.createElement('p');
+    empty.className = 'labels-area__message';
+    empty.textContent = 'No categories available for this variable.';
+    labelsArea.appendChild(empty);
+  } else {
+    const table = document.createElement('table');
+    table.className = 'ds-labels-table';
+    const thead = document.createElement('thead');
+    const headRow = document.createElement('tr');
+    const labelsHeader = i18n.t('page.metadata.label');
+    const valueHeader = i18n.t('page.metadata.value');
+    const missingHeader = i18n.t('page.metadata.missingFlag');
+    [missingHeader, valueHeader, labelsHeader].forEach((column, idx) => {
+      const th = document.createElement('th');
+      if (idx === 0) th.className = 'ds-labels-table__missing';
+      if (idx === 1) th.className = 'ds-labels-table__value';
+      if (idx === 2) th.className = 'ds-labels-table__label';
+      th.textContent = column;
+      headRow.appendChild(th);
     });
-    labelCheckboxes.push(customCheckbox);
-    missingCell.appendChild(customCheckbox);
-    tr.appendChild(missingCell);
+    thead.appendChild(headRow);
+    table.appendChild(thead);
+    const tbody = document.createElement('tbody');
+    orderedRows.forEach(({ value, label, isMissing }) => {
+      const tr = document.createElement('tr');
 
-    const valueCell = document.createElement('td');
-    valueCell.className = 'ds-labels-table__value';
-    const valueInput = document.createElement('input');
-    valueInput.type = 'text';
-    valueInput.value = value;
-    valueInput.className = 'ds-labels-table__input';
-    valueCell.appendChild(valueInput);
-    tr.appendChild(valueCell);
+      const missingCell = document.createElement('td');
+      missingCell.className = 'ds-labels-table__missing';
 
-    const labelCell = document.createElement('td');
-    labelCell.className = 'ds-labels-table__label';
-    const labelInput = document.createElement('input');
-    labelInput.type = 'text';
-    labelInput.value = label;
-    labelInput.className = 'ds-labels-table__input';
-    labelCell.appendChild(labelInput);
-    tr.appendChild(labelCell);
+      const customCheckbox = renderutils.makeCheckbox(isMissing);
+      const toggleCustomCheckbox = () => {
+        if (rangeActive) return;
+        const current = customCheckbox.getAttribute('aria-checked') === 'true';
+        customCheckbox.setAttribute('aria-checked', current ? 'false' : 'true');
+      };
+      customCheckbox.addEventListener('click', () => toggleCustomCheckbox());
+      customCheckbox.addEventListener('keydown', (event) => {
+        if (event.key === ' ' || event.key === 'Enter') {
+          event.preventDefault();
+          toggleCustomCheckbox();
+        }
+      });
+      labelCheckboxes.push(customCheckbox);
+      missingCell.appendChild(customCheckbox);
+      tr.appendChild(missingCell);
 
-    tbody.appendChild(tr);
-  });
-  table.appendChild(tbody);
+      const valueCell = document.createElement('td');
+      valueCell.className = 'ds-labels-table__value';
+      const valueInput = document.createElement('input');
+      valueInput.type = 'text';
+      valueInput.value = value;
+      valueInput.className = 'ds-labels-table__input';
+      valueCell.appendChild(valueInput);
+      tr.appendChild(valueCell);
 
-  const rangeControls = document.createElement('div');
-  rangeControls.className = 'ds-labels-range-controls';
-  const rangeCheckboxWrapper = document.createElement('div');
-  rangeCheckboxWrapper.className = 'ds-labels-range-checkbox';
-  const rangeCheckbox = renderutils.makeCheckbox(rangeActive);
-  const toggleRangeCheckbox = () => {
-    if (!rangeAllowed) return;
-    rangeActive = !rangeActive;
-    updateRangeUI();
-  };
-  rangeCheckbox.addEventListener('click', () => toggleRangeCheckbox());
-  rangeCheckboxWrapper.appendChild(rangeCheckbox);
-  const rangeLabel = document.createElement('span');
-  rangeLabel.className = 'ds-labels-range-label';
-  rangeLabel.textContent = i18n.t('page.metadata.range');
-  rangeCheckboxWrapper.appendChild(rangeLabel);
+      const labelCell = document.createElement('td');
+      labelCell.className = 'ds-labels-table__label';
+      const labelInput = document.createElement('input');
+      labelInput.type = 'text';
+      labelInput.value = label;
+      labelInput.className = 'ds-labels-table__input';
+      labelCell.appendChild(labelInput);
+      tr.appendChild(labelCell);
 
-  const rangeInputs = document.createElement('div');
-  rangeInputs.className = 'ds-labels-range-inputs';
-  const minWrapper = document.createElement('label');
-  minWrapper.className = 'ds-labels-range-inputs__item';
-  const minCaption = document.createElement('span');
-  minCaption.textContent = i18n.t('page.metadata.rangeMin');
-  minCaption.style.position = 'relative';
-  minCaption.style.left = '5px';
-  const minInput = document.createElement('input');
-  minInput.type = 'text';
-  minInput.value = missingRange ? String(missingRange.min) : '';
-  minInput.className = 'ds-labels-table__input ds-labels-range-input';
-  minWrapper.appendChild(minCaption);
-  minWrapper.appendChild(minInput);
+      tbody.appendChild(tr);
+    });
+    table.appendChild(tbody);
+    labelsArea.appendChild(table);
+  }
 
-  const maxWrapper = document.createElement('label');
-  maxWrapper.className = 'ds-labels-range-inputs__item';
-  const maxCaption = document.createElement('span');
-  maxCaption.textContent = i18n.t('page.metadata.rangeMax');
-  maxCaption.style.position = 'relative';
-  maxCaption.style.left = '5px';
-  const maxInput = document.createElement('input');
-  maxInput.type = 'text';
-  maxInput.value = missingRange ? String(missingRange.max) : '';
-  maxInput.className = 'ds-labels-table__input ds-labels-range-input';
-  maxWrapper.appendChild(maxCaption);
-  maxWrapper.appendChild(maxInput);
-
-  rangeInputs.appendChild(minWrapper);
-  rangeInputs.appendChild(maxWrapper);
-
-  labelsArea.appendChild(table);
-
-  rangeControls.appendChild(rangeCheckboxWrapper);
-  rangeControls.appendChild(rangeInputs);
+  let rangeControls: HTMLDivElement | null = null;
+  let rangeCheckboxWrapper: HTMLDivElement | null = null;
+  let rangeCheckbox: HTMLElement | null = null;
+  let rangeInputs: HTMLDivElement | null = null;
+  let minInput: HTMLInputElement | null = null;
+  let maxInput: HTMLInputElement | null = null;
 
   const updateRangeUI = () => {
+    if (!rangeControls || !rangeCheckbox || !rangeCheckboxWrapper || !rangeInputs || !minInput || !maxInput) return;
     const inputsEnabled = rangeAllowed && rangeActive;
     rangeCheckbox.setAttribute('aria-checked', rangeActive ? 'true' : 'false');
     rangeCheckbox.setAttribute('aria-disabled', rangeAllowed ? 'false' : 'true');
@@ -802,8 +761,102 @@ const renderLabelsArea = (
     rangeInputs.classList.toggle('ds-labels-range-inputs--disabled', !inputsEnabled);
     setLabelCheckboxesDisabled(inputsEnabled);
   };
-  updateRangeUI();
-  labelsArea.appendChild(rangeControls);
+
+  if (orderedRows.length) {
+    rangeControls = document.createElement('div');
+    rangeControls.className = 'ds-labels-range-controls';
+    rangeCheckboxWrapper = document.createElement('div');
+    rangeCheckboxWrapper.className = 'ds-labels-range-checkbox';
+    rangeCheckbox = renderutils.makeCheckbox(rangeActive);
+    const toggleRangeCheckbox = () => {
+      if (!rangeAllowed) return;
+      rangeActive = !rangeActive;
+      updateRangeUI();
+    };
+    rangeCheckbox.addEventListener('click', () => toggleRangeCheckbox());
+    rangeCheckboxWrapper.appendChild(rangeCheckbox);
+    const rangeLabel = document.createElement('span');
+    rangeLabel.className = 'ds-labels-range-label';
+    rangeLabel.textContent = i18n.t('page.metadata.range');
+    rangeCheckboxWrapper.appendChild(rangeLabel);
+
+    rangeInputs = document.createElement('div');
+    rangeInputs.className = 'ds-labels-range-inputs';
+    const minWrapper = document.createElement('label');
+    minWrapper.className = 'ds-labels-range-inputs__item';
+    const minCaption = document.createElement('span');
+    minCaption.textContent = i18n.t('page.metadata.rangeMin');
+    minCaption.style.position = 'relative';
+    minCaption.style.left = '5px';
+    minInput = document.createElement('input');
+    minInput.type = 'text';
+    minInput.value = missingRange ? String(missingRange.min) : '';
+    minInput.className = 'ds-labels-table__input ds-labels-range-input';
+    minWrapper.appendChild(minCaption);
+    minWrapper.appendChild(minInput);
+
+    const maxWrapper = document.createElement('label');
+    maxWrapper.className = 'ds-labels-range-inputs__item';
+    const maxCaption = document.createElement('span');
+    maxCaption.textContent = i18n.t('page.metadata.rangeMax');
+    maxCaption.style.position = 'relative';
+    maxCaption.style.left = '5px';
+    maxInput = document.createElement('input');
+    maxInput.type = 'text';
+    maxInput.value = missingRange ? String(missingRange.max) : '';
+    maxInput.className = 'ds-labels-table__input ds-labels-range-input';
+    maxWrapper.appendChild(maxCaption);
+    maxWrapper.appendChild(maxInput);
+
+    rangeInputs.appendChild(minWrapper);
+    rangeInputs.appendChild(maxWrapper);
+
+    rangeControls.appendChild(rangeCheckboxWrapper);
+    rangeControls.appendChild(rangeInputs);
+    updateRangeUI();
+    labelsArea.appendChild(rangeControls);
+  } else {
+    setLabelCheckboxesDisabled(false);
+  }
+
+  const weightCheckboxWrapper = document.createElement('label');
+  weightCheckboxWrapper.className = 'ds-labels-range-checkbox ds-labels-weight-checkbox';
+  const isCurrentWeight = weightVariableName === varName;
+  const weightCheckbox = renderutils.makeCheckbox(isCurrentWeight);
+  weightCheckboxWrapper.appendChild(weightCheckbox);
+  const weightLabel = document.createElement('span');
+  weightLabel.className = 'ds-labels-range-label';
+  weightLabel.textContent = i18n.t('page.labels.setAsWeight');
+  weightCheckboxWrapper.appendChild(weightLabel);
+  const weightContainer = document.createElement('div');
+  weightContainer.className = 'ds-labels-weight-container';
+  weightContainer.appendChild(weightCheckboxWrapper);
+  const weightAllowed = (categories?.possibleWeight ?? false) && !!opts?.statsAvailable;
+  const toggleWeightCheckbox = () => {
+    if (!weightAllowed) return;
+    const next = weightCheckbox.getAttribute('aria-checked') !== 'true';
+    weightCheckbox.setAttribute('aria-checked', next ? 'true' : 'false');
+    weightVariableName = next ? varName : (weightVariableName === varName ? null : weightVariableName);
+    rerenderStatsAreaContent();
+  };
+  weightCheckbox.addEventListener('click', () => toggleWeightCheckbox());
+  weightCheckbox.addEventListener('keydown', (event) => {
+    if (event.key === ' ' || event.key === 'Enter') {
+      event.preventDefault();
+      toggleWeightCheckbox();
+    }
+  });
+  if (!weightAllowed) {
+    weightCheckbox.classList.add('custom-checkbox--disabled');
+    weightCheckbox.setAttribute('aria-disabled', 'true');
+    weightCheckbox.tabIndex = -1;
+    weightCheckboxWrapper.setAttribute('aria-disabled', 'true');
+    weightContainer.classList.add('ds-labels-weight-container--disabled');
+  } else {
+    weightCheckbox.tabIndex = 0;
+    weightCheckboxWrapper.setAttribute('aria-disabled', 'false');
+  }
+  labelsArea.appendChild(weightContainer);
 };
 
 const formatNumberValue = (numeric: number, opts?: Intl.NumberFormatOptions): string => (
@@ -872,8 +925,8 @@ const renderStatsArea = (
   statsState.currentVar = varName;
   statsState.data = statsData;
 
-  const weightedSupported = !!statsData.weightedTable || !!statsData.weightedSummary;
-  if (statsOptions.weighted && !weightedSupported) statsOptions.weighted = false;
+  const weightModeAllowed = !!(weightVariableName && varName && weightVariableName !== varName);
+  if (statsOptions.weighted && !weightModeAllowed) statsOptions.weighted = false;
 
   const layout = document.createElement('div');
   layout.className = 'ds-stats-layout';
@@ -959,7 +1012,7 @@ const renderStatsArea = (
     (next) => {
       statsOptions.weighted = next;
       rerenderStatsAreaContent();
-    }, { disabled: !weightedSupported }
+    }, { disabled: !weightModeAllowed }
   );
 
   const summaryHeading = document.createElement('div');
@@ -967,6 +1020,7 @@ const renderStatsArea = (
   summaryHeading.textContent = i18n.t('page.stats.heading.summaryMetrics');
   summaryHeading.style.marginTop = '15px';
   optionsCol.appendChild(summaryHeading);
+  const summaryAvailable = !!statsData.unweightedSummary || !!statsData.weightedSummary;
   summaryFieldDefs.forEach((def) => {
     createOptionCheckbox(
       def.label,
@@ -974,7 +1028,7 @@ const renderStatsArea = (
       (next) => {
         statsOptions.summary[def.key] = next;
         rerenderStatsAreaContent();
-      }
+      }, { disabled: !summaryAvailable }
     );
   });
 
@@ -991,6 +1045,7 @@ const renderStatsArea = (
     valid?: CheckboxControl;
     percent?: CheckboxControl;
   } = {};
+  let frequencyDataAvailable = true;
   const applyCumulativeGuard = () => {
     const control = columnControls.cpd;
     if (!control) return;
@@ -1004,7 +1059,7 @@ const renderStatsArea = (
   };
 
   const updateFrequencyLocks = () => {
-    const disable = statsOptions.rOutput;
+    const disable = statsOptions.rOutput || !frequencyDataAvailable;
     frequencyControls.showMissing?.setDisabled(disable);
     frequencyControls.showBar?.setDisabled(disable);
     frequencyControls.valid?.setDisabled(disable);
@@ -1129,6 +1184,8 @@ const renderStatsArea = (
   tableSection.className = 'ds-stats-section ds-stats-section--frequencies';
 
   const tableData = resolveTable();
+  frequencyDataAvailable = !!tableData;
+  updateFrequencyLocks();
   if (!tableData) {
     tableSection.appendChild(makeMessage(i18n.t('page.stats.table.unavailable')));
     contentCol.appendChild(tableSection);
@@ -1187,6 +1244,27 @@ const renderStatsArea = (
   thead.appendChild(headRow);
   tableEl.appendChild(thead);
   const tbody = document.createElement('tbody');
+  const detectMissingRow = (idx: number): boolean => {
+    const beyondValues = valueBoundary > 0 && idx >= valueBoundary;
+    const vldArray = tableData.vld;
+    const hasVldData = Array.isArray(vldArray) && vldArray.length > idx;
+    const vldEntry = hasVldData ? vldArray[idx] : undefined;
+    const vldMissing = hasVldData && (vldEntry === null || vldEntry === undefined);
+    return beyondValues || vldMissing;
+  };
+
+  const validPercentTotal = (() => {
+    let total = 0;
+    for (let idx = 0; idx < rowCount; idx += 1) {
+      if (detectMissingRow(idx)) continue;
+      const raw = tableData.fre[idx];
+      if (raw === undefined || raw === null) continue;
+      const numeric = utils.asNumeric(raw);
+      if (!Number.isNaN(numeric)) total += numeric;
+    }
+    return total;
+  })();
+
   const computePercentValue = (idx: number, isMissing: boolean): number | null => {
     if (isMissing && statsOptions.validMode) return null;
     if (statsOptions.columns.cpd) {
@@ -1197,11 +1275,11 @@ const renderStatsArea = (
       return numeric;
     }
     if (statsOptions.validMode) {
-      const raw = tableData.per[idx];
-      if (raw === undefined || raw === null) return null;
-      const numeric = utils.asNumeric(raw);
-      if (Number.isNaN(numeric)) return null;
-      return numeric;
+      const countRaw = tableData.fre[idx];
+      if (countRaw === undefined || countRaw === null) return null;
+      const countValue = utils.asNumeric(countRaw);
+      if (Number.isNaN(countValue) || validPercentTotal <= 0) return null;
+      return (countValue / validPercentTotal) * 100;
     }
     const raw = tableData.rel[idx];
     if (raw === undefined || raw === null) return null;
@@ -1218,15 +1296,6 @@ const renderStatsArea = (
       maximumFractionDigits: 1,
     });
     return `${formatted}%`;
-  };
-
-  const detectMissingRow = (idx: number): boolean => {
-    const beyondValues = valueBoundary > 0 && idx >= valueBoundary;
-    const vldArray = tableData.vld;
-    const hasVldData = Array.isArray(vldArray) && vldArray.length > idx;
-    const vldEntry = hasVldData ? vldArray[idx] : undefined;
-    const vldMissing = hasVldData && (vldEntry === null || vldEntry === undefined);
-    return beyondValues || vldMissing;
   };
 
   type RowRenderInfo = {
@@ -1320,13 +1389,24 @@ const loadVariableDetails = async (varName: string) => {
   renderStatsArea(varName, null, { loading: true });
   try {
     // console.log('[Dataset] Requesting categories for variable:', varName);
-    const payload: unknown = await ipcRenderer.invoke('describe-variable', varName);
+    const payload: unknown = await ipcRenderer.invoke('describe-variable', varName, weightVariableName);
     // console.log('[Dataset] Received categories payload:', varName, payload);
     if (nonce !== variableDetailsNonce) return;
     let categories: VariableCategories | null = null;
     let statsDetails: VariableStatsDetails | null = null;
+    let possibleWeightRaw = false;
     if (payload && typeof payload === 'object') {
       const payloadObj = payload as Record<string, unknown>;
+      const parsePossibleFlag = (value: unknown): boolean => {
+        if (typeof value === 'boolean') return value;
+        if (Array.isArray(value)) {
+          return value.some((entry) => typeof entry === 'boolean' ? entry : Boolean(entry));
+        }
+        return Boolean(value);
+      };
+      possibleWeightRaw = parsePossibleFlag(
+        (payloadObj as any).possible_weight ?? (payloadObj as any).possible_numeric
+      );
       const rawCategories = payloadObj.categories && typeof payloadObj.categories === 'object'
         ? payloadObj.categories as Record<string, unknown>
         : null;
@@ -1338,6 +1418,9 @@ const loadVariableDetails = async (varName: string) => {
           na_values: payloadObj.na_values ?? rawCategories.na_values,
           na_range: payloadObj.na_range ?? rawCategories.na_range,
           type: typeInfo,
+          possibleWeight: parsePossibleFlag(
+            (rawCategories as any).possible_weight ?? possibleWeightRaw
+          ),
         };
       }
       const statsCandidate: VariableStatsDetails = {
@@ -1350,7 +1433,7 @@ const loadVariableDetails = async (varName: string) => {
         statsDetails = statsCandidate;
       }
     }
-    renderLabelsArea(varName, categories || undefined);
+    renderLabelsArea(varName, categories || { possibleWeight: possibleWeightRaw } as VariableCategories, { statsAvailable: !!statsDetails });
     renderStatsArea(varName, statsDetails);
   } catch (error) {
     // console.error('[Dataset] Failed to load categories for variable:', varName, error);
@@ -1916,8 +1999,9 @@ function initTree() {
         grid.className = 'form-grid';
 
         const label = document.createElement('div');
-        label.textContent = 'Value';
         label.className = 'form-label';
+        label.setAttribute('data-i18n', 'page.metadata.content');
+        label.textContent = i18n.t('page.metadata.content');
         grid.appendChild(label);
 
         const rawValue = node.value === null || node.value === undefined ? '' : String(node.value);
@@ -1953,8 +2037,9 @@ function initTree() {
       // Attributes editor for the selected node
       if (node.attributes && typeof node.attributes === 'object') {
         const attrsTitle = document.createElement('div');
-        attrsTitle.textContent = 'Attributes';
         attrsTitle.className = 'meta-subtitle';
+        attrsTitle.setAttribute('data-i18n', 'page.metadata.attributes');
+        attrsTitle.textContent = i18n.t('page.metadata.attributes');
         controls.appendChild(attrsTitle);
         const table = document.createElement('div');
         table.className = 'form-grid';
@@ -2058,8 +2143,9 @@ function initTree() {
         const renderAttributes = (n: NormNode, parentEl: HTMLElement) => {
           if (!n.attributes || typeof n.attributes !== 'object') return;
           const attrsTitle = document.createElement('div');
-          attrsTitle.textContent = 'Attributes';
           attrsTitle.className = 'meta-subtitle';
+          attrsTitle.setAttribute('data-i18n', 'page.metadata.attributes');
+          attrsTitle.textContent = i18n.t('page.metadata.attributes');
           parentEl.appendChild(attrsTitle);
           const grid = document.createElement('div');
           grid.className = 'form-grid';
@@ -2082,7 +2168,7 @@ function initTree() {
           const currentStr = rawValue.replace(/^\s+/, '').replace(/\s+$/, '');
           const needsTextarea = currentStr.length > 60 || /\r|\n/.test(currentStr);
           const grid = document.createElement('div'); grid.className = 'form-grid';
-          const lab = document.createElement('div'); lab.className = 'form-label'; lab.textContent = 'Value';
+          const lab = document.createElement('div'); lab.className = 'form-label'; lab.setAttribute('data-i18n', 'page.metadata.content'); lab.textContent = i18n.t('page.metadata.content');
           const input = document.createElement(needsTextarea ? 'textarea' : 'input');
           if (input instanceof HTMLTextAreaElement) input.rows = 7; else (input as HTMLInputElement).type = 'text';
           (input as HTMLInputElement | HTMLTextAreaElement).className = 'form-control';

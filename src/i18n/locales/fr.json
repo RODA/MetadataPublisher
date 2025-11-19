@@ -4,7 +4,6 @@
   "menu.file.load": "Charger un fichier de métadonnées",
   "menu.file.loadtitle": "Charger un ensemble de données ou un fichier de métadonnées",
   "menu.file.loadfilter": "Fichiers pris en charge (XML, SAV, POR, DTA, RDS, XPT, XLSX)",
-
   "menu.edit": "Édition",
   "menu.edit.undo": "Annuler",
   "menu.edit.redo": "Rétablir",
@@ -13,12 +12,10 @@
   "menu.edit.paste": "Coller",
   "menu.edit.selectAll": "Tout sélectionner",
   "menu.quit": "Quitter",
-
   "menu.language": "Langue",
   "languageName.en": "Anglais",
   "languageName.fr": "Français",
   "languageName.ro": "Roumain",
-
   "menu.settings": "Paramètres",
   "tree.labels": "Étiquettes de l'arborescence",
   "tree.names": "Noms",
@@ -27,7 +24,6 @@
   "settings.backend": "Moteur R",
   "settings.backend.native": "Système installé",
   "settings.backend.webr": "WebR intégré",
-
   "messages.load.failed": "Échec du chargement",
   "messages.load.unsupported": "Format de fichier non pris en charge. Déposez un fichier DDI XML (.xml), SPSS (.sav), Stata (.dta), R (.rds), SAS (.sas7bdat) ou Excel (.xls, .xlsx).",
   "messages.app.initializing": "Initialisation...",
@@ -41,7 +37,6 @@
   "messages.native.yestowebr": "Oui",
   "messages.native.cancel": "Annuler",
   "messages.native.unknownPackages": "packages requis",
-
   "page.main.title": "Metadata Publisher",
   "page.main.body": "Un outil pour documenter et publier des métadonnées utilisant la norme DDI Codebook.",
   "page.main.dataset": "Connexion à l'ensemble de données",
@@ -82,19 +77,17 @@
   "page.stats.section.frequenciesWeighted": "Fréquences pondérées",
   "page.stats.section.fallbackSuffix": " (secours)",
   "page.stats.summary.noMetricsSelected": "Sélectionnez au moins une mesure pour afficher les valeurs.",
-  "page.stats.summary.notAvailable": "Mesures descriptives non disponibles pour cette variable.",
-  "page.stats.table.unavailable": "Aucun tableau de fréquences n’est disponible pour cette variable.",
+  "page.stats.summary.notAvailable": "Mesures summatives numériques non disponibles.",
+  "page.stats.table.unavailable": "Tableau de fréquences non disponible.",
   "page.stats.table.cases": "Cas",
   "page.metadata.missingFlag": "M",
   "page.metadata.value": "Valeur",
+  "page.metadata.content": "Contenu",
   "page.metadata.label": "Libellé",
   "page.metadata.range": "Intervalle",
   "page.metadata.rangeMin": "Min",
   "page.metadata.rangeMax": "Max",
-
-
-
-
+  "page.labels.setAsWeight": "Variable de pondération",
   "codebook.ExtLink": "Lien externe",
   "codebook.Link": "Lien",
   "codebook.div": "Division",
@@ -359,5 +352,6 @@
   "codebook.description": "--",
   "codebook.digitalFingerprintValue": "--",
   "codebook.outcome": "--",
-  "codebook.otherQualityStatement": "--"
+  "codebook.otherQualityStatement": "--",
+  "page.metadata.attributes": "Attributs"
 }

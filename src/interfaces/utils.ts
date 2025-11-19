@@ -33,4 +33,5 @@ export interface Utils {
     isIdentifier: (text: string) => boolean;
     textWidth: (text: string, fontSize: number, fontFamily?: string) => number;
     escapeForR: (text: string) => string;
+    parseJSON: (text: string) => unknown;
 }

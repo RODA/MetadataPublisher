@@ -505,6 +505,24 @@ Now their labels begin exactly where the label "Variables" begins
   opacity: 0.4;
 }
 
+.ds-labels-weight-container {
+  display: flex;
+  align-items: center;
+  gap: 16px;
+  margin-top: 8px;
+  font-size: 0.9rem;
+  padding-left: 3px;
+  padding-right: 5px;
+}
+.ds-labels-weight-checkbox {
+  position: relative;
+  top: 7px;
+}
+.ds-labels-weight-container--disabled {
+  opacity: 0.4;
+  pointer-events: none;
+}
+
 /* Dataset statistics area */
 .ds-stats-layout {
   display: flex;
@@ -518,7 +536,7 @@ Now their labels begin exactly where the label "Variables" begins
   flex: 0 0 130px;
   display: flex;
   flex-direction: column;
-  gap: 4px;
+  gap: 2px;
 }
 
 .ds-stats-options__heading {
@@ -613,21 +631,22 @@ Now their labels begin exactly where the label "Variables" begins
 .ds-stats-summary__label {
   font-size: 0.75rem;
   color: #4c5b6f;
+  margin-top: 0;
 }
 .ds-stats-summary__label--mean {
   position: relative;
   display: inline-block;
-  padding-top: 0px;
-  padding-right: 2px;
-  width: 0.4em;
+  padding-top: 0;
+  padding-right: 1px;
+  width: 0.5em;
 }
 .ds-stats-summary__label--mean::before {
   content: '';
   position: absolute;
-  top: 0;
+  top: 2px;
   left: 0;
   right: 0;
-  border-top: 1.5px solid currentColor;
+  border-top: 1px solid currentColor;
 }
 
 .ds-stats-summary__value {

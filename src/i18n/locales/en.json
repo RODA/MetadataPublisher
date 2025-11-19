@@ -77,15 +77,17 @@
   "page.stats.section.frequenciesWeighted": "Weighted frequencies",
   "page.stats.section.fallbackSuffix": " (fallback)",
   "page.stats.summary.noMetricsSelected": "Select at least one summary metric to display values.",
-  "page.stats.summary.notAvailable": "Descriptive measures are not available for this variable.",
-  "page.stats.table.unavailable": "Frequency table unavailable for this variable.",
+  "page.stats.summary.notAvailable": "Descriptive summaries not available.",
+  "page.stats.table.unavailable": "Frequency table unavailable.",
   "page.stats.table.cases": "Cases",
   "page.metadata.missingFlag": "M",
   "page.metadata.value": "Value",
+  "page.metadata.content": "Content",
   "page.metadata.label": "Label",
   "page.metadata.range": "Range",
   "page.metadata.rangeMin": "Min",
   "page.metadata.rangeMax": "Max",
+  "page.labels.setAsWeight": "Weight variable",
   "codebook.ExtLink": "External Link",
   "codebook.Link": "Link",
   "codebook.div": "Division",
@@ -350,5 +352,6 @@
   "codebook.description": "--",
   "codebook.digitalFingerprintValue": "--",
   "codebook.outcome": "--",
-  "codebook.otherQualityStatement": "--"
+  "codebook.otherQualityStatement": "--",
+  "page.metadata.attributes": "Attributes"
 }

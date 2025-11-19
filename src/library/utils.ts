@@ -4,6 +4,7 @@
 // in both renderer AND main process.
 
 import { Utils } from '../interfaces/utils';
+import { coms } from '../modules/coms';
 
 const TRUE_SET = new Set(['true', 't', '1']); // , 'yes', 'y', 'on'
 const FALSE_SET = new Set(['false', 'f', '0']); // , 'no', 'n', 'off'
@@ -358,6 +359,16 @@ export const utils: Utils = {
     escapeForR: function(text) {
         // Normalize Windows paths and escape quotes for R
         return text.replace(/\\/g, '/').replace(/"/g, '\\"');
+    },
+
+    parseJSON: function(text) {
+        try {
+            const parsed = JSON.parse(text);
+            // console.log(parsed);
+            return parsed;
+        } catch {
+            return null;
+        }
     }
 };
 

@@ -4,7 +4,6 @@
   "menu.file.load": "Încarcă fișier de metadate",
   "menu.file.loadtitle": "Încarcă un set de date sau metadate",
   "menu.file.loadfilter": "Fișiere acceptate (XML, SAV, POR, DTA, RDS, XPT, XLSX)",
-
   "menu.edit": "Editare",
   "menu.edit.undo": "Anulare",
   "menu.edit.redo": "Refacere",
@@ -13,12 +12,10 @@
   "menu.edit.paste": "Lipire",
   "menu.edit.selectAll": "Selectare tot",
   "menu.quit": "Ieșire",
-
   "menu.language": "Limbă",
   "languageName.en": "Engleză",
   "languageName.fr": "Franceză",
   "languageName.ro": "Română",
-
   "menu.settings": "Setări",
   "tree.labels": "Etichete arbore",
   "tree.names": "Nume",
@@ -27,7 +24,6 @@
   "settings.backend": "Motor R",
   "settings.backend.native": "Instalat în sistem",
   "settings.backend.webr": "WebR încorporat",
-
   "messages.load.failed": "Încărcare eșuată",
   "messages.load.unsupported": "Fișier invalid. Plasați un DDI XML (.xml), SPSS (.sav), Stata (.dta), R (.rds), SAS (.sas7bdat) sau Excel (.xls, .xlsx).",
   "messages.app.initializing": "Inițializare...",
@@ -41,7 +37,6 @@
   "messages.native.yestowebr": "Da",
   "messages.native.cancel": "Anulare",
   "messages.native.unknownPackages": "pachete necesare",
-
   "page.main.title": "Metadata Publisher",
   "page.main.body": "Un instrument pentru documentarea și publicarea (meta)datelor utilizând standardul DDI Codebook.",
   "page.main.dataset": "Conexiune set de date",
@@ -82,19 +77,17 @@
   "page.stats.section.frequenciesWeighted": "Frecvențe ponderate",
   "page.stats.section.fallbackSuffix": " (rezervă)",
   "page.stats.summary.noMetricsSelected": "Selectați cel puțin un indicator pentru a afișa valorile.",
-  "page.stats.summary.notAvailable": "Descriptive numerice indisponibile pentru această variabilă.",
-  "page.stats.table.unavailable": "Tabelul de frecvențe nu este disponibil pentru această variabilă.",
+  "page.stats.summary.notAvailable": "Descriptive numerice indisponibile.",
+  "page.stats.table.unavailable": "Tabel de frecvențe indisponibil.",
   "page.stats.table.cases": "Cazuri",
   "page.metadata.missingFlag": "M",
   "page.metadata.value": "Valoare",
+  "page.metadata.content": "Conținut",
   "page.metadata.label": "Etichetă",
   "page.metadata.range": "Interval",
   "page.metadata.rangeMin": "Min",
   "page.metadata.rangeMax": "Max",
-
-
-
-
+  "page.labels.setAsWeight": "Variabilă de ponderare",
   "codebook.ExtLink": "Legătură externă",
   "codebook.Link": "Legătură",
   "codebook.div": "Diviziune",
@@ -359,5 +352,6 @@
   "codebook.description": "--",
   "codebook.digitalFingerprintValue": "--",
   "codebook.outcome": "--",
-  "codebook.otherQualityStatement": "--"
+  "codebook.otherQualityStatement": "--",
+  "page.metadata.attributes": "Atribute"
 }
