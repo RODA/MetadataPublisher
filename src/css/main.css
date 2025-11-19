@@ -597,32 +597,32 @@ Now their labels begin exactly where the label "Variables" begins
 .ds-stats-summary {
   display: grid;
   grid-template-columns: repeat(auto-fit, minmax(57px, 1fr));
-  gap: 6px 10px;
+  gap: 5px 5px;
 }
 
 .ds-stats-summary__item {
   display: flex;
   flex-direction: column;
-  gap: 4px;
-  padding: 6px 8px;
+  gap: 2px;
+  padding: 5px 5px;
   border-radius: 4px;
   background: rgba(255, 255, 255, 0.65);
 }
 
 .ds-stats-summary__label {
-  font-size: 0.78rem;
+  font-size: 0.75rem;
   color: #4c5b6f;
 }
 
 .ds-stats-summary__value {
-  font-size: 0.95rem;
+  font-size: 0.75rem;
   font-variant-numeric: tabular-nums;
   color: #101722;
 }
 
 .ds-stats-output {
   margin: -5px 0 0 0;
-  padding: 0px 10px;
+  padding: 0px 5px;
   border-radius: 4px;
   background: transparent;
   color: #101722;
@@ -676,6 +676,14 @@ Now their labels begin exactly where the label "Variables" begins
 
 .ds-stats-table tbody tr:last-child td {
   border-bottom: none;
+}
+
+.ds-stats-table tbody tr.ds-stats-row--missing td {
+  background: rgba(16, 23, 34, 0.04);
+}
+
+.ds-stats-table tbody tr.ds-stats-row--missing-start td {
+  border-top: 2px solid rgba(16, 23, 34, 0.15);
 }
 
 .ds-stats-table__cases-wrapper {
