@@ -4,7 +4,6 @@
   "menu.file.load": "Load metadata file",
   "menu.file.loadtitle": "Load a dataset or a metadata file",
   "menu.file.loadfilter": "Supported files (XML, SAV, POR, DTA, RDS, XPT, XLSX)",
-
   "menu.edit": "Edit",
   "menu.edit.undo": "Undo",
   "menu.edit.redo": "Redo",
@@ -13,12 +12,10 @@
   "menu.edit.paste": "Paste",
   "menu.edit.selectAll": "Select All",
   "menu.quit": "Quit",
-
   "menu.language": "Language",
   "languageName.en": "English",
   "languageName.fr": "French",
   "languageName.ro": "Romanian",
-
   "menu.settings": "Settings",
   "tree.labels": "Tree labels",
   "tree.names": "Names",
@@ -27,7 +24,6 @@
   "settings.backend": "R engine",
   "settings.backend.native": "System installed",
   "settings.backend.webr": "Embedded WebR",
-
   "messages.load.failed": "Load failed",
   "messages.load.unsupported": "Unsupported file format. Drop a DDI XML (.xml), SPSS (.sav), Stata (.dta), R (.rds), SAS (.sas7bdat), or Excel (.xls, .xlsx) file.",
   "messages.app.initializing": "Initializing...",
@@ -41,7 +37,6 @@
   "messages.native.yestowebr": "Yes",
   "messages.native.cancel": "Cancel",
   "messages.native.unknownPackages": "required packages",
-
   "page.main.title": "Metadata Publisher",
   "page.main.body": "A tool for documenting and publishing metadata using the DDI Codebook standard.",
   "page.main.dataset": "Dataset connection",
@@ -64,11 +59,11 @@
   "page.summary.max.key": "Max.",
   "page.summary.mean.label": "Mean",
   "page.summary.mean.key": "Mean",
-  "page.summary.stddev.label": "Standard deviation",
+  "page.summary.stddev.label": "St. deviation",
   "page.summary.stddev.key": "St.Dev.",
   "page.stats.heading.options": "Options",
-  "page.stats.heading.summaryMetrics": "Summary metrics",
-  "page.stats.heading.frequencyOptions": "Frequency options",
+  "page.stats.heading.summaryMetrics": "Descriptives",
+  "page.stats.heading.frequencyOptions": "Frequencies",
   "page.stats.frequency.rOutput": "R display",
   "page.stats.frequency.labels": "Labels",
   "page.stats.frequency.showMissing": "Missing values",
@@ -91,10 +86,6 @@
   "page.metadata.range": "Range",
   "page.metadata.rangeMin": "Min",
   "page.metadata.rangeMax": "Max",
-
-
-
-
   "codebook.ExtLink": "External Link",
   "codebook.Link": "Link",
   "codebook.div": "Division",

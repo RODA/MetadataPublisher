@@ -52,13 +52,21 @@ const getStatsColumnDefs = (): StatsColumnDef[] => (
   }))
 );
 
-type SummaryFieldDef = { key: SummaryFieldKey; label: string; cardLabel: string; dataKeys: string[] };
+type SummaryFieldDef = {
+  key: SummaryFieldKey;
+  label: string;
+  cardLabel: string;
+  dataKeys: string[];
+  cardLabelClass?: string;
+};
 type SummaryFieldConfig = {
   key: SummaryFieldKey;
   dataKey: string;
   labelKey: string;
   extraDataKeys?: string[];
   dataKeyI18nKey?: string;
+  cardLabel?: string;
+  cardLabelClass?: string;
 };
 
 const SUMMARY_FIELD_CONFIGS: SummaryFieldConfig[] = [
@@ -101,15 +109,16 @@ const SUMMARY_FIELD_CONFIGS: SummaryFieldConfig[] = [
     key: 'mean',
     dataKey: 'Mean',
     labelKey: 'page.summary.mean.label',
-    extraDataKeys: ['Average', 'Avg'],
-    dataKeyI18nKey: 'page.summary.mean.key'
+    extraDataKeys: ['Average', 'Avg', 'x̄'],
+    cardLabel: 'x',
+    cardLabelClass: 'ds-stats-summary__label--mean',
   },
   {
     key: 'stddev',
     dataKey: 'St.Dev.',
     labelKey: 'page.summary.stddev.label',
     extraDataKeys: ['Std. Dev.', 'Std Dev', 'StdDev', 'StDev', 'Std Deviation', 'Standard deviation'],
-    dataKeyI18nKey: 'page.summary.stddev.key'
+    dataKeyI18nKey: 's'
   },
 ];
 
@@ -125,7 +134,7 @@ const getSummaryFieldDefs = (): SummaryFieldDef[] => (
     def.extraDataKeys?.forEach((key) => pushKey(key));
     const labelText = i18n.t(def.labelKey);
     pushKey(labelText);
-    const cardLabelTextRaw = def.dataKeyI18nKey ? i18n.t(def.dataKeyI18nKey) : def.dataKey;
+    const cardLabelTextRaw = def.cardLabel ?? (def.dataKeyI18nKey ? i18n.t(def.dataKeyI18nKey) : def.dataKey);
     const cardLabelText = cardLabelTextRaw?.trim() || def.dataKey;
     pushKey(cardLabelText);
     return {
@@ -133,6 +142,7 @@ const getSummaryFieldDefs = (): SummaryFieldDef[] => (
       label: labelText,
       cardLabel: cardLabelText,
       dataKeys: Array.from(dataKeys),
+      cardLabelClass: def.cardLabelClass,
     };
   })
 );
@@ -1061,13 +1071,6 @@ const renderStatsArea = (
 
   const summarySection = document.createElement('div');
   summarySection.className = 'ds-stats-section';
-  const summaryTitle = document.createElement('h3');
-  summaryTitle.className = 'ds-stats-section__title';
-  summaryTitle.textContent = statsOptions.weighted
-    ? i18n.t('page.stats.section.summaryWeighted')
-    : i18n.t('page.stats.section.summary');
-  if (statsOptions.weighted && !statsData.weightedSummary) summaryTitle.textContent += i18n.t('page.stats.section.fallbackSuffix');
-  summarySection.appendChild(summaryTitle);
 
   const summaryData = resolveSummary();
   const activeFields = summaryFieldDefs.filter((def) => statsOptions.summary[def.key]);
@@ -1108,6 +1111,7 @@ const renderStatsArea = (
       item.className = 'ds-stats-summary__item';
       const label = document.createElement('span');
       label.className = 'ds-stats-summary__label';
+      if (field.cardLabelClass) label.classList.add(field.cardLabelClass);
       label.textContent = field.cardLabel;
       const val = document.createElement('span');
       val.className = 'ds-stats-summary__value';
@@ -1123,13 +1127,6 @@ const renderStatsArea = (
 
   const tableSection = document.createElement('div');
   tableSection.className = 'ds-stats-section ds-stats-section--frequencies';
-  const tableTitle = document.createElement('h3');
-  tableTitle.className = 'ds-stats-section__title';
-  tableTitle.textContent = statsOptions.weighted
-    ? i18n.t('page.stats.section.frequenciesWeighted')
-    : i18n.t('page.stats.section.frequencies');
-  if (statsOptions.weighted && !statsData.weightedTable) tableTitle.textContent += i18n.t('page.stats.section.fallbackSuffix');
-  tableSection.appendChild(tableTitle);
 
   const tableData = resolveTable();
   if (!tableData) {
