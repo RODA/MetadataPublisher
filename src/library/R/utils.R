@@ -139,7 +139,7 @@ env$normalize_codebook <- function(cb) {
 }
 
 env$make_DDI_tree <- function(root = "codeBook") {
-        DDIC <- get("DDIC", envir = DDIwR::getEnv())
+    DDIC <- get("DDIC", envir = DDIwR::getEnv())
 
     if (!is.list(DDIC) || is.null(DDIC[[root]])) {
         admisc::stopError(sprintf("Root element '%s' not found in DDIC.", root))

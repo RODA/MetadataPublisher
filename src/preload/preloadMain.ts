@@ -25,6 +25,8 @@ let DEBUG_LABELS = false;
 let AVOID_DATA_DSCR = true;
 let labelsArea: HTMLElement | null = null;
 let statsArea: HTMLElement | null = null;
+const I18N_BASE = path.resolve(__dirname);
+let refreshTreeLabelsForLocale: (() => void) | null = null;
 
 const statsColumnDefs: { key: StatsColumnKey; label: string }[] = [
   { key: 'cpd', label: 'Cumulative' },
@@ -69,16 +71,16 @@ const statsState: { currentVar: string | null; data: VariableStatsDetails | null
 
 // i18n: initialize with whatever main chose (will be synced shortly)
 try {
-  i18n.init(i18n.getLocale(), path.resolve(__dirname));
+  i18n.init(i18n.getLocale(), I18N_BASE);
 } catch { /* noop */ }
 
 // Expose minimal API to the page
 try {
   contextBridge.exposeInMainWorld('i18n', {
-    t: (key: string) => i18n.t(key, undefined, path.resolve(__dirname)),
+    t: (key: string) => i18n.t(key, undefined, I18N_BASE),
     getLocale: () => i18n.getLocale(),
     setLocale: (lang: string) => coms.sendTo('main', 'setLanguage', lang),
-    translatePage: () => i18n.translateDocument(document, path.resolve(__dirname)),
+    translatePage: () => i18n.translateDocument(document, I18N_BASE),
   });
 } catch { /* noop */ }
 
@@ -86,8 +88,9 @@ try {
 coms.on('i18nLanguageChanged', (langUnknown: unknown) => {
   try {
     const lang = String(langUnknown);
-    i18n.setLocale(lang, path.resolve(__dirname));
-    i18n.translateDocument(document, path.resolve(__dirname));
+    i18n.setLocale(lang, I18N_BASE);
+    i18n.translateDocument(document, I18N_BASE);
+    if (refreshTreeLabelsForLocale) refreshTreeLabelsForLocale();
   } catch { /* noop */ }
 });
 
@@ -95,13 +98,13 @@ coms.on('i18nLanguageChanged', (langUnknown: unknown) => {
   try {
     if (document.readyState === 'loading') {
       document.addEventListener('DOMContentLoaded', () => {
-        i18n.translateDocument(document, path.resolve(__dirname));
+        i18n.translateDocument(document, I18N_BASE);
         try { initSplitter(); } catch { /* noop */ }
         try { initTree(); } catch { /* noop */ }
         try { initDatasetSplitters(); } catch { /* noop */ }
       });
     } else {
-      i18n.translateDocument(document, path.resolve(__dirname));
+      i18n.translateDocument(document, I18N_BASE);
       try { initSplitter(); } catch { /* noop */ }
       try { initTree(); } catch { /* noop */ }
       try { initDatasetSplitters(); } catch { /* noop */ }
@@ -1401,6 +1404,49 @@ function initTree() {
     datasetMissing: false,
   };
 
+  const extractTitleFromMeta = (meta: any): string | undefined => {
+    if (!meta) return undefined;
+    if (typeof meta === 'string') return meta;
+    if (typeof meta === 'object') {
+      const candidate = meta.title ?? meta.Title ?? meta.label ?? meta.Label;
+      if (typeof candidate === 'string') return String(candidate);
+    }
+    return undefined;
+  };
+
+  const localizedCodebookTitle = (elementName: string, fallback?: string): string | undefined => {
+    const normalized = normalizeName(elementName);
+    const key = `codebook.${normalized}`;
+    try {
+      const localized = i18n.t(key, undefined, I18N_BASE);
+      if (localized && localized !== key) return localized;
+    } catch { /* noop */ }
+    return fallback;
+  };
+
+  const rebuildElementTitles = () => {
+    if (!state.rawElements) {
+      state.elements = undefined;
+      return;
+    }
+    const titles: { [k: string]: string } = {};
+    const flat = state.rawElements as Record<string, any>;
+    for (const [key, meta] of Object.entries(flat)) {
+      const fallback = extractTitleFromMeta(meta);
+      const translated = localizedCodebookTitle(key, fallback);
+      if (translated) titles[normalizeName(key)] = translated;
+    }
+    state.elements = titles;
+  };
+
+  const rerenderTreeWithElements = () => {
+    if (!state.treeRoot) return;
+    const treeData = normToTree(state.treeRoot, state.elements, state.mode, 'root', []);
+    treeUiState.delete(container);
+    mountAriaTree(container, treeData, handleTreeSelect, state.selectedId || undefined, { datasetMissing: state.datasetMissing });
+    renderMetadata();
+  };
+
   const isDataDscrName = (name?: string | null): boolean => {
     if (!name) return false;
     return normalizeName(String(name)).toLowerCase() === 'datadscr';
@@ -1603,7 +1649,6 @@ function initTree() {
   const applyElements = (elements: unknown) => {
     if (DEBUG_LABELS) console.log('[Labels] elements type=', typeof elements);
     if (!elements || typeof elements !== 'object') return;
-    const titles: { [k: string]: string } = {};
     const rawFlat: { [k: string]: any } = {};
 
     const getChildren = (obj: any): any[] => {
@@ -1617,8 +1662,6 @@ function initTree() {
     const visitEntry = (name: string, meta: any) => {
       const key = normalizeName(name);
       if (meta && typeof meta === 'object') {
-        const t = meta.title ?? meta.Title ?? meta.label ?? meta.Label;
-        if (typeof t === 'string') titles[key] = String(t);
         rawFlat[key] = meta;
         const kids = getChildren(meta);
         for (const child of kids) {
@@ -1626,24 +1669,19 @@ function initTree() {
           if (childName) visitEntry(String(childName), child);
         }
       } else if (typeof meta === 'string') {
-        titles[key] = meta;
+        if (!rawFlat[key]) rawFlat[key] = { title: meta };
       }
     };
 
     for (const [k, v] of Object.entries(elements as Record<string, unknown>)) visitEntry(String(k), v);
 
-    state.elements = titles;
     state.rawElements = rawFlat as RawElements;
-    if (DEBUG_LABELS) {
-      const sampleKeys = Object.keys(titles).slice(0, 12);
-      console.log('[Labels] titles count=', Object.keys(titles).length, 'sample=', sampleKeys.map(k => `${k}=${titles[k]}`));
+    rebuildElementTitles();
+    if (DEBUG_LABELS && state.elements) {
+      const sampleKeys = Object.keys(state.elements).slice(0, 12);
+      console.log('[Labels] titles count=', Object.keys(state.elements).length, 'sample=', sampleKeys.map(k => `${k}=${state.elements?.[k]}`));
     }
-    if (state.treeRoot) {
-      // Re-render tree labels with new elements map
-      const treeData = normToTree(state.treeRoot, state.elements, state.mode, 'root', []);
-      mountAriaTree(container, treeData, handleTreeSelect, state.selectedId || undefined, { datasetMissing: state.datasetMissing });
-      renderMetadata();
-    }
+    rerenderTreeWithElements();
   };
   if (DEBUG_LABELS) console.log('[Labels] fetching DDI elements...');
   ipcRenderer.invoke('get-ddi-elements').then((elements) => applyElements(elements)).catch(() => {});
@@ -2011,6 +2049,12 @@ function initTree() {
   // Legacy sibling helpers removed; normalized model uses siblingOrder/swapChildren + createNormElement
 
   // Legacy sibling helpers removed; normalized model uses siblingOrder/swapChildren
+  refreshTreeLabelsForLocale = () => {
+    try {
+      rebuildElementTitles();
+      rerenderTreeWithElements();
+    } catch { /* noop */ }
+  };
 }
 
 // Preserve expand/selection state across remounts
@@ -2047,7 +2091,7 @@ function mountAriaTree(container: HTMLElement, data: TreeNode, onSelect?: (id: s
     indicator.appendChild(label);
     container.appendChild(indicator);
   }
-  i18n.translateDocument(document, path.resolve(__dirname));
+  i18n.translateDocument(document, I18N_BASE);
 
   // Add extra bottom spacing so the tree and inline variables
   // don't feel cramped against the scroll edge
