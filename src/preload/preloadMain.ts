@@ -890,8 +890,57 @@ const renderStatsArea = (
   statsData?: VariableStatsDetails | null,
   opts?: { loading?: boolean; error?: boolean }
 ) => {
-  if (!statsArea) return;
-  statsArea.innerHTML = '';
+  const ensureStatsArea = (): HTMLElement | null => {
+    if (statsArea && document.body.contains(statsArea)) return statsArea;
+    statsArea = document.getElementById('statsArea') as HTMLElement | null;
+    return statsArea;
+  };
+
+  const ensureDatasetSplitDefaults = () => {
+    try {
+      const area = document.getElementById('datasetArea') as HTMLElement | null;
+      if (!area) return;
+      const rect = area.getBoundingClientRect();
+      if (rect.height < 10 || rect.width < 10) return; // likely hidden
+      const styles = getComputedStyle(area);
+      const parsePx = (v: string | null | undefined) => {
+        const n = Number.parseFloat((v || '').replace('px', '').trim());
+        return Number.isFinite(n) ? n : 0;
+      };
+      const topPx = parsePx(styles.getPropertyValue('--ds-top-height'));
+      const leftPx = parsePx(styles.getPropertyValue('--ds-left-width'));
+      const splitPx = parsePx(styles.getPropertyValue('--splitter-width')) || 2;
+      const minTop = 120;
+      const minLeft = 320;
+      const minRight = 280;
+      const targetTop = Math.max(minTop, Math.round(rect.height * 0.5));
+      const maxLeft = Math.max(minLeft, rect.width - splitPx - minRight);
+      const targetLeft = Math.min(maxLeft, Math.max(minLeft, Math.round(rect.width * 0.65)));
+      if (topPx <= 0) area.style.setProperty('--ds-top-height', `${targetTop}px`);
+      if (leftPx <= 0) area.style.setProperty('--ds-left-width', `${targetLeft}px`);
+    } catch { /* noop */ }
+  };
+
+  const appendFallbackError = (err?: unknown) => {
+    try {
+      const area = ensureStatsArea();
+      if (!area) return;
+      const msg = document.createElement('p');
+      msg.className = 'labels-area__message';
+      msg.textContent = 'Unable to render statistics.';
+      area.innerHTML = '';
+      area.appendChild(msg);
+    } catch { /* noop */ }
+  };
+
+  const area = ensureStatsArea();
+  if (!area) {
+    appendFallbackError();
+    return;
+  }
+  ensureDatasetSplitDefaults();
+
+  area.innerHTML = '';
   const summaryFieldDefs = getSummaryFieldDefs();
   const statsColumnDefs = getStatsColumnDefs();
 
@@ -905,12 +954,12 @@ const renderStatsArea = (
   if (!varName) {
     statsState.currentVar = null;
     statsState.data = null;
-    statsArea.appendChild(makeMessage('Select a variable to view statistics.'));
+    area.appendChild(makeMessage('Select a variable to view statistics.'));
     return;
   }
 
   if (opts?.loading) {
-    statsArea.appendChild(makeMessage('Loading statistics…'));
+    area.appendChild(makeMessage('Loading statistics…'));
     return;
   }
 
@@ -918,25 +967,26 @@ const renderStatsArea = (
     statsState.currentVar = varName;
     statsState.data = null;
     const msg = opts?.error ? 'Unable to load statistics.' : 'No statistics available for this variable.';
-    statsArea.appendChild(makeMessage(msg));
+    area.appendChild(makeMessage(msg));
     return;
   }
 
-  statsState.currentVar = varName;
-  statsState.data = statsData;
+  try {
+    statsState.currentVar = varName;
+    statsState.data = statsData;
 
-  const weightModeAllowed = !!(weightVariableName && varName && weightVariableName !== varName);
-  if (statsOptions.weighted && !weightModeAllowed) statsOptions.weighted = false;
+    const weightModeAllowed = !!(weightVariableName && varName && weightVariableName !== varName);
+    if (statsOptions.weighted && !weightModeAllowed) statsOptions.weighted = false;
 
-  const layout = document.createElement('div');
-  layout.className = 'ds-stats-layout';
-  const optionsCol = document.createElement('div');
-  optionsCol.className = 'ds-stats-options';
-  const contentCol = document.createElement('div');
-  contentCol.className = 'ds-stats-content';
-  layout.appendChild(optionsCol);
-  layout.appendChild(contentCol);
-  statsArea.appendChild(layout);
+    const layout = document.createElement('div');
+    layout.className = 'ds-stats-layout';
+    const optionsCol = document.createElement('div');
+    optionsCol.className = 'ds-stats-options';
+    const contentCol = document.createElement('div');
+    contentCol.className = 'ds-stats-content';
+    layout.appendChild(optionsCol);
+    layout.appendChild(contentCol);
+    area.appendChild(layout);
 
   type CheckboxControl = {
     wrapper: HTMLElement;
@@ -1040,6 +1090,8 @@ const renderStatsArea = (
 
   const columnControls: Partial<Record<StatsColumnKey, CheckboxControl>> = {};
   const frequencyControls: {
+    rOutput?: CheckboxControl;
+    labels?: CheckboxControl;
     showMissing?: CheckboxControl;
     showBar?: CheckboxControl;
     valid?: CheckboxControl;
@@ -1059,25 +1111,28 @@ const renderStatsArea = (
   };
 
   const updateFrequencyLocks = () => {
-    const disable = statsOptions.rOutput || !frequencyDataAvailable;
-    frequencyControls.showMissing?.setDisabled(disable);
-    frequencyControls.showBar?.setDisabled(disable);
-    frequencyControls.valid?.setDisabled(disable);
-    frequencyControls.percent?.setDisabled(disable);
-    if (disable) {
+    const unavailable = !frequencyDataAvailable;
+    const disableFrequencies = unavailable || statsOptions.rOutput;
+    frequencyControls.rOutput?.setDisabled(unavailable);
+    frequencyControls.labels?.setDisabled(unavailable);
+    frequencyControls.showMissing?.setDisabled(disableFrequencies);
+    frequencyControls.showBar?.setDisabled(disableFrequencies);
+    frequencyControls.valid?.setDisabled(disableFrequencies);
+    frequencyControls.percent?.setDisabled(disableFrequencies);
+    if (disableFrequencies) {
       columnControls.cpd?.setDisabled(true);
     } else {
       applyCumulativeGuard();
     }
   };
 
-  createOptionCheckbox(i18n.t('page.stats.frequency.rOutput'), statsOptions.rOutput, (next) => {
+  frequencyControls.rOutput = createOptionCheckbox(i18n.t('page.stats.frequency.rOutput'), statsOptions.rOutput, (next) => {
     statsOptions.rOutput = next;
     updateFrequencyLocks();
     rerenderStatsAreaContent();
   });
 
-  createOptionCheckbox(i18n.t('page.stats.frequency.labels'), statsOptions.showLabels, (next) => {
+  frequencyControls.labels = createOptionCheckbox(i18n.t('page.stats.frequency.labels'), statsOptions.showLabels, (next) => {
     statsOptions.showLabels = next;
     rerenderStatsAreaContent();
   });
@@ -1379,7 +1434,10 @@ const renderStatsArea = (
     tableEl.appendChild(tbody);
     tableSection.appendChild(tableEl);
   }
-  contentCol.appendChild(tableSection);
+    contentCol.appendChild(tableSection);
+  } catch (err) {
+    appendFallbackError(err);
+  }
 };
 
 const loadVariableDetails = async (varName: string) => {
@@ -1433,7 +1491,11 @@ const loadVariableDetails = async (varName: string) => {
         statsDetails = statsCandidate;
       }
     }
-    renderLabelsArea(varName, categories || { possibleWeight: possibleWeightRaw } as VariableCategories, { statsAvailable: !!statsDetails });
+    renderLabelsArea(
+      varName,
+      categories || { possibleWeight: possibleWeightRaw } as VariableCategories,
+      { statsAvailable: !!statsDetails }
+    );
     renderStatsArea(varName, statsDetails);
   } catch (error) {
     // console.error('[Dataset] Failed to load categories for variable:', varName, error);

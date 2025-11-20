@@ -291,18 +291,21 @@
 .dataset-area {
   display: grid;
   grid-template-columns: minmax(var(--ds-left-min, 320px), var(--ds-left-width, 70%)) var(--splitter-width, 2px) minmax(var(--ds-right-min, 280px), 1fr);
+  grid-template-rows: 1fr;
   column-gap: 0;
   width: 100%;
   height: 100%;
+  align-items: stretch;
 }
 
 .dataset-area .left-panel {
   display: grid;
-  grid-template-rows: var(--ds-top-height, 50%) var(--splitter-width, 2px) 1fr;
+  grid-template-rows: var(--ds-top-height, 50%) var(--splitter-width, 2px) minmax(120px, 1fr);
   row-gap: 0;
   width: 100%;
   height: 100%;
   overflow: hidden;
+  align-self: stretch;
 }
 
 /* Dataset subpanels placement */
@@ -314,7 +317,22 @@
   box-sizing: border-box;
   height: var(--splitter-width, 2px);
 }
-#statsArea     { grid-row: 3; grid-column: 1; overflow: hidden; padding: 8px 12px; display: flex; height: 100%; min-height: 0; }
+#statsArea     {
+  grid-row: 3;
+  grid-column: 1;
+  overflow: auto;
+  padding: 8px 12px;
+  display: block;
+  height: 100%;
+  min-height: 0;
+  background: rgba(255, 255, 255, 0.72);
+  border-top: 1px solid rgba(0, 0, 0, 0.08);
+  box-sizing: border-box;
+}
+
+#dsSplitterH {
+  background: var(--splitter-color, #b5b5b5);
+}
 #dsSplitterV   {
   grid-row: 1 / span 3;
   grid-column: 2;
@@ -510,6 +528,7 @@ Now their labels begin exactly where the label "Variables" begins
   align-items: center;
   gap: 16px;
   margin-top: 8px;
+  margin-bottom: 40px;
   font-size: 0.9rem;
   padding-left: 3px;
   padding-right: 5px;
