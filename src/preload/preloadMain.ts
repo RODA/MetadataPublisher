@@ -697,7 +697,8 @@ const renderLabelsArea = (
     table.appendChild(thead);
     tbody = document.createElement('tbody');
     const tbodyEl = tbody;
-    orderedRows.forEach(({ value, label, isMissing }) => {
+
+    const makeDataRow = (value: string, label: string, isMissing: boolean) => {
       const tr = document.createElement('tr');
       tr.className = 'ds-labels-data-row';
 
@@ -754,7 +755,9 @@ const renderLabelsArea = (
       const deleteBtn = document.createElement('button');
       deleteBtn.type = 'button';
       deleteBtn.className = 'ds-labels-delete';
-      deleteBtn.title = 'Delete row';
+      const deleteLabel = i18n.t('page.metadata.deleteCategory');
+      deleteBtn.title = deleteLabel;
+      deleteBtn.setAttribute('aria-label', deleteLabel);
       const deleteIcon = document.createElement('img');
       deleteIcon.src = '../assets/xcircle.svg';
       deleteIcon.alt = '';
@@ -762,9 +765,16 @@ const renderLabelsArea = (
       deleteBtn.appendChild(deleteIcon);
       deleteBtn.addEventListener('click', () => {
         tr.remove();
+        const checkboxIndex = labelCheckboxes.indexOf(customCheckbox);
+        if (checkboxIndex !== -1) labelCheckboxes.splice(checkboxIndex, 1);
       });
       actionsCell.appendChild(deleteBtn);
       tr.appendChild(actionsCell);
+      return tr;
+    };
+
+    orderedRows.forEach(({ value, label, isMissing }) => {
+      const tr = makeDataRow(value, label, isMissing);
 
       tbodyEl.appendChild(tr);
     });
@@ -796,8 +806,8 @@ const renderLabelsArea = (
     const addCategoryBtn = document.createElement('button');
     addCategoryBtn.type = 'button';
     addCategoryBtn.className = 'ds-labels-add';
-    addCategoryBtn.title = 'Add a new category';
-    addCategoryBtn.setAttribute('aria-label', 'Add a new category');
+    // addCategoryBtn.title = 'Add a new category';
+    // addCategoryBtn.setAttribute('aria-label', 'Add a new category');
     const addCategoryIcon = document.createElement('img');
     addCategoryIcon.src = '../assets/plus.svg';
     addCategoryIcon.alt = '';
@@ -806,6 +816,14 @@ const renderLabelsArea = (
     addButtonCell.appendChild(addCategoryBtn);
     addRow.appendChild(addButtonCell);
     tbodyEl.appendChild(addRow);
+
+    addCategoryBtn.addEventListener('click', () => {
+      if (!tbodyEl) return;
+      const newRow = makeDataRow('', '', false);
+      tbodyEl.insertBefore(newRow, addRow);
+      setLabelCheckboxesDisabled(rangeAllowed && rangeActive);
+    });
+
     labelsArea.appendChild(table);
   }
 
@@ -2192,7 +2210,9 @@ function initTree() {
       const baseName = normalizeName(String(node.name || ''));
       const repeatable = isRepeatable(baseName);
       const addBtn = document.createElement('button');
-      addBtn.title = 'Add sibling';
+      const addSiblingLabel = i18n.t('toolbar.addSibling');
+      addBtn.title = addSiblingLabel;
+      addBtn.setAttribute('aria-label', addSiblingLabel);
       addBtn.textContent = '+';
       addBtn.disabled = !repeatable;
       addBtn.addEventListener('click', () => {
@@ -2217,7 +2237,9 @@ function initTree() {
       controlsSlot.appendChild(addBtn);
 
       const delBtn = document.createElement('button');
-      delBtn.title = 'Delete sibling';
+      const deleteSiblingLabel = i18n.t('toolbar.deleteSibling');
+      delBtn.title = deleteSiblingLabel;
+      delBtn.setAttribute('aria-label', deleteSiblingLabel);
       delBtn.textContent = '−';
       delBtn.addEventListener('click', () => {
         if (!parent || typeof index !== 'number') return;
@@ -2239,10 +2261,14 @@ function initTree() {
       controlsSlot.appendChild(delBtn);
 
       const upBtn = document.createElement('button');
-      upBtn.title = 'Move up';
+      const moveUpLabel = i18n.t('toolbar.moveUp');
+      upBtn.title = moveUpLabel;
+      upBtn.setAttribute('aria-label', moveUpLabel);
       upBtn.textContent = '↑';
       const dnBtn = document.createElement('button');
-      dnBtn.title = 'Move down';
+      const moveDownLabel = i18n.t('toolbar.moveDown');
+      dnBtn.title = moveDownLabel;
+      dnBtn.setAttribute('aria-label', moveDownLabel);
       dnBtn.textContent = '↓';
       const order = siblingOrder(parent, baseName);
       const idxNow = order.indexOf(typeof index === 'number' ? index : -1);

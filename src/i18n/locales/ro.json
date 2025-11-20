@@ -84,11 +84,17 @@
   "page.metadata.value": "Valoare",
   "page.metadata.content": "Conținut",
   "page.metadata.label": "Etichetă",
-  "page.metadata.addCategory": "Adaugă o categorie nouă",
+  "page.metadata.addCategory": "Adaugă o nouă categorie",
+  "page.metadata.deleteCategory": "Șterge categoria",
   "page.metadata.range": "Interval",
   "page.metadata.rangeMin": "Min",
   "page.metadata.rangeMax": "Max",
+  "page.metadata.attributes": "Atribute",
   "page.labels.setAsWeight": "Definește ca variabilă de ponderare",
+  "toolbar.addSibling": "Adaugă element de același nivel",
+  "toolbar.deleteSibling": "Șterge elementul de același nivel",
+  "toolbar.moveUp": "Mută în sus",
+  "toolbar.moveDown": "Mută în jos",
   "codebook.ExtLink": "Legătură externă",
   "codebook.Link": "Legătură",
   "codebook.div": "Diviziune",
@@ -353,6 +359,5 @@
   "codebook.description": "--",
   "codebook.digitalFingerprintValue": "--",
   "codebook.outcome": "--",
-  "codebook.otherQualityStatement": "--",
-  "page.metadata.attributes": "Atribute"
+  "codebook.otherQualityStatement": "--"
 }

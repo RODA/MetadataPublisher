@@ -85,10 +85,16 @@
   "page.metadata.content": "Contenu",
   "page.metadata.label": "Libellé",
   "page.metadata.addCategory": "Ajouter une nouvelle catégorie",
+  "page.metadata.deleteCategory": "Supprimer la catégorie",
   "page.metadata.range": "Intervalle",
   "page.metadata.rangeMin": "Min",
   "page.metadata.rangeMax": "Max",
+  "page.metadata.attributes": "Attributs",
   "page.labels.setAsWeight": "Définir comme variable de pondération",
+  "toolbar.addSibling": "Ajouter un élément frère",
+  "toolbar.deleteSibling": "Supprimer l'élément frère",
+  "toolbar.moveUp": "Déplacer vers le haut",
+  "toolbar.moveDown": "Déplacer vers le bas",
   "codebook.ExtLink": "Lien externe",
   "codebook.Link": "Lien",
   "codebook.div": "Division",
@@ -353,6 +359,5 @@
   "codebook.description": "--",
   "codebook.digitalFingerprintValue": "--",
   "codebook.outcome": "--",
-  "codebook.otherQualityStatement": "--",
-  "page.metadata.attributes": "Attributs"
+  "codebook.otherQualityStatement": "--"
 }

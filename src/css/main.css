@@ -536,9 +536,9 @@ Now their labels begin exactly where the label "Variables" begins
     radial-gradient(circle, #26714d 58%, transparent 60%),
     radial-gradient(circle, #26714d 58%, transparent 60%),
     radial-gradient(circle, #26714d 58%, transparent 60%);
-  background-size: 5px 5px;
+  background-size: 4px 4px;
   background-repeat: no-repeat;
-  background-position: center 0px, center 5px, center 10px;
+  background-position: center 0.5px, center 5.5px, center 10.5px;
 }
 
 .ds-labels-drag:active {
@@ -602,10 +602,13 @@ Now their labels begin exactly where the label "Variables" begins
 .ds-labels-range-controls {
   display: flex;
   align-items: center;
-  gap: 16px;
+  gap: 10px;
   margin-top: 0;
   font-size: 0.9rem;
-  padding-right: 5px;
+  width: 100%;
+  margin: 0;            /* if you need zero top/bottom gaps */
+  padding: 0 0 0 0;     /* adjust as desired */
+  box-sizing: border-box;
 }
 
 .ds-labels-range-controls--disabled {
@@ -629,11 +632,12 @@ Now their labels begin exactly where the label "Variables" begins
 .ds-labels-range-checkbox .custom-checkbox {
   position: relative;
   top: 0px;
+  left: 5px;
 }
 
 .ds-labels-range-inputs {
   display: flex;
-  gap: 16px;
+  gap: 10px;
   align-items: center;
 }
 
@@ -646,7 +650,7 @@ Now their labels begin exactly where the label "Variables" begins
 }
 
 .ds-labels-table__range-content {
-  padding-left: 4px;
+  padding-left: 0;
 }
 
 .ds-labels-range-inputs__item {
