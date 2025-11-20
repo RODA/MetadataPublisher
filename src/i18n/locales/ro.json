@@ -87,7 +87,7 @@
   "page.metadata.range": "Interval",
   "page.metadata.rangeMin": "Min",
   "page.metadata.rangeMax": "Max",
-  "page.labels.setAsWeight": "Variabilă de ponderare",
+  "page.labels.setAsWeight": "Definește ca variabilă de ponderare",
   "codebook.ExtLink": "Legătură externă",
   "codebook.Link": "Legătură",
   "codebook.div": "Diviziune",

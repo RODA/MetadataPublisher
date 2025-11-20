@@ -87,7 +87,7 @@
   "page.metadata.range": "Intervalle",
   "page.metadata.rangeMin": "Min",
   "page.metadata.rangeMax": "Max",
-  "page.labels.setAsWeight": "Variable de pondération",
+  "page.labels.setAsWeight": "Définir comme variable de pondération",
   "codebook.ExtLink": "Lien externe",
   "codebook.Link": "Lien",
   "codebook.div": "Division",

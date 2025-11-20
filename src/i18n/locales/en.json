@@ -87,7 +87,7 @@
   "page.metadata.range": "Range",
   "page.metadata.rangeMin": "Min",
   "page.metadata.rangeMax": "Max",
-  "page.labels.setAsWeight": "Weight variable",
+  "page.labels.setAsWeight": "Set as weight variable",
   "codebook.ExtLink": "External Link",
   "codebook.Link": "Link",
   "codebook.div": "Division",
