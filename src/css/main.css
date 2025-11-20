@@ -461,6 +461,14 @@ Now their labels begin exactly where the label "Variables" begins
   padding-left: 0px !important;
 }
 
+.ds-labels-table__drag {
+  width: 6px;
+  min-width: 6px;
+  max-width: 6px;
+  text-align: center;
+  vertical-align: middle;
+}
+
 .ds-labels-table thead .ds-labels-table__missing {
   position: relative;
   left: 2px;
@@ -508,17 +516,64 @@ Now their labels begin exactly where the label "Variables" begins
   pointer-events: none;
 }
 
-.ds-labels-add-row .ds-labels-table__label {
+.ds-labels-drag {
+  width: 5px;
+  height: 22px;
+  border: none;
+  background: transparent;
+  cursor: grab;
+  padding: 2px 0;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+}
+
+.ds-labels-drag::before {
+  content: '';
+  width: 6px;
+  height: 15px;
+  background-image:
+    radial-gradient(circle, #26714d 58%, transparent 60%),
+    radial-gradient(circle, #26714d 58%, transparent 60%),
+    radial-gradient(circle, #26714d 58%, transparent 60%);
+  background-size: 5px 5px;
+  background-repeat: no-repeat;
+  background-position: center 0px, center 5px, center 10px;
+}
+
+.ds-labels-drag:active {
+  cursor: grabbing;
+}
+
+.ds-labels-row--dragging {
+  opacity: 0.6;
+}
+
+.ds-labels-row--dragover td {
+  outline: 1px dashed #4ca67b;
+  outline-offset: -4px;
+}
+
+.ds-labels-add-row__cell {
   text-align: right;
   color: #29384d;
   font-size: 0.9rem;
+  padding-left: 4px;
+  padding-right: 6px;
+}
+
+.ds-labels-add-row__content {
+  display: inline-flex;
+  justify-content: flex-end;
+  align-items: center;
+  gap: 8px;
+  width: 100%;
 }
 
 .ds-labels-add-row__label {
   display: inline-block;
-  padding-right: 6px;
+  white-space: nowrap;
 }
-
 .ds-labels-add {
   width: 26px;
   height: 26px;
@@ -548,9 +603,8 @@ Now their labels begin exactly where the label "Variables" begins
   display: flex;
   align-items: center;
   gap: 16px;
-  margin-top: 12px;
+  margin-top: 0;
   font-size: 0.9rem;
-  padding-left: 3px;
   padding-right: 5px;
 }
 
@@ -581,6 +635,18 @@ Now their labels begin exactly where the label "Variables" begins
   display: flex;
   gap: 16px;
   align-items: center;
+}
+
+.ds-labels-range-row td {
+  padding-top: 10px;
+}
+
+.ds-labels-table__missing--range {
+  text-align: center;
+}
+
+.ds-labels-table__range-content {
+  padding-left: 4px;
 }
 
 .ds-labels-range-inputs__item {

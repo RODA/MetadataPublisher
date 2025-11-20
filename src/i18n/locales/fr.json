@@ -84,6 +84,7 @@
   "page.metadata.value": "Valeur",
   "page.metadata.content": "Contenu",
   "page.metadata.label": "Libellé",
+  "page.metadata.addCategory": "Ajouter une nouvelle catégorie",
   "page.metadata.range": "Intervalle",
   "page.metadata.rangeMin": "Min",
   "page.metadata.rangeMax": "Max",

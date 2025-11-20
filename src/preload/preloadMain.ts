@@ -6,6 +6,7 @@ import { i18n } from '../i18n';
 import * as path from 'path';
 import { renderutils } from '../library/renderutils';
 import { utils } from '../library/utils';
+import Sortable = require('sortablejs');
 
 coms.on('addCover', (text: unknown) => {
   try {
@@ -667,6 +668,7 @@ const renderLabelsArea = (
     ...missingNegativeRows,
     ...missingOtherRows,
   ];
+  let tbody: HTMLTableSectionElement | null = null;
 
   if (!orderedRows.length) {
     const empty = document.createElement('p');
@@ -681,20 +683,33 @@ const renderLabelsArea = (
     const labelsHeader = i18n.t('page.metadata.label');
     const valueHeader = i18n.t('page.metadata.value');
     const missingHeader = i18n.t('page.metadata.missingFlag');
-    [missingHeader, valueHeader, labelsHeader, ''].forEach((column, idx) => {
+    ['', missingHeader, valueHeader, labelsHeader, ''].forEach((column, idx) => {
       const th = document.createElement('th');
-      if (idx === 0) th.className = 'ds-labels-table__missing';
-      if (idx === 1) th.className = 'ds-labels-table__value';
-      if (idx === 2) th.className = 'ds-labels-table__label';
-      if (idx === 3) th.className = 'ds-labels-table__actions';
+      if (idx === 0) th.className = 'ds-labels-table__drag';
+      if (idx === 1) th.className = 'ds-labels-table__missing';
+      if (idx === 2) th.className = 'ds-labels-table__value';
+      if (idx === 3) th.className = 'ds-labels-table__label';
+      if (idx === 4) th.className = 'ds-labels-table__actions';
       th.textContent = column;
       headRow.appendChild(th);
     });
     thead.appendChild(headRow);
     table.appendChild(thead);
-    const tbody = document.createElement('tbody');
+    tbody = document.createElement('tbody');
+    const tbodyEl = tbody;
     orderedRows.forEach(({ value, label, isMissing }) => {
       const tr = document.createElement('tr');
+      tr.className = 'ds-labels-data-row';
+
+      const dragCell = document.createElement('td');
+      dragCell.className = 'ds-labels-table__drag';
+      const dragHandle = document.createElement('button');
+      dragHandle.type = 'button';
+      dragHandle.className = 'ds-labels-drag';
+      dragHandle.title = 'Drag to reorder';
+      dragHandle.setAttribute('aria-label', 'Drag to reorder');
+      dragCell.appendChild(dragHandle);
+      tr.appendChild(dragCell);
 
       const missingCell = document.createElement('td');
       missingCell.className = 'ds-labels-table__missing';
@@ -751,23 +766,30 @@ const renderLabelsArea = (
       actionsCell.appendChild(deleteBtn);
       tr.appendChild(actionsCell);
 
-      tbody.appendChild(tr);
+      tbodyEl.appendChild(tr);
     });
-    table.appendChild(tbody);
+    table.appendChild(tbodyEl);
+    Sortable.create(tbodyEl, {
+      handle: '.ds-labels-drag',
+      draggable: 'tr.ds-labels-data-row',
+      animation: 120,
+      ghostClass: 'ds-labels-row--dragover',
+      chosenClass: 'ds-labels-row--dragging',
+      fallbackOnBody: true,
+      swapThreshold: 0.5,
+    });
     const addRow = document.createElement('tr');
     addRow.className = 'ds-labels-add-row';
-    const spacerMissing = document.createElement('td');
-    spacerMissing.className = 'ds-labels-table__missing';
-    addRow.appendChild(spacerMissing);
-    const spacerValue = document.createElement('td');
-    spacerValue.className = 'ds-labels-table__value';
-    addRow.appendChild(spacerValue);
     const addLabelCell = document.createElement('td');
-    addLabelCell.className = 'ds-labels-table__label';
+    addLabelCell.className = 'ds-labels-add-row__cell';
+    addLabelCell.colSpan = 4;
+    const addLabelContent = document.createElement('div');
+    addLabelContent.className = 'ds-labels-add-row__content';
     const addCategoryLabel = document.createElement('span');
     addCategoryLabel.className = 'ds-labels-add-row__label';
-    addCategoryLabel.textContent = 'Add a new category';
-    addLabelCell.appendChild(addCategoryLabel);
+    addCategoryLabel.textContent = i18n.t('page.metadata.addCategory');
+    addLabelContent.appendChild(addCategoryLabel);
+    addLabelCell.appendChild(addLabelContent);
     addRow.appendChild(addLabelCell);
     const addButtonCell = document.createElement('td');
     addButtonCell.className = 'ds-labels-table__actions';
@@ -783,13 +805,14 @@ const renderLabelsArea = (
     addCategoryBtn.appendChild(addCategoryIcon);
     addButtonCell.appendChild(addCategoryBtn);
     addRow.appendChild(addButtonCell);
-    tbody.appendChild(addRow);
+    tbodyEl.appendChild(addRow);
     labelsArea.appendChild(table);
   }
 
   let rangeControls: HTMLDivElement | null = null;
   let rangeCheckboxWrapper: HTMLDivElement | null = null;
   let rangeCheckbox: HTMLElement | null = null;
+  let rangeRow: HTMLTableRowElement | null = null;
   let rangeInputs: HTMLDivElement | null = null;
   let minInput: HTMLInputElement | null = null;
   let maxInput: HTMLInputElement | null = null;
@@ -810,7 +833,7 @@ const renderLabelsArea = (
     setLabelCheckboxesDisabled(inputsEnabled);
   };
 
-  if (orderedRows.length) {
+  if (orderedRows.length && tbody) {
     rangeControls = document.createElement('div');
     rangeControls.className = 'ds-labels-range-controls';
     rangeCheckboxWrapper = document.createElement('div');
@@ -826,7 +849,6 @@ const renderLabelsArea = (
     const rangeLabel = document.createElement('span');
     rangeLabel.className = 'ds-labels-range-label';
     rangeLabel.textContent = i18n.t('page.metadata.range');
-    rangeCheckboxWrapper.appendChild(rangeLabel);
 
     rangeInputs = document.createElement('div');
     rangeInputs.className = 'ds-labels-range-inputs';
@@ -851,10 +873,25 @@ const renderLabelsArea = (
     rangeInputs.appendChild(minWrapper);
     rangeInputs.appendChild(maxWrapper);
 
-    rangeControls.appendChild(rangeCheckboxWrapper);
+    rangeControls.appendChild(rangeLabel);
     rangeControls.appendChild(rangeInputs);
+
+    rangeRow = document.createElement('tr');
+    rangeRow.className = 'ds-labels-range-row';
+    const rangeDragSpacer = document.createElement('td');
+    rangeDragSpacer.className = 'ds-labels-table__drag';
+    rangeRow.appendChild(rangeDragSpacer);
+    const rangeMissingCell = document.createElement('td');
+    rangeMissingCell.className = 'ds-labels-table__missing ds-labels-table__missing--range';
+    rangeMissingCell.appendChild(rangeCheckboxWrapper);
+    rangeRow.appendChild(rangeMissingCell);
+    const rangeContentCell = document.createElement('td');
+    rangeContentCell.className = 'ds-labels-table__range-content';
+    rangeContentCell.colSpan = 3;
+    rangeContentCell.appendChild(rangeControls);
+    rangeRow.appendChild(rangeContentCell);
+    tbody.appendChild(rangeRow);
     updateRangeUI();
-    labelsArea.appendChild(rangeControls);
   } else {
     setLabelCheckboxesDisabled(false);
   }

@@ -84,6 +84,7 @@
   "page.metadata.value": "Valoare",
   "page.metadata.content": "Conținut",
   "page.metadata.label": "Etichetă",
+  "page.metadata.addCategory": "Adaugă o categorie nouă",
   "page.metadata.range": "Interval",
   "page.metadata.rangeMin": "Min",
   "page.metadata.rangeMax": "Max",
