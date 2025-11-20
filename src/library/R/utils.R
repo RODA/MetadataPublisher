@@ -260,7 +260,7 @@ env$describe_variable <- function(name, wt = NULL, json = TRUE) {
 
     if (is.element("categorical", typesplit)) {
         unweighted_table <- declared::wtable(variable)
-        output <- capture.output(unweighted_table)
+        output <- capture.output(print(unweighted_table, force = TRUE))
         toprint <- attr(
             unweighted_table
             , "toprint"
@@ -269,7 +269,7 @@ env$describe_variable <- function(name, wt = NULL, json = TRUE) {
 
         attr(toprint, "labels") <- rep("", length(unweighted_table))
         attr(unweighted_table, "toprint") <- toprint
-        outputnolab <- capture.output(unweighted_table)
+        outputnolab <- capture.output(print(unweighted_table, force = TRUE))
 
         result$unweighted_table = c(
             list(
@@ -292,7 +292,7 @@ env$describe_variable <- function(name, wt = NULL, json = TRUE) {
                 variable
                 , wt = wt
             )
-            output <- capture.output(weighted_table)
+            output <- capture.output(print(weighted_table, force = TRUE))
             toprint <- attr(
                 weighted_table
                 , "toprint"
@@ -301,7 +301,7 @@ env$describe_variable <- function(name, wt = NULL, json = TRUE) {
 
             attr(toprint, "labels") <- rep("", length(weighted_table))
             attr(weighted_table, "toprint") <- toprint
-            outputnolab <- capture.output(weighted_table)
+            outputnolab <- capture.output(print(weighted_table, force = TRUE))
 
             result$weighted_table = c(
                 list(
