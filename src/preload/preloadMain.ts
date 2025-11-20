@@ -681,11 +681,12 @@ const renderLabelsArea = (
     const labelsHeader = i18n.t('page.metadata.label');
     const valueHeader = i18n.t('page.metadata.value');
     const missingHeader = i18n.t('page.metadata.missingFlag');
-    [missingHeader, valueHeader, labelsHeader].forEach((column, idx) => {
+    [missingHeader, valueHeader, labelsHeader, ''].forEach((column, idx) => {
       const th = document.createElement('th');
       if (idx === 0) th.className = 'ds-labels-table__missing';
       if (idx === 1) th.className = 'ds-labels-table__value';
       if (idx === 2) th.className = 'ds-labels-table__label';
+      if (idx === 3) th.className = 'ds-labels-table__actions';
       th.textContent = column;
       headRow.appendChild(th);
     });
@@ -733,9 +734,56 @@ const renderLabelsArea = (
       labelCell.appendChild(labelInput);
       tr.appendChild(labelCell);
 
+      const actionsCell = document.createElement('td');
+      actionsCell.className = 'ds-labels-table__actions';
+      const deleteBtn = document.createElement('button');
+      deleteBtn.type = 'button';
+      deleteBtn.className = 'ds-labels-delete';
+      deleteBtn.title = 'Delete row';
+      const deleteIcon = document.createElement('img');
+      deleteIcon.src = '../assets/xcircle.svg';
+      deleteIcon.alt = '';
+      deleteIcon.setAttribute('aria-hidden', 'true');
+      deleteBtn.appendChild(deleteIcon);
+      deleteBtn.addEventListener('click', () => {
+        tr.remove();
+      });
+      actionsCell.appendChild(deleteBtn);
+      tr.appendChild(actionsCell);
+
       tbody.appendChild(tr);
     });
     table.appendChild(tbody);
+    const addRow = document.createElement('tr');
+    addRow.className = 'ds-labels-add-row';
+    const spacerMissing = document.createElement('td');
+    spacerMissing.className = 'ds-labels-table__missing';
+    addRow.appendChild(spacerMissing);
+    const spacerValue = document.createElement('td');
+    spacerValue.className = 'ds-labels-table__value';
+    addRow.appendChild(spacerValue);
+    const addLabelCell = document.createElement('td');
+    addLabelCell.className = 'ds-labels-table__label';
+    const addCategoryLabel = document.createElement('span');
+    addCategoryLabel.className = 'ds-labels-add-row__label';
+    addCategoryLabel.textContent = 'Add a new category';
+    addLabelCell.appendChild(addCategoryLabel);
+    addRow.appendChild(addLabelCell);
+    const addButtonCell = document.createElement('td');
+    addButtonCell.className = 'ds-labels-table__actions';
+    const addCategoryBtn = document.createElement('button');
+    addCategoryBtn.type = 'button';
+    addCategoryBtn.className = 'ds-labels-add';
+    addCategoryBtn.title = 'Add a new category';
+    addCategoryBtn.setAttribute('aria-label', 'Add a new category');
+    const addCategoryIcon = document.createElement('img');
+    addCategoryIcon.src = '../assets/plus.svg';
+    addCategoryIcon.alt = '';
+    addCategoryIcon.setAttribute('aria-hidden', 'true');
+    addCategoryBtn.appendChild(addCategoryIcon);
+    addButtonCell.appendChild(addCategoryBtn);
+    addRow.appendChild(addButtonCell);
+    tbody.appendChild(addRow);
     labelsArea.appendChild(table);
   }
 
@@ -784,28 +832,20 @@ const renderLabelsArea = (
     rangeInputs.className = 'ds-labels-range-inputs';
     const minWrapper = document.createElement('label');
     minWrapper.className = 'ds-labels-range-inputs__item';
-    const minCaption = document.createElement('span');
-    minCaption.textContent = i18n.t('page.metadata.rangeMin');
-    minCaption.style.position = 'relative';
-    minCaption.style.left = '5px';
     minInput = document.createElement('input');
     minInput.type = 'text';
     minInput.value = missingRange ? String(missingRange.min) : '';
+    minInput.placeholder = i18n.t('page.metadata.rangeMin');
     minInput.className = 'ds-labels-table__input ds-labels-range-input';
-    minWrapper.appendChild(minCaption);
     minWrapper.appendChild(minInput);
 
     const maxWrapper = document.createElement('label');
     maxWrapper.className = 'ds-labels-range-inputs__item';
-    const maxCaption = document.createElement('span');
-    maxCaption.textContent = i18n.t('page.metadata.rangeMax');
-    maxCaption.style.position = 'relative';
-    maxCaption.style.left = '5px';
     maxInput = document.createElement('input');
     maxInput.type = 'text';
     maxInput.value = missingRange ? String(missingRange.max) : '';
+    maxInput.placeholder = i18n.t('page.metadata.rangeMax');
     maxInput.className = 'ds-labels-table__input ds-labels-range-input';
-    maxWrapper.appendChild(maxCaption);
     maxWrapper.appendChild(maxInput);
 
     rangeInputs.appendChild(minWrapper);
@@ -846,17 +886,11 @@ const renderLabelsArea = (
       toggleWeightCheckbox();
     }
   });
-  if (!weightAllowed) {
-    weightCheckbox.classList.add('custom-checkbox--disabled');
-    weightCheckbox.setAttribute('aria-disabled', 'true');
-    weightCheckbox.tabIndex = -1;
-    weightCheckboxWrapper.setAttribute('aria-disabled', 'true');
-    weightContainer.classList.add('ds-labels-weight-container--disabled');
-  } else {
+  if (weightAllowed) {
     weightCheckbox.tabIndex = 0;
     weightCheckboxWrapper.setAttribute('aria-disabled', 'false');
+    labelsArea.appendChild(weightContainer);
   }
-  labelsArea.appendChild(weightContainer);
 };
 
 const formatNumberValue = (numeric: number, opts?: Intl.NumberFormatOptions): string => (

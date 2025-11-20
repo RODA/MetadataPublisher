@@ -339,7 +339,13 @@
   box-sizing: border-box;
   width: var(--splitter-width, 2px);
 }
-#labelsArea    { grid-row: 1 / span 3; grid-column: 3; overflow: auto; padding: 8px 12px; }
+
+#labelsArea    {
+  grid-row: 1 / span 3;
+  grid-column: 3;
+  overflow: auto;
+  /* padding: 8px 12px; */
+}
 
 /* Variables list styling */
 .variables-area .var-list { list-style: none; padding: 0; margin: 0; }
@@ -470,6 +476,74 @@ Now their labels begin exactly where the label "Variables" begins
   width: auto;
 }
 
+.ds-labels-table__actions {
+  width: 24px;
+  min-width: 24px;
+  max-width: 24px;
+  text-align: center;
+}
+
+.ds-labels-delete {
+  width: 26px;
+  height: 26px;
+  border: 1px solid rgba(0, 0, 0, 0.12);
+  border-radius: 6px;
+  background: rgba(255, 255, 255, 0.9);
+  cursor: pointer;
+  line-height: 1;
+  padding: 4px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+}
+
+.ds-labels-delete:hover {
+  border-color: rgba(0, 0, 0, 0.35);
+  background: rgba(236, 88, 88, 0.14);
+}
+
+.ds-labels-delete img {
+  width: 17px;
+  height: 17px;
+  pointer-events: none;
+}
+
+.ds-labels-add-row .ds-labels-table__label {
+  text-align: right;
+  color: #29384d;
+  font-size: 0.9rem;
+}
+
+.ds-labels-add-row__label {
+  display: inline-block;
+  padding-right: 6px;
+}
+
+.ds-labels-add {
+  width: 26px;
+  height: 26px;
+  border: 1px solid rgba(0, 0, 0, 0.12);
+  border-radius: 6px;
+  background: rgba(255, 255, 255, 0.9);
+  cursor: pointer;
+  line-height: 1;
+  padding: 4px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+}
+
+.ds-labels-add:hover {
+  border-color: rgba(0, 0, 0, 0.35);
+  background: rgba(236, 88, 88, 0.14);
+}
+
+.ds-labels-add img {
+  width: 17px;
+  height: 17px;
+  pointer-events: none;
+}
+
 .ds-labels-range-controls {
   display: flex;
   align-items: center;
@@ -488,9 +562,7 @@ Now their labels begin exactly where the label "Variables" begins
 .ds-labels-range-checkbox {
   display: flex;
   align-items: center;
-  position: relative;
-  top: 7px;
-  gap: 8px;
+  gap: 11px;
   /* color: #3f4d63; */
   /* font-weight: 500; */
 }
@@ -498,6 +570,11 @@ Now their labels begin exactly where the label "Variables" begins
 .ds-labels-range-label {
   display: inline-flex;
   align-items: center;
+}
+
+.ds-labels-range-checkbox .custom-checkbox {
+  position: relative;
+  top: 0px;
 }
 
 .ds-labels-range-inputs {
@@ -517,6 +594,9 @@ Now their labels begin exactly where the label "Variables" begins
 .ds-labels-range-input {
   margin-top: 2px;
   width: 75px;
+  padding-left: 8px;
+  color: #1f2b3c;
+  font-size: 0.9rem;
 }
 
 .ds-labels-range-inputs--disabled {
