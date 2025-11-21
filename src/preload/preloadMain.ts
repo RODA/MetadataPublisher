@@ -2747,10 +2747,8 @@ function mountAriaTree(container: HTMLElement, data: TreeNode, onSelect?: (id: s
         };
 
         row.addEventListener('click', (event) => {
-          const target = event.target as HTMLElement;
-          if (!target) return;
-          const tag = target.tagName;
-          if (tag === 'INPUT' || tag === 'SELECT' || tag === 'LABEL' || tag === 'TEXTAREA') return;
+          const target = event.target as HTMLElement | null;
+          if (target && target.closest('.vars-table__cell--weight')) return;
           selectRow();
         });
         row.addEventListener('keydown', (event) => {
