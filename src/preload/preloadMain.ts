@@ -600,7 +600,7 @@ const renderLabelsArea = (
   if (opts?.loading) {
     const loading = document.createElement('p');
     loading.className = 'labels-area__message';
-    loading.textContent = 'Loading categories…';
+    loading.textContent = i18n.t('page.labels.loading');
     labelsArea.appendChild(loading);
     return;
   }
@@ -608,7 +608,7 @@ const renderLabelsArea = (
   if (opts?.error) {
     const msg = document.createElement('p');
     msg.className = 'labels-area__message';
-    msg.textContent = 'Unable to load variable categories.';
+    msg.textContent = i18n.t('page.labels.loadError');
     labelsArea.appendChild(msg);
     return;
   }
@@ -673,7 +673,7 @@ const renderLabelsArea = (
   if (!orderedRows.length) {
     const empty = document.createElement('p');
     empty.className = 'labels-area__message';
-    empty.textContent = 'No categories available for this variable.';
+    empty.textContent = i18n.t('page.labels.none');
     labelsArea.appendChild(empty);
   } else {
     const table = document.createElement('table');
@@ -707,8 +707,9 @@ const renderLabelsArea = (
       const dragHandle = document.createElement('button');
       dragHandle.type = 'button';
       dragHandle.className = 'ds-labels-drag';
-      dragHandle.title = 'Drag to reorder';
-      dragHandle.setAttribute('aria-label', 'Drag to reorder');
+      const dragLabel = i18n.t('page.labels.dragToReorder');
+      dragHandle.title = dragLabel;
+      dragHandle.setAttribute('aria-label', dragLabel);
       dragCell.appendChild(dragHandle);
       tr.appendChild(dragCell);
 
@@ -1016,7 +1017,7 @@ const renderStatsArea = (
       if (!area) return;
       const msg = document.createElement('p');
       msg.className = 'labels-area__message';
-      msg.textContent = 'Unable to render statistics.';
+      msg.textContent = i18n.t('page.stats.renderError');
       area.innerHTML = '';
       area.appendChild(msg);
     } catch { /* noop */ }
@@ -1043,19 +1044,19 @@ const renderStatsArea = (
   if (!varName) {
     statsState.currentVar = null;
     statsState.data = null;
-    area.appendChild(makeMessage('Select a variable to view statistics.'));
+    area.appendChild(makeMessage(i18n.t('page.stats.selectVariable')));
     return;
   }
 
   if (opts?.loading) {
-    area.appendChild(makeMessage('Loading statistics…'));
+    area.appendChild(makeMessage(i18n.t('page.stats.loading')));
     return;
   }
 
   if (opts?.error || !statsData) {
     statsState.currentVar = varName;
     statsState.data = null;
-    const msg = opts?.error ? 'Unable to load statistics.' : 'No statistics available for this variable.';
+    const msg = opts?.error ? i18n.t('page.stats.error') : i18n.t('page.stats.none');
     area.appendChild(makeMessage(msg));
     return;
   }
@@ -2169,21 +2170,21 @@ function initTree() {
         }
         (input as HTMLInputElement | HTMLTextAreaElement).className = 'form-control';
         (input as HTMLInputElement | HTMLTextAreaElement).value = currentStr;
-        const apply = () => {
-          const newVal = (input as HTMLInputElement | HTMLTextAreaElement).value;
-          node.value = newVal.replace(/^\s+/, '').replace(/\s+$/, '');
-        };
-        input.addEventListener('change', apply);
-        input.addEventListener('blur', apply);
-        grid.appendChild(input);
-        controls.appendChild(grid);
-      } else if (isLeaf) {
-        const info = document.createElement('div');
-        info.textContent = 'This element has no text value.';
-        controls.appendChild(info);
-      } else {
-        // Parent node selected; details for descendants will be rendered below.
-      }
+    const apply = () => {
+      const newVal = (input as HTMLInputElement | HTMLTextAreaElement).value;
+      node.value = newVal.replace(/^\s+/, '').replace(/\s+$/, '');
+    };
+    input.addEventListener('change', apply);
+    input.addEventListener('blur', apply);
+    grid.appendChild(input);
+    controls.appendChild(grid);
+  } else if (isLeaf) {
+    const info = document.createElement('div');
+    info.textContent = i18n.t('page.metadata.noTextValue');
+    controls.appendChild(info);
+  } else {
+    // Parent node selected; details for descendants will be rendered below.
+  }
 
       // Attributes editor for the selected node
       if (node.attributes && typeof node.attributes === 'object') {
@@ -2449,6 +2450,16 @@ type DatasetTreeUiState = {
   selectedKind: 'editor' | 'variable' | null;
   selectedVariable: string | null;
   variableNames: string[] | null;
+  variableMetadata: VariableMeta[] | null;
+};
+
+type VariableMeta = {
+  name: string;
+  label?: string;
+  type?: string;
+  width?: number | string | null;
+  decimals?: number | string | null;
+  measure?: string;
 };
 
 type TreeUiSnapshot = {
@@ -2472,6 +2483,7 @@ function mountAriaTree(container: HTMLElement, data: TreeNode, onSelect?: (id: s
   let datasetSelectionKind: 'editor' | 'variable' | null = prevDataset?.selectedKind ?? null;
   let datasetSelectedVariable: string | null = prevDataset?.selectedVariable ?? null;
   let cachedVariableNames: string[] | null = prevDataset?.variableNames ? [...prevDataset.variableNames] : null;
+  let cachedVariableMetadata: VariableMeta[] | null = prevDataset?.variableMetadata ? [...prevDataset.variableMetadata] : null;
 
   const snapshotDatasetState = (): DatasetTreeUiState => ({
     indicatorExpanded: dsChildrenExpanded,
@@ -2479,6 +2491,7 @@ function mountAriaTree(container: HTMLElement, data: TreeNode, onSelect?: (id: s
     selectedKind: datasetSelectionKind,
     selectedVariable: datasetSelectedVariable,
     variableNames: cachedVariableNames,
+    variableMetadata: cachedVariableMetadata,
   });
 
   const persistTreeState = () => {
@@ -2491,6 +2504,269 @@ function mountAriaTree(container: HTMLElement, data: TreeNode, onSelect?: (id: s
   };
 
   let firstRender = true;
+
+  const variableAreaEl = document.getElementById('variableArea') as HTMLElement | null;
+  const variableColumns = [
+    { key: 'rownum', label: '#', min: 25, default: 25 },
+    { key: 'name', label: i18n.t('page.variables.name'), min: 90, default: 160 },
+    { key: 'label', label: i18n.t('page.variables.label'), min: 120, default: 200 },
+    { key: 'type', label: i18n.t('page.variables.type'), min: 70, default: 100 },
+    { key: 'width', label: i18n.t('page.variables.width'), min: 60, default: 60 },
+    { key: 'decimals', label: i18n.t('page.variables.decimals'), min: 60, default: 90 },
+    { key: 'measure', label: i18n.t('page.variables.measure'), min: 90, default: 120 },
+    { key: 'weight', label: i18n.t('page.variables.weight'), min: 60, default: 60 },
+  ] as const;
+
+  const columnWidthStorageKey = 'variableTableWidths';
+  const loadColumnWidths = (): number[] => {
+    try {
+      const raw = localStorage.getItem(columnWidthStorageKey);
+      if (!raw) throw new Error('no widths');
+      const parsed = JSON.parse(raw);
+      if (!Array.isArray(parsed)) throw new Error('invalid widths');
+      const numeric = parsed.map((v) => (typeof v === 'number' && Number.isFinite(v) ? v : null));
+      if (numeric.some((n) => n === null)) throw new Error('invalid width entry');
+      if (numeric.length !== variableColumns.length) throw new Error('width length mismatch');
+      return numeric as number[];
+    } catch {
+      return variableColumns.map((col) => col.default);
+    }
+  };
+  let variableColumnWidths = loadColumnWidths();
+  const persistColumnWidths = () => {
+    try {
+      localStorage.setItem(columnWidthStorageKey, JSON.stringify(variableColumnWidths));
+    } catch { /* noop */ }
+  };
+
+  const normalizeVariableMetadata = (payload: unknown): VariableMeta[] => {
+    if (Array.isArray(payload)) {
+      return payload
+        .map((entry) => {
+          if (!entry || typeof entry !== 'object') return null;
+          const obj = entry as Record<string, unknown>;
+          const name = obj.name ?? (obj.Name as unknown);
+          if (typeof name !== 'string') return null;
+          return {
+            name,
+            label: typeof obj.label === 'string' ? obj.label : (typeof obj.Label === 'string' ? obj.Label : ''),
+            type: typeof obj.type === 'string' ? obj.type : (typeof obj.Type === 'string' ? obj.Type : ''),
+            width: obj.width ?? (obj.Width as unknown ?? null),
+            decimals: obj.decimals ?? (obj.Decimals as unknown ?? null),
+            measure: typeof obj.measure === 'string' ? obj.measure : (typeof obj.Measure === 'string' ? obj.Measure : ''),
+          } as VariableMeta;
+        })
+        .filter((v): v is VariableMeta => !!v && !!v.name);
+    }
+    if (payload && typeof payload === 'object') {
+      const obj = payload as Record<string, unknown>;
+      const names = Array.isArray(obj.name) ? obj.name : (Array.isArray((obj as any).Name) ? (obj as any).Name : []);
+      if (Array.isArray(names) && names.length) {
+        const getField = (key: string) => (Array.isArray((obj as any)[key]) ? (obj as any)[key] : []);
+        const labels = getField('label').length ? getField('label') : getField('Label');
+        const types = getField('type').length ? getField('type') : getField('Type');
+        const widths = getField('width').length ? getField('width') : getField('Width');
+        const decimals = getField('decimals').length ? getField('decimals') : getField('Decimals');
+        const measures = getField('measure').length ? getField('measure') : getField('Measure');
+        const len = names.length;
+        const rows: VariableMeta[] = [];
+        for (let i = 0; i < len; i += 1) {
+          rows.push({
+            name: String(names[i] ?? ''),
+            label: labels[i] !== undefined ? String(labels[i]) : '',
+            type: types[i] !== undefined ? String(types[i]) : '',
+            width: widths[i] !== undefined ? widths[i] : null,
+            decimals: decimals[i] !== undefined ? decimals[i] : null,
+            measure: measures[i] !== undefined ? String(measures[i]) : '',
+          });
+        }
+        return rows.filter((r) => !!r.name);
+      }
+    }
+    return [];
+  };
+
+  const renderVariableTable = (vars: VariableMeta[]) => {
+    if (!variableAreaEl) return;
+    variableAreaEl.innerHTML = '';
+    variableAreaEl.classList.add('variables-table-area');
+    const table = document.createElement('div');
+    table.className = 'vars-table';
+    table.style.setProperty('--vars-grid-template', variableColumnWidths.map((w) => `${w}px`).join(' '));
+
+    const header = document.createElement('div');
+    header.className = 'vars-table__header';
+    variableColumns.forEach((col, idx) => {
+      const cell = document.createElement('div');
+      cell.className = 'vars-table__cell vars-table__cell--head';
+      cell.dataset.column = col.key;
+      cell.textContent = col.label;
+      const resizer = document.createElement('span');
+      resizer.className = 'vars-table__resizer';
+      let startX = 0;
+      let startWidth = 0;
+      const onMouseMove = (event: MouseEvent) => {
+        const delta = event.clientX - startX;
+        const next = Math.max(col.min, Math.round(startWidth + delta));
+        variableColumnWidths[idx] = next;
+        table.style.setProperty('--vars-grid-template', variableColumnWidths.map((w) => `${w}px`).join(' '));
+      };
+      const onMouseUp = () => {
+        window.removeEventListener('mousemove', onMouseMove);
+        window.removeEventListener('mouseup', onMouseUp);
+        persistColumnWidths();
+      };
+      resizer.addEventListener('mousedown', (event) => {
+        event.preventDefault();
+        startX = event.clientX;
+        startWidth = variableColumnWidths[idx];
+        window.addEventListener('mousemove', onMouseMove);
+        window.addEventListener('mouseup', onMouseUp);
+      });
+      cell.appendChild(resizer);
+      header.appendChild(cell);
+    });
+    table.appendChild(header);
+
+    const body = document.createElement('div');
+    body.className = 'vars-table__body';
+
+    if (!vars.length) {
+      const empty = document.createElement('p');
+      empty.className = 'vars-table__empty';
+      empty.textContent = i18n.t('page.variables.none') || 'No variables available.';
+      body.appendChild(empty);
+    } else {
+      const typeOptions: Array<{ value: string; label: string }> = [
+        { value: 'string', label: i18n.t('page.variables.type.string') },
+        { value: 'numeric', label: i18n.t('page.variables.type.numeric') },
+        { value: 'date', label: i18n.t('page.variables.type.date') },
+      ];
+      const measureOptions: Array<{ value: string; label: string }> = [
+        { value: 'nominal', label: i18n.t('page.variables.measure.nominal') },
+        { value: 'ordinal', label: i18n.t('page.variables.measure.ordinal') },
+        { value: 'interval', label: i18n.t('page.variables.measure.interval') },
+        { value: 'ratio', label: i18n.t('page.variables.measure.ratio') },
+      ];
+
+      vars.forEach((v) => {
+        const row = document.createElement('div');
+        row.className = 'vars-table__row';
+        row.setAttribute('role', 'row');
+        row.tabIndex = 0;
+        row.dataset.varName = v.name;
+        if (datasetSelectionKind === 'variable' && datasetSelectedVariable === v.name) {
+          row.classList.add('is-selected');
+        }
+
+      const makeInputCell = (key: string, value: string) => {
+        const cell = document.createElement('div');
+        cell.className = 'vars-table__cell vars-table__cell--input';
+        cell.dataset.column = key;
+        const input = document.createElement('input');
+        input.type = 'text';
+          input.value = value;
+          input.className = 'vars-table__input';
+          cell.appendChild(input);
+          return cell;
+      };
+
+      const makeNumberCell = (key: string, value: string) => {
+        const cell = document.createElement('div');
+        cell.className = 'vars-table__cell vars-table__cell--input';
+        cell.dataset.column = key;
+        const input = document.createElement('input');
+        input.type = 'number';
+          input.step = '1';
+          input.value = value;
+          input.className = 'vars-table__input vars-table__input--number';
+          cell.appendChild(input);
+          return cell;
+      };
+
+      const makeSelectCell = (key: string, value: string, options: Array<{ value: string; label: string }>) => {
+        const cell = document.createElement('div');
+        cell.className = 'vars-table__cell vars-table__cell--input';
+        cell.dataset.column = key;
+        const select = document.createElement('select');
+        select.className = 'vars-table__select';
+          options.forEach((opt) => {
+            const option = document.createElement('option');
+            option.value = opt.value;
+            option.textContent = opt.label;
+            if (opt.value.toLowerCase() === (value || '').toLowerCase()) option.selected = true;
+            select.appendChild(option);
+          });
+          cell.appendChild(select);
+          return cell;
+        };
+
+        const rowNumCell = document.createElement('div');
+        rowNumCell.className = 'vars-table__cell vars-table__cell--rownum';
+        rowNumCell.dataset.column = 'rownum';
+        rowNumCell.textContent = String(vars.indexOf(v) + 1);
+        row.appendChild(rowNumCell);
+
+        row.appendChild(makeInputCell('name', v.name ?? ''));
+        row.appendChild(makeInputCell('label', v.label ?? ''));
+        row.appendChild(makeSelectCell('type', v.type ?? '', typeOptions));
+        row.appendChild(makeNumberCell('width', v.width !== undefined && v.width !== null ? String(v.width) : ''));
+        row.appendChild(makeNumberCell('decimals', v.decimals !== undefined && v.decimals !== null ? String(v.decimals) : ''));
+        row.appendChild(makeSelectCell('measure', v.measure ?? '', measureOptions));
+
+        const weightCell = document.createElement('div');
+        weightCell.className = 'vars-table__cell vars-table__cell--weight';
+        const weightCheckbox = renderutils.makeCheckbox(weightVariableName === v.name);
+        const toggleWeight = () => {
+          const next = weightCheckbox.getAttribute('aria-checked') === 'true';
+          const newState = !next;
+          weightCheckbox.setAttribute('aria-checked', newState ? 'true' : 'false');
+          weightVariableName = newState ? v.name : (weightVariableName === v.name ? null : weightVariableName);
+          rerenderStatsAreaContent();
+        };
+        weightCheckbox.addEventListener('click', (event) => { event.stopPropagation(); toggleWeight(); });
+        weightCheckbox.addEventListener('keydown', (event) => {
+          if (event.key === ' ' || event.key === 'Enter') {
+            event.preventDefault();
+            event.stopPropagation();
+            toggleWeight();
+          }
+        });
+        weightCell.appendChild(weightCheckbox);
+        row.appendChild(weightCell);
+
+        const selectRow = () => {
+          const allRows = body.querySelectorAll('.vars-table__row');
+          allRows.forEach((r) => r.classList.remove('is-selected'));
+          row.classList.add('is-selected');
+          datasetSelectionKind = 'variable';
+          datasetSelectedVariable = v.name;
+          persistTreeState();
+          showDatasetView();
+          void loadVariableDetails(v.name);
+        };
+
+        row.addEventListener('click', (event) => {
+          const target = event.target as HTMLElement;
+          if (!target) return;
+          const tag = target.tagName;
+          if (tag === 'INPUT' || tag === 'SELECT' || tag === 'LABEL' || tag === 'TEXTAREA') return;
+          selectRow();
+        });
+        row.addEventListener('keydown', (event) => {
+          if (event.key === 'Enter' || event.key === ' ') {
+            event.preventDefault();
+            selectRow();
+          }
+        });
+
+        body.appendChild(row);
+      });
+    }
+
+    table.appendChild(body);
+    variableAreaEl.appendChild(table);
+  };
 
   const root = document.createElement('ul');
   root.className = 'tree';
@@ -2604,7 +2880,7 @@ function mountAriaTree(container: HTMLElement, data: TreeNode, onSelect?: (id: s
     varsItem.appendChild(varsHost);
     childrenHost.appendChild(varsItem);
 
-    let varsLoaded = Array.isArray(cachedVariableNames);
+    let varsLoaded = Array.isArray(cachedVariableMetadata);
     let varsLoadPromise: Promise<void> | null = null;
 
     const applyVarsExpandedState = () => {
@@ -2612,32 +2888,13 @@ function mountAriaTree(container: HTMLElement, data: TreeNode, onSelect?: (id: s
       varsHost.style.display = varsExpanded ? 'block' : 'none';
     };
 
-    const populateVarsHost = (names: string[]) => {
+    const populateVarsHost = (variables: VariableMeta[]) => {
       varsHost.innerHTML = '';
-      names.forEach((name) => {
-        const li = document.createElement('li');
-        li.className = 'tree__item';
-        li.setAttribute('role', 'treeitem');
-        const row = document.createElement('div'); row.className = 'tree__row';
-        const disc = document.createElement('span'); disc.className = 'tree__disclosure is-leaf';
-        const lab = document.createElement('span'); lab.className = 'tree__label'; lab.textContent = String(name);
-        row.appendChild(disc); row.appendChild(lab); li.appendChild(row);
-        if (datasetSelectionKind === 'variable' && datasetSelectedVariable === String(name)) {
-          li.classList.add('is-selected');
-        }
-        row.addEventListener('click', () => {
-          clearDatasetSelection();
-          datasetSelectionKind = 'variable';
-          datasetSelectedVariable = String(name);
-          li.classList.add('is-selected');
-          persistTreeState();
-          showDatasetView();
-          void loadVariableDetails(String(name));
-        });
-        varsHost.appendChild(li);
-      });
+      cachedVariableMetadata = variables;
+      cachedVariableNames = variables.map((v) => v.name);
+      renderVariableTable(variables);
     };
-    if (cachedVariableNames) populateVarsHost(cachedVariableNames);
+    if (cachedVariableMetadata) populateVarsHost(cachedVariableMetadata);
 
     const ensureVarsLoaded = async (): Promise<void> => {
       if (varsLoaded) return;
@@ -2647,13 +2904,15 @@ function mountAriaTree(container: HTMLElement, data: TreeNode, onSelect?: (id: s
       }
       varsLoadPromise = (async () => {
         try {
-          const names: unknown = await ipcRenderer.invoke('get-variable-names');
-          let arr: string[] = [];
-          if (Array.isArray(names)) arr = names as string[];
-          else if (names && typeof names === 'object' && Array.isArray((names as any)[0])) arr = (names as any)[0] as string[]; // flatten legacy shape
-          cachedVariableNames = arr;
+          const metaPayload: unknown = await ipcRenderer.invoke('get-variable-metadata');
+          let variables = normalizeVariableMetadata(metaPayload);
+          if (!variables.length) {
+            const names: unknown = await ipcRenderer.invoke('get-variable-names');
+            const arr = Array.isArray(names) ? (names as string[]) : [];
+            variables = arr.map((name) => ({ name: String(name) }));
+          }
           varsLoaded = true;
-          populateVarsHost(arr);
+          populateVarsHost(variables);
           persistTreeState();
         } catch {
           varsHost.textContent = '';

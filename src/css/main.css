@@ -405,6 +405,218 @@ Now their labels begin exactly where the label "Variables" begins
 .tree-ds-vars .var-btn:hover { background: #4ca67b3a; }
 .tree-ds-vars .var-btn.is-selected { background: #4ca67b9c; }
 
+/* Variables table */
+.variables-table-area {
+  padding: 0px !important;
+  overflow-x: hidden;
+}
+
+.vars-table {
+  display: grid;
+  grid-template-rows: auto 1fr;
+  width: 100%;
+  gap: 0px;
+  border: 1px solid #7c7c7c;
+  border-collapse: collapse;
+  border-spacing: 0;
+  box-sizing: border-box;
+}
+
+.vars-table__header,
+.vars-table__row {
+  display: grid;
+  grid-template-columns: var(--vars-grid-template);
+  align-items: stretch;
+  column-gap: 0;
+}
+
+.vars-table__header {
+  font-weight: 600;
+  font-size: 0.9rem;
+  color: #243449;
+  height: 28px;
+  min-height: 28px;
+  align-items: center;
+  line-height: 28px;
+  border-bottom: 1px solid #7c7c7c;
+  position: sticky;
+  top: 0;
+  z-index: 3;
+  background: #cce5d5;
+}
+
+.vars-table__cell {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-size: 0.9rem;
+  padding: 0;
+  border-collapse: collapse;
+  border-right: 1px solid #7c7c7c;
+  border-bottom: 1px solid #7c7c7c;
+  box-sizing: border-box;
+  display: flex;
+  align-items: center;
+}
+
+.vars-table__cell--head {
+  position: relative;
+  padding-left: 5px;
+  padding-right: 10px;
+}
+
+.vars-table__cell--rownum {
+  justify-content: flex-start;
+  padding-left: 5px;
+}
+
+.vars-table__resizer {
+  position: absolute;
+  top: 0;
+  right: -4px;
+  width: 8px;
+  height: 100%;
+  cursor: col-resize;
+}
+
+.vars-table__resizer.is-hidden {
+  display: none;
+}
+
+.vars-table__body {
+  display: flex;
+  flex-direction: column;
+  gap: 0px;
+  position: relative;
+}
+
+.vars-table__row {
+  /* border: 1px solid rgba(0, 0, 0, 0.08);
+  border-radius: 0px; */
+  padding: 0px;
+  background: rgba(255, 255, 255, 0.9);
+  text-align: left;
+  cursor: pointer;
+  color: inherit;
+  border: none;
+  position: relative;
+  z-index: 1;
+}
+
+.vars-table__row::before {
+  content: '';
+  position: absolute;
+  inset: 0;
+  border: 0 solid transparent;
+  pointer-events: none;
+  box-sizing: border-box;
+  z-index: 3;
+}
+
+.vars-table__row::after {
+  content: '';
+  position: absolute;
+  left: 0;
+  right: 0;
+  bottom: 0;
+  border-bottom: 1px solid #7c7c7c;
+  pointer-events: none;
+  box-sizing: border-box;
+  z-index: 5;
+}
+
+/* .vars-table__row:last-child {
+  border-bottom: 0;
+} */
+
+.vars-table__row:last-child .vars-table__cell {
+  border-bottom: 0;
+}
+
+.vars-table__row:hover,
+.vars-table__row:focus {
+  background: #e8f5ed;
+}
+
+.vars-table__row:hover::before,
+.vars-table__row:focus::before {
+  border: 0;
+}
+
+.vars-table__row.is-selected {
+  border-color: #4ca67b;
+  background: #d4ecdd;
+}
+
+.vars-table__row.is-selected::before {
+  border: 0;
+  z-index: 4;
+}
+
+.vars-table__row.is-selected .vars-table__cell,
+.vars-table__row:hover .vars-table__cell,
+.vars-table__row:focus .vars-table__cell {
+  background: transparent;
+}
+
+.vars-table__row.is-selected .vars-table__input,
+.vars-table__row.is-selected .vars-table__select {
+  background: #d4ecdd;
+}
+
+.vars-table__row:hover .vars-table__input,
+.vars-table__row:hover .vars-table__select,
+.vars-table__row:focus .vars-table__input,
+.vars-table__row:focus .vars-table__select {
+  background: transparent;
+}
+
+.vars-table__row .custom-checkbox {
+  top: 0px;
+  left: 0px;
+}
+
+.vars-table__cell--weight {
+  display: flex;
+  justify-content: center;
+}
+
+.vars-table__cell--input {
+  display: flex;
+  align-items: center;
+}
+
+.vars-table__input,
+.vars-table__select {
+  width: 100%;
+  min-width: 0;
+  box-sizing: border-box;
+  padding: 4px 5px;
+  /* border-radius: 5px; */
+  /* border: 1px solid rgba(0, 0, 0, 0.16); */
+  font-size: 0.9rem;
+  background: inherit;
+  position: relative;
+  z-index: 2;
+  border: 0;
+  outline: 0;
+  box-shadow: none !important;
+}
+
+/* .vars-table__input:focus,
+.vars-table__select:focus {
+  outline: 1px solid #4ca67b;
+} */
+
+.vars-table__input--number {
+  text-align: right;
+}
+
+.vars-table__empty {
+  color: #3f4d63;
+  font-size: 0.9rem;
+}
+
 /* Dataset splitters styling */
 .ds-splitter-h { cursor: row-resize; }
 .ds-splitter-v { cursor: col-resize; }

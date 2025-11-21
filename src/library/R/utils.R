@@ -194,7 +194,105 @@ env$variable_names <- function() {
     if (!exists("dataset", envir = .GlobalEnv)) {
         return(jsonlite::toJSON(character(), auto_unbox = TRUE))
     }
-    jsonlite::toJSON(names(get("dataset", envir = .GlobalEnv)), auto_unbox = TRUE)
+    jsonlite::toJSON(names(dataset), auto_unbox = TRUE)
+}
+
+env$list_variables <- function() {
+    if (!exists("dataset", envir = .GlobalEnv)) {
+        return(jsonlite::toJSON(character(), auto_unbox = TRUE))
+    }
+
+    measure_width <- function(x) {
+        if (admisc::possibleNumeric(x)) {
+            x <- max(floor(admisc::asNumeric(x)), na.rm = TRUE)
+        }
+
+        return(max(nchar(x), na.rm = TRUE))
+    }
+
+    measure_decimals <- function(x) {
+        if (admisc::possibleNumeric(x)) {
+            x <- admisc::asNumeric(x)
+        } else {
+            return(NA)
+        }
+
+        x <- x[!is.na(x)]
+        k <- 0
+        y <- x
+
+        # Limit the loop so it can't run forever with floating-point noise
+        while (!admisc::wholeNumeric(y) && k < 20) {
+            y <- y * 10
+            k <- k + 1
+        }
+
+        k
+    }
+
+    vars <- names(dataset)
+
+    result <- lapply(vars, function(v) {
+
+        variable <- dataset[[v]]
+        # pnvar <- admisc::possibleNumeric(variable)
+
+        # "char" just character
+        # "catchar": categorical with character codes
+        # "num": pure numeric
+        # "numcat": numeric with few values, can be interpreted as categorical
+        # "cat": pure categorical
+        # "catnum": categorical with many numeric codes, can be interpreted as numeric
+        ctype <- DDIwR::checkType(variable)
+        measure <- declared::measurement(variable)
+
+        if (is.null(measure)) {
+            measure <- NA
+        } else if (grepl("^Unspecified", measure)) {
+            if (identical(ctype, "catchar")) {
+                measure <- "Nominal"
+            } else {
+                measure <- NA
+            }
+        }
+
+        if (all(is.na(variable))) {
+            labels <- attr(variable, "labels", exact = TRUE)
+            if (length(labels)) {
+                type <- ifelse(admisc::possibleNumeric(labels), "Numeric", "String")
+            } else {
+                type <- NA
+            }
+
+            width <- NA
+            decimals <- NA
+        } else {
+            type <- ifelse(
+                is.character(variable)
+                , "String"
+                , ifelse(
+                    inherits(variable, c("Date", "POSIXct", "POSIXlt"))
+                    , "Date"
+                    , "Numeric"
+                )
+            )
+
+            width <- measure_width(variable)
+            decimals <- measure_decimals(variable)
+        }
+
+
+        list(
+            name = v
+            , label = attr(variable, "label", exact = TRUE)
+            , type = type
+            , measure = measure
+            , width = width
+            , decimals = decimals
+        )
+    })
+
+    return(result)
 }
 
 env$describe_variable <- function(name, wt = NULL, json = TRUE) {

@@ -551,6 +551,27 @@ function setupIPC() {
                 return [] as string[];
             }
         });
+        ipcMain.handle('get-variable-metadata', async () => {
+            try {
+                const backendMode = settings.get('backendMode');
+                const command = 'list_variables()';
+                if (backendMode === 'native') {
+                    const init = await ensureNativeRInitialized();
+                    if (init === 'ready') {
+                        const payload = await nativeRWorker.evalRString(command);
+                        const parsed = utils.parseJSON(payload);
+                        if (Array.isArray(parsed)) return parsed;
+                    }
+                }
+                await ensureWebRInitialized();
+                const payloadWB = await webR.evalRString(command);
+                const parsedWB = utils.parseJSON(payloadWB);
+                if (Array.isArray(parsedWB)) return parsedWB;
+                return [] as unknown[];
+            } catch {
+                return [] as unknown[];
+            }
+        });
         ipcMain.handle('describe-variable', async (_event, variableName: string, weightVariableName?: string) => {
             const name = typeof variableName === 'string' ? variableName : '';
             if (!name) return null;
