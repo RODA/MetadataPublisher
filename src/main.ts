@@ -711,9 +711,21 @@ function buildMainMenuTemplate(): MenuItemConstructorOptions[] {
 
     // Language submenu (simple demo, lists available locales)
     const langs = i18n.availableLocales(__dirname);
+    const languageDisplay: Record<string, string> = {
+        en: 'English',
+        fr: 'Français',
+        ro: 'Română',
+        es: 'Español',
+        de: 'Deutsch',
+        it: 'Italiano',
+        pt: 'Português',
+        zh: '中文',
+        ja: '日本語',
+        ko: '한국어',
+      };
 
     const langSubmenu: MenuItemConstructorOptions[] = langs.map((lang) => ({
-        label: `${i18n.t('languageName.' + lang)}${lang === i18n.getLocale() ? ' ✓' : ''}`,
+        label: `${languageDisplay[lang] ?? lang}${lang === i18n.getLocale() ? ' ✓' : ''}`,
         type: 'normal',
         click: () => {
             i18n.setLocale(lang);

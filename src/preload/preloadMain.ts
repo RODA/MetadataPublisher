@@ -1147,11 +1147,11 @@ const renderStatsArea = (
     };
   };
 
-  const optionsHeading = document.createElement('div');
-  optionsHeading.className = 'ds-stats-options__heading';
-  optionsHeading.textContent = i18n.t('page.stats.heading.options');
-  optionsHeading.style.marginTop = '10px';
-  optionsCol.appendChild(optionsHeading);
+  // const optionsHeading = document.createElement('div');
+  // optionsHeading.className = 'ds-stats-options__heading';
+  // optionsHeading.textContent = i18n.t('page.stats.heading.options');
+  // optionsHeading.style.marginTop = '10px';
+  // optionsCol.appendChild(optionsHeading);
 
   createOptionCheckbox(
     i18n.t('page.stats.weighted'),
