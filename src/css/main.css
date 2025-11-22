@@ -468,6 +468,15 @@ Now their labels begin exactly where the label "Variables" begins
 .vars-table__cell--rownum {
   justify-content: flex-start;
   padding-left: 5px;
+  cursor: grab;
+}
+
+.vars-table__row--ghost {
+  opacity: 0.6;
+}
+
+.vars-table__row--dragging {
+  opacity: 0.8;
 }
 
 .vars-table__resizer {

@@ -2588,6 +2588,7 @@ function mountAriaTree(container: HTMLElement, data: TreeNode, onSelect?: (id: s
 
   const renderVariableTable = (vars: VariableMeta[]) => {
     if (!variableAreaEl) return;
+    let varsOrder: VariableMeta[] = [...vars];
     variableAreaEl.innerHTML = '';
     variableAreaEl.classList.add('variables-table-area');
     const table = document.createElement('div');
@@ -2637,6 +2638,7 @@ function mountAriaTree(container: HTMLElement, data: TreeNode, onSelect?: (id: s
       empty.textContent = i18n.t('page.variables.none') || 'No variables available.';
       body.appendChild(empty);
     } else {
+      let varsOrder = [...vars];
       const typeOptions: Array<{ value: string; label: string }> = [
         { value: 'string', label: i18n.t('page.variables.type.string') },
         { value: 'numeric', label: i18n.t('page.variables.type.numeric') },
@@ -2704,7 +2706,6 @@ function mountAriaTree(container: HTMLElement, data: TreeNode, onSelect?: (id: s
         const rowNumCell = document.createElement('div');
         rowNumCell.className = 'vars-table__cell vars-table__cell--rownum';
         rowNumCell.dataset.column = 'rownum';
-        rowNumCell.textContent = String(vars.indexOf(v) + 1);
         row.appendChild(rowNumCell);
 
         row.appendChild(makeInputCell('name', v.name ?? ''));
@@ -2764,6 +2765,41 @@ function mountAriaTree(container: HTMLElement, data: TreeNode, onSelect?: (id: s
 
     table.appendChild(body);
     variableAreaEl.appendChild(table);
+
+    const updateRowNumbers = () => {
+      const rows = Array.from(body.querySelectorAll<HTMLElement>('.vars-table__row'));
+      rows.forEach((r, idx) => {
+        const numCell = r.querySelector<HTMLElement>('.vars-table__cell--rownum');
+        if (numCell) numCell.textContent = String(idx + 1);
+      });
+    };
+
+    const syncOrderFromDom = () => {
+      const orderedNames = Array.from(body.querySelectorAll<HTMLElement>('.vars-table__row'))
+        .map((r) => r.dataset.varName)
+        .filter((n): n is string => !!n);
+      const metaByName = new Map<string, VariableMeta>(varsOrder.map((item: VariableMeta) => [item.name, item]));
+      const reordered = orderedNames
+        .map((name) => metaByName.get(name))
+        .filter((meta): meta is VariableMeta => !!meta);
+      if (reordered.length === varsOrder.length) {
+        varsOrder = reordered;
+        cachedVariableMetadata = reordered;
+        cachedVariableNames = reordered.map((m) => m.name);
+        persistTreeState();
+      }
+      updateRowNumbers();
+    };
+
+    Sortable.create(body, {
+      handle: '.vars-table__cell--rownum',
+      draggable: '.vars-table__row',
+      animation: 120,
+      ghostClass: 'vars-table__row--ghost',
+      chosenClass: 'vars-table__row--dragging',
+      onEnd: () => syncOrderFromDom(),
+    });
+    updateRowNumbers();
   };
 
   const root = document.createElement('ul');
