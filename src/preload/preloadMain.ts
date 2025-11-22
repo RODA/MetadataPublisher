@@ -26,6 +26,9 @@ let DEBUG_LABELS = false;
 let AVOID_DATA_DSCR = true;
 let labelsArea: HTMLElement | null = null;
 let statsArea: HTMLElement | null = null;
+let metaArea: HTMLElement | null = null;
+let metaContent: HTMLElement | null = null;
+let setDatasetLoading: (visible: boolean) => void = () => {};
 const I18N_BASE = path.resolve(__dirname);
 let refreshTreeLabelsForLocale: (() => void) | null = null;
 let weightVariableName: string | null = null;
@@ -172,9 +175,10 @@ const statsOptions: StatsOptions = {
   },
 };
 
-const statsState: { currentVar: string | null; data: VariableStatsDetails | null } = {
+const statsState: { currentVar: string | null; data: VariableStatsDetails | null; lastOpts?: { loading?: boolean; error?: boolean } } = {
   currentVar: null,
   data: null,
+  lastOpts: undefined,
 };
 
 // i18n: initialize with whatever main chose (will be synced shortly)
@@ -591,8 +595,8 @@ const renderLabelsArea = (
   if (!varName) {
     const prompt = document.createElement('p');
     prompt.className = 'labels-area__message';
-    if (opts?.error) prompt.textContent = 'Unable to load variable categories.';
-    else prompt.textContent = 'Select a variable to view its categories.';
+    const key = opts?.error ? 'page.labels.loadError' : 'page.labels.selectVariable';
+    prompt.textContent = i18n.t(key, undefined, I18N_BASE);
     labelsArea.appendChild(prompt);
     return;
   }
@@ -963,8 +967,7 @@ const formatStatDisplay = (value: string | null, fallbackDash = false): string =
 };
 
 const rerenderStatsAreaContent = () => {
-  if (!statsState.currentVar || !statsState.data) return;
-  renderStatsArea(statsState.currentVar, statsState.data);
+  renderStatsArea(statsState.currentVar, statsState.data ?? undefined, statsState.lastOpts);
 };
 
 const rerenderLabelsAreaContent = () => {
@@ -1044,11 +1047,13 @@ const renderStatsArea = (
   if (!varName) {
     statsState.currentVar = null;
     statsState.data = null;
+    statsState.lastOpts = undefined;
     area.appendChild(makeMessage(i18n.t('page.stats.selectVariable')));
     return;
   }
 
   if (opts?.loading) {
+    statsState.lastOpts = { loading: true };
     area.appendChild(makeMessage(i18n.t('page.stats.loading')));
     return;
   }
@@ -1056,6 +1061,7 @@ const renderStatsArea = (
   if (opts?.error || !statsData) {
     statsState.currentVar = varName;
     statsState.data = null;
+    statsState.lastOpts = opts;
     const msg = opts?.error ? i18n.t('page.stats.error') : i18n.t('page.stats.none');
     area.appendChild(makeMessage(msg));
     return;
@@ -1064,6 +1070,7 @@ const renderStatsArea = (
   try {
     statsState.currentVar = varName;
     statsState.data = statsData;
+    statsState.lastOpts = undefined;
 
     const weightModeAllowed = !!(weightVariableName && varName && weightVariableName !== varName);
     if (statsOptions.weighted && !weightModeAllowed) statsOptions.weighted = false;
@@ -1147,13 +1154,18 @@ const renderStatsArea = (
   optionsCol.appendChild(optionsHeading);
 
   createOptionCheckbox(
-    'Weighted',
+    i18n.t('page.stats.weighted'),
     statsOptions.weighted,
     (next) => {
       statsOptions.weighted = next;
-      rerenderStatsAreaContent();
-    }, { disabled: !weightModeAllowed }
-  );
+          const targetVar = statsState.currentVar;
+          if (targetVar) {
+            void loadVariableDetails(targetVar, { statsOnly: true });
+          } else {
+            rerenderStatsAreaContent();
+          }
+        }, { disabled: !weightModeAllowed }
+      );
 
   const summaryHeading = document.createElement('div');
   summaryHeading.className = 'ds-stats-options__heading';
@@ -1530,11 +1542,14 @@ const renderStatsArea = (
   }
 };
 
-const loadVariableDetails = async (varName: string) => {
+const loadVariableDetails = async (varName: string, opts?: { statsOnly?: boolean }) => {
   variableDetailsNonce += 1;
   const nonce = variableDetailsNonce;
-  renderLabelsArea(varName, undefined, { loading: true });
-  renderStatsArea(varName, null, { loading: true });
+  const statsOnly = opts?.statsOnly === true;
+  if (!statsOnly) {
+    renderLabelsArea(varName, undefined, { loading: true });
+    renderStatsArea(varName, null, { loading: true });
+  }
   try {
     // console.log('[Dataset] Requesting categories for variable:', varName);
     const payload: unknown = await ipcRenderer.invoke('describe-variable', varName, weightVariableName);
@@ -1581,16 +1596,18 @@ const loadVariableDetails = async (varName: string) => {
         statsDetails = statsCandidate;
       }
     }
-    renderLabelsArea(
-      varName,
-      categories || { possibleWeight: possibleWeightRaw } as VariableCategories,
-      { statsAvailable: !!statsDetails }
-    );
+    if (!statsOnly) {
+      renderLabelsArea(
+        varName,
+        categories || { possibleWeight: possibleWeightRaw } as VariableCategories,
+        { statsAvailable: !!statsDetails }
+      );
+    }
     renderStatsArea(varName, statsDetails);
   } catch (error) {
     // console.error('[Dataset] Failed to load categories for variable:', varName, error);
     if (nonce !== variableDetailsNonce) return;
-    renderLabelsArea(varName, undefined, { error: true });
+    if (!statsOnly) renderLabelsArea(varName, undefined, { error: true });
     renderStatsArea(varName, null, { error: true });
   }
 };
@@ -1690,9 +1707,13 @@ function normToTree(
 function initTree() {
   const container = document.querySelector('.tree-wrapper') as HTMLElement | null;
   if (!container) return;
-  const metaArea = document.querySelector('.metadata-area') as HTMLElement | null;
+  metaArea = document.querySelector('.metadata-area') as HTMLElement | null;
   const contentArea = document.querySelector('.content') as HTMLElement | null;
-  const metaContent = document.querySelector('.meta-content') as HTMLElement | null;
+  metaContent = document.querySelector('.meta-content') as HTMLElement | null;
+  setDatasetLoading = (visible: boolean) => {
+    if (visible) cover.addCover(i18n.t('page.metadata.reading'));
+    else cover.removeCover();
+  };
   labelsArea = document.getElementById('labelsArea') as HTMLElement | null;
   statsArea = document.getElementById('statsArea') as HTMLElement | null;
   const dropTarget = document.getElementById('dropArea') as HTMLElement | null;
@@ -2460,6 +2481,7 @@ type VariableMeta = {
   width?: number | string | null;
   decimals?: number | string | null;
   measure?: string;
+  possible_weight?: boolean;
 };
 
 type TreeUiSnapshot = {
@@ -2540,13 +2562,27 @@ function mountAriaTree(container: HTMLElement, data: TreeNode, onSelect?: (id: s
   };
 
   const normalizeVariableMetadata = (payload: unknown): VariableMeta[] => {
+    const asBool = (val: unknown): boolean | undefined => {
+      if (typeof val === 'boolean') return val;
+      if (typeof val === 'number') return !Number.isNaN(val) && val !== 0;
+      if (typeof val === 'string') {
+        const t = val.trim().toLowerCase();
+        if (t === 'true' || t === '1' || t === 'yes') return true;
+        if (t === 'false' || t === '0' || t === 'no') return false;
+      }
+      return undefined;
+    };
+
     if (Array.isArray(payload)) {
       return payload
         .map((entry) => {
           if (!entry || typeof entry !== 'object') return null;
+
           const obj = entry as Record<string, unknown>;
           const name = obj.name ?? (obj.Name as unknown);
           if (typeof name !== 'string') return null;
+
+          const possibleWeight = asBool(obj.possible_weight ?? (obj as any).Possible_weight ?? (obj as any).possible_weight);
           return {
             name,
             label: typeof obj.label === 'string' ? obj.label : (typeof obj.Label === 'string' ? obj.Label : ''),
@@ -2554,6 +2590,7 @@ function mountAriaTree(container: HTMLElement, data: TreeNode, onSelect?: (id: s
             width: obj.width ?? (obj.Width as unknown ?? null),
             decimals: obj.decimals ?? (obj.Decimals as unknown ?? null),
             measure: typeof obj.measure === 'string' ? obj.measure : (typeof obj.Measure === 'string' ? obj.Measure : ''),
+            possible_weight: possibleWeight ?? true,
           } as VariableMeta;
         })
         .filter((v): v is VariableMeta => !!v && !!v.name);
@@ -2568,6 +2605,7 @@ function mountAriaTree(container: HTMLElement, data: TreeNode, onSelect?: (id: s
         const widths = getField('width').length ? getField('width') : getField('Width');
         const decimals = getField('decimals').length ? getField('decimals') : getField('Decimals');
         const measures = getField('measure').length ? getField('measure') : getField('Measure');
+        const possibleWeights = getField('possible_weight').length ? getField('possible_weight') : getField('Possible_weight');
         const len = names.length;
         const rows: VariableMeta[] = [];
         for (let i = 0; i < len; i += 1) {
@@ -2578,6 +2616,7 @@ function mountAriaTree(container: HTMLElement, data: TreeNode, onSelect?: (id: s
             width: widths[i] !== undefined ? widths[i] : null,
             decimals: decimals[i] !== undefined ? decimals[i] : null,
             measure: measures[i] !== undefined ? String(measures[i]) : '',
+            possible_weight: possibleWeights[i] !== undefined ? (asBool(possibleWeights[i]) ?? true) : true,
           });
         }
         return rows.filter((r) => !!r.name);
@@ -2686,22 +2725,33 @@ function mountAriaTree(container: HTMLElement, data: TreeNode, onSelect?: (id: s
           return cell;
       };
 
-      const makeSelectCell = (key: string, value: string, options: Array<{ value: string; label: string }>) => {
+      const makeSelectCell = (
+        key: string,
+        value: string,
+        options: Array<{ value: string; label: string }>
+      ) => {
         const cell = document.createElement('div');
         cell.className = 'vars-table__cell vars-table__cell--input';
         cell.dataset.column = key;
         const select = document.createElement('select');
         select.className = 'vars-table__select';
-          options.forEach((opt) => {
-            const option = document.createElement('option');
-            option.value = opt.value;
-            option.textContent = opt.label;
-            if (opt.value.toLowerCase() === (value || '').toLowerCase()) option.selected = true;
-            select.appendChild(option);
-          });
-          cell.appendChild(select);
-          return cell;
-        };
+        if (key === 'measure') {
+          const placeholder = document.createElement('option');
+          placeholder.value = '';
+          placeholder.textContent = '---';
+          placeholder.selected = !value;
+          select.appendChild(placeholder);
+        }
+        options.forEach((opt) => {
+          const option = document.createElement('option');
+          option.value = opt.value;
+          option.textContent = opt.label;
+          if (opt.value.toLowerCase() === (value || '').toLowerCase()) option.selected = true;
+          select.appendChild(option);
+        });
+        cell.appendChild(select);
+        return cell;
+      };
 
         const rowNumCell = document.createElement('div');
         rowNumCell.className = 'vars-table__cell vars-table__cell--rownum';
@@ -2718,12 +2768,19 @@ function mountAriaTree(container: HTMLElement, data: TreeNode, onSelect?: (id: s
         const weightCell = document.createElement('div');
         weightCell.className = 'vars-table__cell vars-table__cell--weight';
         const weightCheckbox = renderutils.makeCheckbox(weightVariableName === v.name);
+        const weightAllowed = v.possible_weight === true;
+        weightCheckbox.classList.toggle('custom-checkbox--disabled', !weightAllowed);
+        weightCheckbox.setAttribute('aria-disabled', weightAllowed ? 'false' : 'true');
+        weightCheckbox.tabIndex = weightAllowed ? 0 : -1;
         const toggleWeight = () => {
+          if (!weightAllowed) return;
           const next = weightCheckbox.getAttribute('aria-checked') === 'true';
           const newState = !next;
           weightCheckbox.setAttribute('aria-checked', newState ? 'true' : 'false');
           weightVariableName = newState ? v.name : (weightVariableName === v.name ? null : weightVariableName);
-          rerenderStatsAreaContent();
+          if (statsState.currentVar) {
+            void loadVariableDetails(statsState.currentVar, { statsOnly: true });
+          }
         };
         weightCheckbox.addEventListener('click', (event) => { event.stopPropagation(); toggleWeight(); });
         weightCheckbox.addEventListener('keydown', (event) => {
@@ -2737,6 +2794,7 @@ function mountAriaTree(container: HTMLElement, data: TreeNode, onSelect?: (id: s
         row.appendChild(weightCell);
 
         const selectRow = () => {
+          if (datasetSelectionKind === 'variable' && datasetSelectedVariable === v.name) return;
           const allRows = body.querySelectorAll('.vars-table__row');
           allRows.forEach((r) => r.classList.remove('is-selected'));
           row.classList.add('is-selected');
@@ -2899,7 +2957,8 @@ function mountAriaTree(container: HTMLElement, data: TreeNode, onSelect?: (id: s
     varsItem.className = 'tree__item';
     varsItem.setAttribute('role', 'treeitem');
     const varsRow = document.createElement('div'); varsRow.className = 'tree__row';
-    const varsDisc = document.createElement('span'); varsDisc.className = 'tree__disclosure';
+    const varsDisc = document.createElement('span'); varsDisc.className = 'tree__disclosure is-leaf';
+    varsDisc.style.visibility = 'hidden';
     const varsLabel = document.createElement('span');
     varsLabel.className = 'tree__label';
     varsLabel.setAttribute('data-i18n', 'page.main.variables');
@@ -2938,6 +2997,7 @@ function mountAriaTree(container: HTMLElement, data: TreeNode, onSelect?: (id: s
       }
       varsLoadPromise = (async () => {
         try {
+          setDatasetLoading(true);
           const metaPayload: unknown = await ipcRenderer.invoke('get-variable-metadata');
           let variables = normalizeVariableMetadata(metaPayload);
           if (!variables.length) {
@@ -2952,6 +3012,7 @@ function mountAriaTree(container: HTMLElement, data: TreeNode, onSelect?: (id: s
           varsHost.textContent = '';
           renderLabelsArea(null, undefined, { error: true });
         } finally {
+          setDatasetLoading(false);
           varsLoadPromise = null;
         }
       })();
@@ -2987,23 +3048,19 @@ function mountAriaTree(container: HTMLElement, data: TreeNode, onSelect?: (id: s
       if (e.key === 'ArrowLeft' && dsChildrenExpanded) { e.preventDefault(); e.stopPropagation(); toggleChildren(); }
     });
 
-    varsRow.addEventListener('click', (e) => {
+    varsRow.addEventListener('click', async (e) => {
       e.preventDefault(); e.stopPropagation();
       clearDatasetSelection();
       datasetSelectionKind = 'variable';
       datasetSelectedVariable = null;
       varsItem.classList.add('is-selected');
       showDatasetView();
-      void setVarsExpanded(true);
+      setDatasetLoading(true);
+      await setVarsExpanded(true);
       persistTreeState();
     });
 
-    varsDisc.addEventListener('click', (e) => { e.preventDefault(); e.stopPropagation(); void toggleVars(); });
-    varsDisc.addEventListener('keydown', (e: KeyboardEvent) => {
-      if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); e.stopPropagation(); void toggleVars(); }
-      if (e.key === 'ArrowRight' && !varsExpanded) { e.preventDefault(); e.stopPropagation(); void setVarsExpanded(true); }
-      if (e.key === 'ArrowLeft' && varsExpanded) { e.preventDefault(); e.stopPropagation(); void setVarsExpanded(false); }
-    });
+    // No disclosure arrow handling for Variables; expansion managed via row click.
     applyChildrenExpandedState();
     applyVarsExpandedState();
     if (varsExpanded) void setVarsExpanded(true, true);

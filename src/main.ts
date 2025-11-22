@@ -285,7 +285,7 @@ async function mount(obj: MountArgs) {
     try {
         await webR.FS.unmount(obj.where);
     } catch (error) {
-        // consolog(obj.where + " directory is not mounted yet.");
+        // mainWindow.webContents.send('consolog', obj.where + " directory is not mounted yet.");
         try {
             await webR.FS.mkdir(obj.where);
         } catch (error) {
@@ -560,6 +560,7 @@ function setupIPC() {
                     if (init === 'ready') {
                         const payload = await nativeRWorker.evalRString(command);
                         const parsed = utils.parseJSON(payload);
+                        // mainWindow.webContents.send('consolog', parsed);
                         if (Array.isArray(parsed)) return parsed;
                     }
                 }

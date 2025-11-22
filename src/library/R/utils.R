@@ -198,9 +198,15 @@ env$variable_names <- function() {
 }
 
 env$list_variables <- function() {
+    # on.exit("sink()")
+    # sink("~/log.txt")
+    # cat("Listing variables...\n")
     if (!exists("dataset", envir = .GlobalEnv)) {
+        # cat("No dataset found.\n")
         return(jsonlite::toJSON(character(), auto_unbox = TRUE))
     }
+
+    # cat("Dataset found with", ncol(dataset), "variables.\n")
 
     measure_width <- function(x) {
         if (admisc::possibleNumeric(x)) {
@@ -245,6 +251,14 @@ env$list_variables <- function() {
         # "catnum": categorical with many numeric codes, can be interpreted as numeric
         ctype <- DDIwR::checkType(variable)
         measure <- declared::measurement(variable)
+        labels <- attr(variable, "labels", exact = TRUE)
+        possible_weight <- FALSE
+
+        if (grepl("num", ctype)) {
+            possible_weight <- !anyNA(variable) &&
+                length(labels) == 0 &&
+                all(variable >= 0)
+        }
 
         if (is.null(measure)) {
             measure <- NA
@@ -289,10 +303,11 @@ env$list_variables <- function() {
             , measure = measure
             , width = width
             , decimals = decimals
+            , possible_weight = possible_weight
         )
     })
 
-    return(result)
+    return(jsonlite::toJSON(result, auto_unbox = TRUE))
 }
 
 env$describe_variable <- function(name, wt = NULL, json = TRUE) {
