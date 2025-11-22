@@ -695,7 +695,7 @@ Now their labels begin exactly where the label "Variables" begins
 .ds-labels-table th,
 .ds-labels-table td {
   /* border-bottom: 1px solid rgba(0, 0, 0, 0.12); */
-  padding: 4px 4px;
+  padding: 2px 2px;
   text-align: left;
   vertical-align: middle;
 }
@@ -720,6 +720,14 @@ Now their labels begin exactly where the label "Variables" begins
 .ds-labels-table thead .ds-labels-table__missing {
   position: relative;
   left: 2px;
+}
+
+.ds-labels-table thead .ds-labels-table__value {
+  padding-left: 5px;
+}
+
+.ds-labels-table thead .ds-labels-table__label {
+  padding-left: 7px;
 }
 
 .ds-labels-table__value {
@@ -890,7 +898,7 @@ Now their labels begin exactly where the label "Variables" begins
 }
 
 .ds-labels-range-row td {
-  padding-top: 10px;
+  padding-top: 15px;
 }
 
 .ds-labels-table__missing--range {

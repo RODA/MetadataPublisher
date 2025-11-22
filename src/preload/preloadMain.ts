@@ -919,38 +919,6 @@ const renderLabelsArea = (
     setLabelCheckboxesDisabled(false);
   }
 
-  const weightCheckboxWrapper = document.createElement('label');
-  weightCheckboxWrapper.className = 'ds-labels-range-checkbox ds-labels-weight-checkbox';
-  const isCurrentWeight = weightVariableName === varName;
-  const weightCheckbox = renderutils.makeCheckbox(isCurrentWeight);
-  weightCheckboxWrapper.appendChild(weightCheckbox);
-  const weightLabel = document.createElement('span');
-  weightLabel.className = 'ds-labels-range-label';
-  weightLabel.textContent = i18n.t('page.labels.setAsWeight');
-  weightCheckboxWrapper.appendChild(weightLabel);
-  const weightContainer = document.createElement('div');
-  weightContainer.className = 'ds-labels-weight-container';
-  weightContainer.appendChild(weightCheckboxWrapper);
-  const weightAllowed = (categories?.possibleWeight ?? false) && !!opts?.statsAvailable;
-  const toggleWeightCheckbox = () => {
-    if (!weightAllowed) return;
-    const next = weightCheckbox.getAttribute('aria-checked') !== 'true';
-    weightCheckbox.setAttribute('aria-checked', next ? 'true' : 'false');
-    weightVariableName = next ? varName : (weightVariableName === varName ? null : weightVariableName);
-    rerenderStatsAreaContent();
-  };
-  weightCheckbox.addEventListener('click', () => toggleWeightCheckbox());
-  weightCheckbox.addEventListener('keydown', (event) => {
-    if (event.key === ' ' || event.key === 'Enter') {
-      event.preventDefault();
-      toggleWeightCheckbox();
-    }
-  });
-  if (weightAllowed) {
-    weightCheckbox.tabIndex = 0;
-    weightCheckboxWrapper.setAttribute('aria-disabled', 'false');
-    labelsArea.appendChild(weightContainer);
-  }
 };
 
 const formatNumberValue = (numeric: number, opts?: Intl.NumberFormatOptions): string => (
@@ -2017,6 +1985,7 @@ function initTree() {
       const flag = (treeRoot as any)?.dataset_missing;
       state.datasetMissing = flag === true;
     } catch { state.datasetMissing = false; }
+    resetVariableCache();
     hideDatasetView();
     state.treeRoot = treeRoot;
     state.selectedId = 'root';
@@ -2484,6 +2453,15 @@ type VariableMeta = {
   possible_weight?: boolean;
 };
 
+// Persist variable metadata across tree remounts so we don't re-fetch
+let cachedVariableNamesGlobal: string[] | null = null;
+let cachedVariableMetadataGlobal: VariableMeta[] | null = null;
+
+const resetVariableCache = () => {
+  cachedVariableNamesGlobal = null;
+  cachedVariableMetadataGlobal = null;
+};
+
 type TreeUiSnapshot = {
   expanded: Set<string>;
   focusedId: string | null;
@@ -2504,8 +2482,12 @@ function mountAriaTree(container: HTMLElement, data: TreeNode, onSelect?: (id: s
   let varsExpanded = prevDataset?.varsExpanded ?? false;
   let datasetSelectionKind: 'editor' | 'variable' | null = prevDataset?.selectedKind ?? null;
   let datasetSelectedVariable: string | null = prevDataset?.selectedVariable ?? null;
-  let cachedVariableNames: string[] | null = prevDataset?.variableNames ? [...prevDataset.variableNames] : null;
-  let cachedVariableMetadata: VariableMeta[] | null = prevDataset?.variableMetadata ? [...prevDataset.variableMetadata] : null;
+  let cachedVariableNames: string[] | null = prevDataset?.variableNames
+    ? [...prevDataset.variableNames]
+    : (cachedVariableNamesGlobal ? [...cachedVariableNamesGlobal] : null);
+  let cachedVariableMetadata: VariableMeta[] | null = prevDataset?.variableMetadata
+    ? [...prevDataset.variableMetadata]
+    : (cachedVariableMetadataGlobal ? [...cachedVariableMetadataGlobal] : null);
 
   const snapshotDatasetState = (): DatasetTreeUiState => ({
     indicatorExpanded: dsChildrenExpanded,
@@ -2623,6 +2605,13 @@ function mountAriaTree(container: HTMLElement, data: TreeNode, onSelect?: (id: s
       }
     }
     return [];
+  };
+
+  const updateVariableCache = (variables: VariableMeta[]) => {
+    cachedVariableMetadata = variables;
+    cachedVariableNames = variables.map((v) => v.name);
+    cachedVariableMetadataGlobal = [...variables];
+    cachedVariableNamesGlobal = [...cachedVariableNames];
   };
 
   const renderVariableTable = (vars: VariableMeta[]) => {
@@ -2842,8 +2831,7 @@ function mountAriaTree(container: HTMLElement, data: TreeNode, onSelect?: (id: s
         .filter((meta): meta is VariableMeta => !!meta);
       if (reordered.length === varsOrder.length) {
         varsOrder = reordered;
-        cachedVariableMetadata = reordered;
-        cachedVariableNames = reordered.map((m) => m.name);
+        updateVariableCache(reordered);
         persistTreeState();
       }
       updateRowNumbers();
@@ -2976,18 +2964,17 @@ function mountAriaTree(container: HTMLElement, data: TreeNode, onSelect?: (id: s
     let varsLoaded = Array.isArray(cachedVariableMetadata);
     let varsLoadPromise: Promise<void> | null = null;
 
-    const applyVarsExpandedState = () => {
-      varsItem.setAttribute('aria-expanded', varsExpanded ? 'true' : 'false');
-      varsHost.style.display = varsExpanded ? 'block' : 'none';
-    };
+  const applyVarsExpandedState = () => {
+    varsItem.setAttribute('aria-expanded', varsExpanded ? 'true' : 'false');
+    varsHost.style.display = varsExpanded ? 'block' : 'none';
+  };
 
-    const populateVarsHost = (variables: VariableMeta[]) => {
-      varsHost.innerHTML = '';
-      cachedVariableMetadata = variables;
-      cachedVariableNames = variables.map((v) => v.name);
-      renderVariableTable(variables);
-    };
-    if (cachedVariableMetadata) populateVarsHost(cachedVariableMetadata);
+  const populateVarsHost = (variables: VariableMeta[]) => {
+    varsHost.innerHTML = '';
+    updateVariableCache(variables);
+    renderVariableTable(variables);
+  };
+  if (cachedVariableMetadata) populateVarsHost(cachedVariableMetadata);
 
     const ensureVarsLoaded = async (): Promise<void> => {
       if (varsLoaded) return;
@@ -3055,7 +3042,6 @@ function mountAriaTree(container: HTMLElement, data: TreeNode, onSelect?: (id: s
       datasetSelectedVariable = null;
       varsItem.classList.add('is-selected');
       showDatasetView();
-      setDatasetLoading(true);
       await setVarsExpanded(true);
       persistTreeState();
     });
