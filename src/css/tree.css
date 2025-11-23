@@ -33,6 +33,7 @@
   list-style: none;
   margin: 0;
   padding-left: 16px; /* indentation */
+  position: relative;
 }
 
 .tree__group > .tree__item:first-child,
@@ -44,6 +45,38 @@
   display: flex;
   align-items: center;
   gap: 6px;
+  position: relative;
+}
+
+/* Connector lines (dashed) to visualize tree hierarchy */
+.tree__group > .tree__item {
+  position: relative;
+  padding-left: 16px;
+}
+
+.tree__group > .tree__item::before {
+  /* horizontal connector from parent to this node */
+  content: '';
+  position: absolute;
+  top: 1em;
+  left: -8px;
+  width: 30px;
+  border-top: 1px dashed rgba(0, 0, 0, 0.35);
+}
+
+.tree__group > .tree__item::after {
+  /* vertical connector continuing to children/siblings */
+  content: '';
+  position: absolute;
+  top: -9px;
+  bottom: 11px;
+  left: -10px;
+  border-left: 1px dashed rgba(0, 0, 0, 0.35);
+}
+
+.tree__group > .tree__item:last-child::after {
+  /* stop at this row for the last sibling */
+  height: calc(1.1em + 5px);
 }
 
 .tree__disclosure {
