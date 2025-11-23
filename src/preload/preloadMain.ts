@@ -2530,6 +2530,8 @@ function mountAriaTree(
   };
 
   let firstRender = true;
+  let clearDatasetSelectionDom: (() => void) | null = null;
+  let clearTreeSelectionDom: (() => void) | null = null;
 
   const variableAreaEl = document.getElementById('variableArea') as HTMLElement | null;
   const variableColumns = [
@@ -2876,6 +2878,10 @@ function mountAriaTree(
   root.className = 'tree';
   root.setAttribute('role', 'tree');
   container.appendChild(root);
+  clearTreeSelectionDom = () => {
+    selectedId = null;
+    try { container.querySelectorAll('.tree__item.is-selected').forEach((el) => el.classList.remove('is-selected')); } catch {}
+    };
   let indicator: HTMLDivElement | null = null;
   const datasetMissing = !!opts?.datasetMissing;
   if (!datasetMissing) {
@@ -2923,8 +2929,11 @@ function mountAriaTree(
     const clearDatasetSelection = () => {
       datasetSelectionKind = null;
       datasetSelectedVariable = null;
+      datasetSelectionKindGlobal = null;
+      datasetSelectedVariableGlobal = null;
       try { childrenHost.querySelectorAll('.tree__item.is-selected').forEach((el) => el.classList.remove('is-selected')); } catch {}
     };
+    clearDatasetSelectionDom = clearDatasetSelection;
 
     const applyChildrenExpandedState = () => {
       indicator?.classList.toggle('is-open', dsChildrenExpanded);
@@ -2956,6 +2965,7 @@ function mountAriaTree(
     editorRow.addEventListener('click', (e) => {
       e.preventDefault(); e.stopPropagation();
       clearDatasetSelection();
+      if (clearTreeSelectionDom) clearTreeSelectionDom();
       datasetSelectionKind = 'editor';
       datasetSelectedVariable = null;
       datasetSelectionKindGlobal = datasetSelectionKind;
@@ -3075,6 +3085,7 @@ function mountAriaTree(
     varsRow.addEventListener('click', async (e) => {
       e.preventDefault(); e.stopPropagation();
       clearDatasetSelection();
+      if (clearTreeSelectionDom) clearTreeSelectionDom();
       datasetSelectionKind = 'variable';
       datasetSelectedVariable = null;
       datasetSelectionKindGlobal = datasetSelectionKind;
@@ -3133,6 +3144,7 @@ function mountAriaTree(
     // 2) Clicking the label selects the node and updates metadata, without toggling
     label.addEventListener('click', (e) => {
       e.stopPropagation();
+      if (clearDatasetSelectionDom) clearDatasetSelectionDom();
       focusedId = node.id;
       selectedId = node.id;
       rerender();
@@ -3175,6 +3187,7 @@ function mountAriaTree(
         if (last) { focusedId = last.id; rerender(); }
       } else if (e.key === 'Enter' || e.key === ' ') {
         e.preventDefault();
+        if (clearDatasetSelectionDom) clearDatasetSelectionDom();
         selectedId = node.id;
         if (hasChildren) toggle(node.id);
         rerender();
