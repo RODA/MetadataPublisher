@@ -2731,11 +2731,12 @@ function mountAriaTree(
           cell.dataset.column = key;
           const input = document.createElement('input');
           input.type = 'number';
-            input.step = '1';
-            input.value = value;
-            input.className = 'vars-table__input vars-table__input--number';
-            cell.appendChild(input);
-            return cell;
+          input.type = 'text';
+          input.value = value;
+          input.className = 'vars-table__input vars-table__input--number';
+          renderutils.setIntegers([input]);
+          cell.appendChild(input);
+          return cell;
         };
 
         const makeSelectCell = (
