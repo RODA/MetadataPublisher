@@ -1767,6 +1767,8 @@ function initTree() {
     selectedId: 'root',
     selectedPath: [] as number[],
     datasetMissing: false,
+    datasetSelectionKind: null as 'editor' | 'variable' | null,
+    datasetSelectedVariable: null as string | null,
   };
 
   const extractTitleFromMeta = (meta: any): string | undefined => {
@@ -2458,10 +2460,18 @@ type VariableMeta = {
 // Persist variable metadata across tree remounts so we don't re-fetch
 let cachedVariableNamesGlobal: string[] | null = null;
 let cachedVariableMetadataGlobal: VariableMeta[] | null = null;
+let datasetSelectionKindGlobal: 'editor' | 'variable' | null = null;
+let datasetSelectedVariableGlobal: string | null = null;
+let varsLoading = false;
+let varsPrefetchPromise: Promise<void> | null = null;
 
 const resetVariableCache = () => {
   cachedVariableNamesGlobal = null;
   cachedVariableMetadataGlobal = null;
+  datasetSelectionKindGlobal = null;
+  datasetSelectedVariableGlobal = null;
+  varsLoading = false;
+  varsPrefetchPromise = null;
 };
 
 type TreeUiSnapshot = {
@@ -2473,7 +2483,13 @@ type TreeUiSnapshot = {
 
 const treeUiState = new WeakMap<HTMLElement, TreeUiSnapshot>();
 
-function mountAriaTree(container: HTMLElement, data: TreeNode, onSelect?: (id: string, path: number[]) => void, initialSelectedId?: string, opts?: { datasetMissing?: boolean }) {
+function mountAriaTree(
+  container: HTMLElement,
+  data: TreeNode,
+  onSelect?: (id: string, path: number[]) => void,
+  initialSelectedId?: string,
+  opts?: { datasetMissing?: boolean }
+) {
   container.innerHTML = '';
   const prev = treeUiState.get(container);
   const expanded = prev?.expanded ? new Set(prev.expanded) : new Set<string>([data.id]);
@@ -2482,8 +2498,8 @@ function mountAriaTree(container: HTMLElement, data: TreeNode, onSelect?: (id: s
   const prevDataset = prev?.dataset;
   let dsChildrenExpanded = prevDataset?.indicatorExpanded ?? false;
   let varsExpanded = prevDataset?.varsExpanded ?? false;
-  let datasetSelectionKind: 'editor' | 'variable' | null = prevDataset?.selectedKind ?? null;
-  let datasetSelectedVariable: string | null = prevDataset?.selectedVariable ?? null;
+  let datasetSelectionKind: 'editor' | 'variable' | null = prevDataset?.selectedKind ?? datasetSelectionKindGlobal ?? null;
+  let datasetSelectedVariable: string | null = prevDataset?.selectedVariable ?? datasetSelectedVariableGlobal ?? null;
   let cachedVariableNames: string[] | null = prevDataset?.variableNames
     ? [...prevDataset.variableNames]
     : (cachedVariableNamesGlobal ? [...cachedVariableNamesGlobal] : null);
@@ -2509,6 +2525,8 @@ function mountAriaTree(container: HTMLElement, data: TreeNode, onSelect?: (id: s
       selectedId,
       dataset: snapshotDatasetState(),
     });
+    datasetSelectionKindGlobal = datasetSelectionKind;
+    datasetSelectedVariableGlobal = datasetSelectedVariable;
   };
 
   let firstRender = true;
@@ -2693,58 +2711,58 @@ function mountAriaTree(container: HTMLElement, data: TreeNode, onSelect?: (id: s
           row.classList.add('is-selected');
         }
 
-      const makeInputCell = (key: string, value: string) => {
-        const cell = document.createElement('div');
-        cell.className = 'vars-table__cell vars-table__cell--input';
-        cell.dataset.column = key;
-        const input = document.createElement('input');
-        input.type = 'text';
-          input.value = value;
-          input.className = 'vars-table__input';
-          cell.appendChild(input);
-          return cell;
-      };
+        const makeInputCell = (key: string, value: string) => {
+          const cell = document.createElement('div');
+          cell.className = 'vars-table__cell vars-table__cell--input';
+          cell.dataset.column = key;
+          const input = document.createElement('input');
+          input.type = 'text';
+            input.value = value;
+            input.className = 'vars-table__input';
+            cell.appendChild(input);
+            return cell;
+        };
 
-      const makeNumberCell = (key: string, value: string) => {
-        const cell = document.createElement('div');
-        cell.className = 'vars-table__cell vars-table__cell--input';
-        cell.dataset.column = key;
-        const input = document.createElement('input');
-        input.type = 'number';
-          input.step = '1';
-          input.value = value;
-          input.className = 'vars-table__input vars-table__input--number';
-          cell.appendChild(input);
-          return cell;
-      };
+        const makeNumberCell = (key: string, value: string) => {
+          const cell = document.createElement('div');
+          cell.className = 'vars-table__cell vars-table__cell--input';
+          cell.dataset.column = key;
+          const input = document.createElement('input');
+          input.type = 'number';
+            input.step = '1';
+            input.value = value;
+            input.className = 'vars-table__input vars-table__input--number';
+            cell.appendChild(input);
+            return cell;
+        };
 
-      const makeSelectCell = (
-        key: string,
-        value: string,
-        options: Array<{ value: string; label: string }>
-      ) => {
-        const cell = document.createElement('div');
-        cell.className = 'vars-table__cell vars-table__cell--input';
-        cell.dataset.column = key;
-        const select = document.createElement('select');
-        select.className = 'vars-table__select';
-        if (key === 'measure') {
-          const placeholder = document.createElement('option');
-          placeholder.value = '';
-          placeholder.textContent = '---';
-          placeholder.selected = !value;
-          select.appendChild(placeholder);
-        }
-        options.forEach((opt) => {
-          const option = document.createElement('option');
-          option.value = opt.value;
-          option.textContent = opt.label;
-          if (opt.value.toLowerCase() === (value || '').toLowerCase()) option.selected = true;
-          select.appendChild(option);
-        });
-        cell.appendChild(select);
-        return cell;
-      };
+        const makeSelectCell = (
+          key: string,
+          value: string,
+          options: Array<{ value: string; label: string }>
+        ) => {
+          const cell = document.createElement('div');
+          cell.className = 'vars-table__cell vars-table__cell--input';
+          cell.dataset.column = key;
+          const select = document.createElement('select');
+          select.className = 'vars-table__select';
+          if (key === 'measure') {
+            const placeholder = document.createElement('option');
+            placeholder.value = '';
+            placeholder.textContent = '---';
+            placeholder.selected = !value;
+            select.appendChild(placeholder);
+          }
+          options.forEach((opt) => {
+            const option = document.createElement('option');
+            option.value = opt.value;
+            option.textContent = opt.label;
+            if (opt.value.toLowerCase() === (value || '').toLowerCase()) option.selected = true;
+            select.appendChild(option);
+          });
+          cell.appendChild(select);
+          return cell;
+        };
 
         const rowNumCell = document.createElement('div');
         rowNumCell.className = 'vars-table__cell vars-table__cell--rownum';
@@ -2793,6 +2811,8 @@ function mountAriaTree(container: HTMLElement, data: TreeNode, onSelect?: (id: s
           row.classList.add('is-selected');
           datasetSelectionKind = 'variable';
           datasetSelectedVariable = v.name;
+          datasetSelectionKindGlobal = datasetSelectionKind;
+          datasetSelectedVariableGlobal = datasetSelectedVariable;
           persistTreeState();
           showDatasetView();
           void loadVariableDetails(v.name);
@@ -2938,6 +2958,8 @@ function mountAriaTree(container: HTMLElement, data: TreeNode, onSelect?: (id: s
       clearDatasetSelection();
       datasetSelectionKind = 'editor';
       datasetSelectedVariable = null;
+      datasetSelectionKindGlobal = datasetSelectionKind;
+      datasetSelectedVariableGlobal = datasetSelectedVariable;
       editorItem.classList.add('is-selected');
       showDataEditorView();
       persistTreeState();
@@ -2966,29 +2988,34 @@ function mountAriaTree(container: HTMLElement, data: TreeNode, onSelect?: (id: s
     childrenHost.appendChild(varsItem);
 
     let varsLoaded = Array.isArray(cachedVariableMetadata);
-    let varsLoadPromise: Promise<void> | null = null;
 
-  const applyVarsExpandedState = () => {
-    varsItem.setAttribute('aria-expanded', varsExpanded ? 'true' : 'false');
-    varsHost.style.display = varsExpanded ? 'block' : 'none';
-  };
+    const applyVarsExpandedState = () => {
+      varsItem.setAttribute('aria-expanded', varsExpanded ? 'true' : 'false');
+      varsHost.style.display = varsExpanded ? 'block' : 'none';
+    };
 
-  const populateVarsHost = (variables: VariableMeta[]) => {
-    varsHost.innerHTML = '';
-    updateVariableCache(variables);
-    renderVariableTable(variables);
-  };
-  if (cachedVariableMetadata) populateVarsHost(cachedVariableMetadata);
+    const populateVarsHost = (variables: VariableMeta[]) => {
+      varsHost.innerHTML = '';
+      updateVariableCache(variables);
+      renderVariableTable(variables);
+    };
+    if (cachedVariableMetadata) populateVarsHost(cachedVariableMetadata);
 
-    const ensureVarsLoaded = async (): Promise<void> => {
+    const loadVariables = async (withCover: boolean): Promise<void> => {
       if (varsLoaded) return;
-      if (varsLoadPromise) {
-        await varsLoadPromise;
+      if (varsPrefetchPromise) {
+        if (withCover) {
+          setDatasetLoading(true);
+          try { await varsPrefetchPromise; } finally { setDatasetLoading(false); }
+        } else {
+          await varsPrefetchPromise;
+        }
         return;
       }
-      varsLoadPromise = (async () => {
+      varsLoading = true;
+      const runner = (async () => {
+        if (withCover) setDatasetLoading(true);
         try {
-          setDatasetLoading(true);
           const metaPayload: unknown = await ipcRenderer.invoke('get-variable-metadata');
           let variables = normalizeVariableMetadata(metaPayload);
           if (!variables.length) {
@@ -3003,11 +3030,17 @@ function mountAriaTree(container: HTMLElement, data: TreeNode, onSelect?: (id: s
           varsHost.textContent = '';
           renderLabelsArea(null, undefined, { error: true });
         } finally {
-          setDatasetLoading(false);
-          varsLoadPromise = null;
+          if (withCover) setDatasetLoading(false);
+          varsLoading = false;
+          varsPrefetchPromise = null;
         }
       })();
-      await varsLoadPromise;
+      varsPrefetchPromise = runner;
+      await runner;
+    };
+
+    const ensureVarsLoaded = async (): Promise<void> => {
+      await loadVariables(true);
     };
 
     const setVarsExpanded = async (nextState: boolean, skipPersist = false) => {
@@ -3044,6 +3077,8 @@ function mountAriaTree(container: HTMLElement, data: TreeNode, onSelect?: (id: s
       clearDatasetSelection();
       datasetSelectionKind = 'variable';
       datasetSelectedVariable = null;
+      datasetSelectionKindGlobal = datasetSelectionKind;
+      datasetSelectedVariableGlobal = datasetSelectedVariable;
       varsItem.classList.add('is-selected');
       showDatasetView();
       await setVarsExpanded(true);
@@ -3054,8 +3089,12 @@ function mountAriaTree(container: HTMLElement, data: TreeNode, onSelect?: (id: s
     applyChildrenExpandedState();
     applyVarsExpandedState();
     if (varsExpanded) void setVarsExpanded(true, true);
-    if (datasetSelectionKind === 'variable' && datasetSelectedVariable === null) {
+    if (datasetSelectionKind === 'variable') {
       varsItem.classList.add('is-selected');
+    }
+    // Kick off background variable metadata load to avoid later cover flashes
+    if (!varsLoaded && !varsPrefetchPromise) {
+      void loadVariables(false);
     }
   } catch { /* noop */ }
 
