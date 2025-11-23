@@ -119,6 +119,8 @@
   "page.stats.none": "Aucune statistique disponible pour cette variable.",
   "page.stats.error": "Impossible de charger les statistiques.",
   "page.stats.renderError": "Impossible d’afficher les statistiques.",
+  "page.bottom.tabs.stats": "Statistiques",
+  "page.bottom.tabs.doc": "Documentation",
   "toolbar.addSibling": "Ajouter un élément frère",
   "toolbar.deleteSibling": "Supprimer l'élément frère",
   "toolbar.moveUp": "Déplacer vers le haut",

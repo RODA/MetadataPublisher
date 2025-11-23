@@ -600,23 +600,29 @@ function setupIPC() {
         });
         // Dataset split proportions: left and top as fractions
         ipcMain.handle('get-dataset-split', () => {
-            let left = 0.3, top = 0.5;
+            let topLeft = 0.5, top = 0.5;
             try {
                 const v = settings.get('dsSplit') as any;
                 if (v && typeof v === 'object') {
-                    const lf = Number(v.left); if (!Number.isNaN(lf) && lf > 0 && lf < 1) left = lf;
-                    const tf = Number(v.top);  if (!Number.isNaN(tf) && tf > 0 && tf < 1) top = tf;
+                    const lfTop = Number((v as any).topLeft ?? (v as any).left);
+                    const tf = Number(v.top);
+                    if (!Number.isNaN(lfTop) && lfTop > 0 && lfTop < 1) topLeft = lfTop;
+                    if (!Number.isNaN(tf) && tf > 0 && tf < 1) top = tf;
                 }
             } catch { /* noop */ }
-            return { left, top };
+            return { topLeft, top };
         });
-        ipcMain.on('set-dataset-split', (_event, leftFrac: unknown, topFrac: unknown) => {
-            let left = Number(leftFrac); let top = Number(topFrac);
-            if (Number.isFinite(left) && Number.isFinite(top) && left > 0 && left < 1 && top > 0 && top < 1) {
+        ipcMain.on('set-dataset-split', (_event, topLeftFrac: unknown, topFrac: unknown) => {
+            let topLeft = Number(topLeftFrac);
+            let top = Number(topFrac);
+            if (
+                Number.isFinite(topLeft) && Number.isFinite(top) &&
+                topLeft > 0 && topLeft < 1 && top > 0 && top < 1
+            ) {
                 // round to 3 decimals before persisting
                 const round3 = (v: number) => Math.round(v * 1000) / 1000;
-                left = round3(left); top = round3(top);
-                try { settings.set('dsSplit', { left, top }); } catch { /* noop */ }
+                topLeft = round3(topLeft); top = round3(top);
+                try { settings.set('dsSplit', { topLeft, top }); } catch { /* noop */ }
             }
         });
         // Settings fetchers

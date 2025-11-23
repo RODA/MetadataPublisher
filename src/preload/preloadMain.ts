@@ -340,28 +340,30 @@ function initSplitter() {
 // --- Dataset Area splitters (vertical and horizontal) ---
 function initDatasetSplitters() {
   const area = document.getElementById('datasetArea') as HTMLElement | null;
-  const splitV = document.getElementById('dsSplitterV') as HTMLElement | null;
+  const splitTopV = document.getElementById('dsSplitterTopV') as HTMLElement | null;
   const splitH = document.getElementById('dsSplitterH') as HTMLElement | null;
-  if (!area || !splitV || !splitH) return;
+  if (!area || !splitTopV || !splitH) return;
 
   const getRect = () => area.getBoundingClientRect();
-  const LEFT_MIN = 320;
-  const RIGHT_MIN = 280;
+  const TOP_LEFT_MIN = 240;
+  const TOP_RIGHT_MIN = 240;
 
-  let leftFrac = 0.7;
+  let topLeftFrac = 0.5;
   let topFrac = 0.5;
 
   const applyFromFrac = () => {
     const rect = getRect();
-    area.style.setProperty('--ds-left-width', `${Math.round(rect.width * leftFrac)}px`);
+    const topSplitWidth = splitTopV.getBoundingClientRect().width || 2;
+    area.style.setProperty('--ds-top-left-width', `${Math.round((rect.width - topSplitWidth) * topLeftFrac)}px`);
     area.style.setProperty('--ds-top-height', `${Math.round(rect.height * topFrac)}px`);
   };
 
   ipcRenderer.invoke('get-dataset-split')
     .then((v: any) => {
       if (v && typeof v === 'object') {
-        const lf = Number(v.left); const tf = Number(v.top);
-        if (Number.isFinite(lf) && lf > 0 && lf < 1) leftFrac = lf;
+        const lfTop = Number((v as any).topLeft ?? (v as any).left);
+        const tf = Number(v.top);
+        if (Number.isFinite(lfTop) && lfTop > 0 && lfTop < 1) topLeftFrac = lfTop;
         if (Number.isFinite(tf) && tf > 0 && tf < 1) topFrac = tf;
       }
     })
@@ -383,40 +385,39 @@ function initDatasetSplitters() {
 
   const saveFracs = () => {
     const rect = getRect();
-    const splitWidth = splitV.getBoundingClientRect().width || 2;
-    const usableWidth = Math.max(1, rect.width - splitWidth);
-    const leftPx = parseFloat(getComputedStyle(area).getPropertyValue('--ds-left-width').replace('px', '').trim()) || 0;
+    const topSplitWidth = splitTopV.getBoundingClientRect().width || 2;
+    const usableTopWidth = Math.max(1, rect.width - topSplitWidth);
+    const topLeftPx = parseFloat(getComputedStyle(area).getPropertyValue('--ds-top-left-width').replace('px', '').trim()) || 0;
     const topPx  = parseFloat(getComputedStyle(area).getPropertyValue('--ds-top-height').replace('px', '').trim()) || 0;
-    leftFrac = Math.max(0.05, Math.min(0.95, leftPx / usableWidth));
+    topLeftFrac = Math.max(0.05, Math.min(0.95, topLeftPx / usableTopWidth));
     topFrac = Math.max(0.1, Math.min(0.9, topPx / Math.max(1, rect.height)));
-    try { ipcRenderer.send('set-dataset-split', leftFrac, topFrac); } catch { /* noop */ }
+    try { ipcRenderer.send('set-dataset-split', topLeftFrac, topFrac); } catch { /* noop */ }
   };
 
-  const setLeft = (px: number) => {
+  const setTopLeft = (px: number) => {
     const rect = getRect();
-    const splitWidth = splitV.getBoundingClientRect().width || 2;
-    const min = LEFT_MIN;
-    const max = Math.max(min, rect.width - splitWidth - RIGHT_MIN);
-    area.style.setProperty('--ds-left-width', `${Math.min(max, Math.max(min, Math.round(px)))}px`);
+    const splitWidth = splitTopV.getBoundingClientRect().width || 2;
+    const min = TOP_LEFT_MIN;
+    const max = Math.max(min, rect.width - splitWidth - TOP_RIGHT_MIN);
+    area.style.setProperty('--ds-top-left-width', `${Math.min(max, Math.max(min, Math.round(px)))}px`);
   };
   const setTop = (px: number) => {
     const rect = getRect();
     const min = 120; const max = Math.max(min, rect.height - 120);
     area.style.setProperty('--ds-top-height', `${Math.min(max, Math.max(min, Math.round(px)))}px`);
   };
-
-  let draggingV = false;
-  const onMoveV = (e: MouseEvent) => {
-    if (!draggingV) return;
-    setLeft(e.clientX - getRect().left);
+  let draggingTopV = false;
+  const onMoveTopV = (e: MouseEvent) => {
+    if (!draggingTopV) return;
+    setTopLeft(e.clientX - getRect().left);
   };
-  const endV = () => { draggingV = false; window.removeEventListener('mousemove', onMoveV); window.removeEventListener('mouseup', endV); saveFracs(); };
-  splitV.addEventListener('mousedown', (e) => { draggingV = true; window.addEventListener('mousemove', onMoveV); window.addEventListener('mouseup', endV); e.preventDefault(); });
-  splitV.addEventListener('keydown', (e) => {
+  const endTopV = () => { draggingTopV = false; window.removeEventListener('mousemove', onMoveTopV); window.removeEventListener('mouseup', endTopV); saveFracs(); };
+  splitTopV.addEventListener('mousedown', (e) => { draggingTopV = true; window.addEventListener('mousemove', onMoveTopV); window.addEventListener('mouseup', endTopV); e.preventDefault(); });
+  splitTopV.addEventListener('keydown', (e) => {
     const step = (e.shiftKey ? 25 : 10);
-    const current = parseFloat(getComputedStyle(area).getPropertyValue('--ds-left-width').replace('px', '').trim()) || 0;
-    if (e.key === 'ArrowLeft') { setLeft(current - step); e.preventDefault(); }
-    if (e.key === 'ArrowRight') { setLeft(current + step); e.preventDefault(); }
+    const current = parseFloat(getComputedStyle(area).getPropertyValue('--ds-top-left-width').replace('px', '').trim()) || 0;
+    if (e.key === 'ArrowLeft') { setTopLeft(current - step); e.preventDefault(); }
+    if (e.key === 'ArrowRight') { setTopLeft(current + step); e.preventDefault(); }
     saveFracs();
   });
 
@@ -2441,6 +2442,7 @@ type DatasetTreeUiState = {
   selectedVariable: string | null;
   variableNames: string[] | null;
   variableMetadata: VariableMeta[] | null;
+  bottomTab?: 'stats' | 'doc';
 };
 
 type VariableMeta = {
@@ -2488,6 +2490,7 @@ function mountAriaTree(container: HTMLElement, data: TreeNode, onSelect?: (id: s
   let cachedVariableMetadata: VariableMeta[] | null = prevDataset?.variableMetadata
     ? [...prevDataset.variableMetadata]
     : (cachedVariableMetadataGlobal ? [...cachedVariableMetadataGlobal] : null);
+  let bottomTab: 'stats' | 'doc' = prevDataset?.bottomTab ?? 'stats';
 
   const snapshotDatasetState = (): DatasetTreeUiState => ({
     indicatorExpanded: dsChildrenExpanded,
@@ -2496,6 +2499,7 @@ function mountAriaTree(container: HTMLElement, data: TreeNode, onSelect?: (id: s
     selectedVariable: datasetSelectedVariable,
     variableNames: cachedVariableNames,
     variableMetadata: cachedVariableMetadata,
+    bottomTab,
   });
 
   const persistTreeState = () => {
