@@ -23,10 +23,10 @@
 /* Hover and selection visuals (consistent with inline variable list) */
 /* Apply visuals to the row only, so parents don't highlight when hovering children */
 .tree__row:hover {
-  background: #4ca67b3a;
+  background: var(--hover-color, #afd5bf);
 }
 .tree__item.is-selected > .tree__row {
-  background: #4ca67b9c;
+  background: var(--active-color, #7ab094);
 }
 
 .tree__group {

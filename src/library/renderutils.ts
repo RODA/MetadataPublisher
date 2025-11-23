@@ -48,7 +48,7 @@ export const renderutils: RenderUtils = {
     customCheckbox.tabIndex = 0;
     customCheckbox.setAttribute('aria-checked', isMissing ? 'true' : 'false');
     customCheckbox.dataset.fill = 'true';
-    customCheckbox.style.setProperty('--checkbox-color', '#4ca67b');
+    customCheckbox.style.setProperty('--active-color', '#7bb798');
     const SVG_NS = 'http://www.w3.org/2000/svg';
     const svg = document.createElementNS(SVG_NS, 'svg');
     svg.setAttribute('viewBox', '0 0 100 100');

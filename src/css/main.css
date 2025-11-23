@@ -42,7 +42,7 @@
 }
 
 .tree-area {
-  background: #c5e2d0d7;
+  background: var(--app-background, #cfe6d9); /* c5e2d0d7 */
   border-right: 0;
   padding: 8px 0 40px 8px;
   overflow: auto;
@@ -94,7 +94,7 @@
 }
 
 .metadata-area {
-  background: #c5e2d0d7;
+  background: var(--app-background, #cfe6d9); /* c5e2d0d7 */
   min-height: 0;
   overflow-y: auto;
   overflow-x: hidden;
@@ -243,7 +243,7 @@
 /* Dataset container at the same grid level as metadata-area */
 .dataset-container {
   display: none; /* hidden by default */
-  background: #c5e2d0d7;
+  background: var(--app-background, #cfe6d9); /* c5e2d0d7 */
   min-height: 0;
   overflow: hidden;
   position: relative;
@@ -258,7 +258,7 @@
 
 .data-editor-area {
   display: none; /* hidden by default */
-  background: #c5e2d0d7;
+  background: var(--app-background, #cfe6d9); /* c5e2d0d7 */
   min-height: 0;
   overflow: auto;
   grid-column: 3;
@@ -289,10 +289,15 @@
 /* Dataset area grid */
 
 .dataset-area {
+  --ds-top-left-min: 240px;
+  --ds-top-right-min: 240px;
+  --ds-bottom-left-min: 260px;
+  --ds-bottom-right-min: 260px;
   display: grid;
-  grid-template-columns: minmax(var(--ds-left-min, 320px), var(--ds-left-width, 70%)) var(--splitter-width, 2px) minmax(var(--ds-right-min, 280px), 1fr);
-  grid-template-rows: 1fr;
+  grid-template-rows: var(--ds-top-height, 50%) var(--splitter-width, 2px) minmax(200px, 1fr);
+  grid-template-columns: 1fr;
   column-gap: 0;
+  row-gap: 0;
   width: 100%;
   height: 100%;
   align-items: stretch;
@@ -315,28 +320,57 @@
   color: #243449;
 }
 
-.dataset-area .left-panel {
+.ds-top-row {
   display: grid;
-  grid-template-rows: var(--ds-top-height, 50%) var(--splitter-width, 2px) minmax(120px, 1fr);
-  row-gap: 0;
+  grid-template-columns: minmax(var(--ds-top-left-min), var(--ds-top-left-width, 50%)) var(--splitter-width, 2px) minmax(var(--ds-top-right-min), 1fr);
+  grid-template-rows: 1fr;
   width: 100%;
   height: 100%;
-  overflow: hidden;
-  align-self: stretch;
+  min-height: 0;
+  grid-row: 1;
+  grid-column: 1;
 }
 
-/* Dataset subpanels placement */
-#variableArea  { grid-row: 1; grid-column: 1; overflow: auto; padding: 8px 12px; }
-#dsSplitterH   {
-  grid-row: 2;
-  grid-column: 1;
-  margin: 0;
-  box-sizing: border-box;
-  height: var(--splitter-width, 2px);
-}
-#statsArea     {
+.ds-bottom-row {
+  display: grid;
+  grid-template-columns: var(--bottom-tab-rail, 30px) 1fr;
+  grid-template-rows: 1fr;
+  width: 100%;
+  height: 100%;
+  min-height: 0;
   grid-row: 3;
   grid-column: 1;
+}
+
+#variableArea  {
+  grid-column: 1;
+  grid-row: 1;
+  padding: 8px 12px;
+  overflow: auto;
+  box-sizing: border-box;
+}
+
+#labelsArea    {
+  grid-column: 3;
+  grid-row: 1;
+  overflow: auto;
+  padding: 8px 12px;
+  min-height: 0;
+}
+
+#docArea {
+  grid-column: 1;
+  grid-row: 1;
+  overflow: auto;
+  padding: 8px 12px;
+  min-height: 0;
+  background: rgba(255, 255, 255, 0.72);
+  box-sizing: border-box;
+}
+
+#statsArea     {
+  grid-column: 3;
+  grid-row: 1;
   overflow: auto;
   padding: 8px 12px;
   display: block;
@@ -348,20 +382,78 @@
 }
 
 #dsSplitterH {
+  grid-row: 2;
+  grid-column: 1;
+  width: 100%;
+  height: 100%;
   background: var(--splitter-color, #b5b5b5);
 }
-#dsSplitterV   {
-  grid-row: 1 / span 3;
-  grid-column: 2;
-  box-sizing: border-box;
+
+#dsSplitterTopV {
   width: var(--splitter-width, 2px);
+  background: var(--splitter-color, #b5b5b5);
 }
 
-#labelsArea    {
-  grid-row: 1 / span 3;
-  grid-column: 3;
+#dsSplitterTopV { grid-column: 2; grid-row: 1; }
+
+.bottom-tabs {
+  grid-column: 1;
+  grid-row: 1;
+  display: flex;
+  flex-direction: column;
+  gap: 0;
+  padding: 0;
+  box-sizing: border-box;
+  /* background: rgba(255, 255, 255, 0.72); */
+  border-right: 1px solid rgba(0, 0, 0, 0.08);
+  height: 100%;
+  width: var(--bottom-tab-rail, 30px);
+}
+
+.bottom-tab {
+  flex: 1 1 0;
+  min-height: 0;
+  margin: 0;
+  writing-mode: vertical-rl;
+  text-orientation: upright;
+  transform: none;
+  text-align: center;
+  text-transform: uppercase;
+  padding: 6px 2px;
+  border: 1px solid rgba(0, 0, 0, 0.12);
+  /* border-radius: 6px; */
+  background: #f6f6f6;
+  color: #243449;
+  cursor: pointer;
+  font-weight: 600;
+  font-size: 0.7rem;
+}
+
+.bottom-tab.is-active {
+  background: var(--active-color, #7ab094);
+  color: #000000;
+  box-shadow: none;
+}
+
+.bottom-content {
+  grid-column: 2;
+  grid-row: 1;
+  position: relative;
+  min-height: 0;
+  overflow: hidden;
+}
+
+.bottom-content > .doc-area,
+.bottom-content > .stats-area {
+  position: absolute;
+  inset: 0;
   overflow: auto;
-  /* padding: 8px 12px; */
+  display: none;
+}
+
+.bottom-content > .doc-area.is-active,
+.bottom-content > .stats-area.is-active {
+  display: block;
 }
 
 /* Variables list styling */
@@ -383,8 +475,13 @@
   overflow: hidden;
   text-overflow: ellipsis;
 }
-.variables-area .var-btn:hover { background: #4ca67b3a; }
-.variables-area .var-btn.is-selected { background: #4ca67b9c; }
+.variables-area .var-btn:hover {
+  background: var(--hover-color, #afd5bf);
+}
+
+.variables-area .var-btn.is-selected {
+  background: var(--active-row-color, #89bba1);
+}
 
 /* Variables list under dataset indicator in the tree */
 .tree-ds-vars { margin: 0 0 8px 0; display: none; }
@@ -410,8 +507,8 @@ Now their labels begin exactly where the label "Variables" begins
 
 /* Hover/selected visuals for inline variable items */
 /* Apply to the row only so hover doesn't override selection */
-.tree-ds-vars .tree__row:hover  { background: #4ca67b3a; }
-.tree-ds-vars .tree__item.is-selected > .tree__row { background: #4ca67b9c; }
+.tree-ds-vars .tree__row:hover  { background: var(--hover-color, #afd5bf); }
+.tree-ds-vars .tree__item.is-selected > .tree__row { background: var(--active-color, #7ab094); }
 .tree-ds-vars .var-list { list-style: none; padding: 0; margin: 0; }
 .tree-ds-vars .var-item { margin: 0; }
 .tree-ds-vars .var-btn {
@@ -419,8 +516,8 @@ Now their labels begin exactly where the label "Variables" begins
   padding: 2px 4px; margin: 0; background: transparent; border: none; color: inherit; cursor: pointer;
   font-size: inherit; line-height: 1.4; white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
 }
-.tree-ds-vars .var-btn:hover { background: #4ca67b3a; }
-.tree-ds-vars .var-btn.is-selected { background: #4ca67b9c; }
+.tree-ds-vars .var-btn:hover { background: var(--hover-color, #afd5bf); }
+.tree-ds-vars .var-btn.is-selected { background: var(--active-color, #7ab094); }
 
 /* Variables table */
 .variables-table-area {
@@ -561,7 +658,7 @@ Now their labels begin exactly where the label "Variables" begins
 
 .vars-table__row:hover,
 .vars-table__row:focus {
-  background: #e8f5ed;
+  background: var(--hover-row-color, #c3dccf);
 }
 
 .vars-table__row:hover::before,
@@ -570,8 +667,8 @@ Now their labels begin exactly where the label "Variables" begins
 }
 
 .vars-table__row.is-selected {
-  border-color: #4ca67b;
-  background: #d4ecdd;
+  border-color: var(--active-row-color, #89bba1);
+  background: var(--active-row-color, #89bba1);
 }
 
 .vars-table__row.is-selected::before {
@@ -587,7 +684,7 @@ Now their labels begin exactly where the label "Variables" begins
 
 .vars-table__row.is-selected .vars-table__input,
 .vars-table__row.is-selected .vars-table__select {
-  background: #d4ecdd;
+  background: transparent !important;
 }
 
 .vars-table__row:hover .vars-table__input,
@@ -641,7 +738,7 @@ Now their labels begin exactly where the label "Variables" begins
 
 /* .vars-table__input:focus,
 .vars-table__select:focus {
-  outline: 1px solid #4ca67b;
+  outline: 1px solid var(--active-color, #7ab094);
 } */
 
 .vars-table__input--number {
@@ -806,7 +903,7 @@ Now their labels begin exactly where the label "Variables" begins
 }
 
 .ds-labels-row--dragover td {
-  outline: 1px dashed #4ca67b;
+  outline: 1px dashed var(--active-color, #7ab094);
   outline-offset: -4px;
 }
 
@@ -958,10 +1055,11 @@ Now their labels begin exactly where the label "Variables" begins
 }
 
 .ds-stats-options {
-  flex: 0 0 130px;
+  flex: 0 0 190px;
   display: flex;
   flex-direction: column;
-  gap: 2px;
+  gap: 3px;
+  margin-left: 20px;
 }
 
 .ds-stats-options__heading {
@@ -1012,7 +1110,7 @@ Now their labels begin exactly where the label "Variables" begins
   min-width: 0;
   height: 100%;
   min-height: 0;
-  margin-left: 15px;
+  margin-left: 20px;
 }
 
 .ds-stats-section {
@@ -1176,7 +1274,7 @@ Now their labels begin exactly where the label "Variables" begins
 
 .ds-stats-bar__fill {
   height: 100%;
-  background: #4ca67b;
+  background: var(--active-color, #7ab094);
   display: block;
   min-width: 2px;
 }
@@ -1211,7 +1309,7 @@ Now their labels begin exactly where the label "Variables" begins
 }
 
 .custom-checkbox[aria-checked="true"] {
-  background-color: var(--checkbox-color, #4ca67b);
+  background-color: var(--active-color, #7ab094);
   border-color: #777777;
 }
 

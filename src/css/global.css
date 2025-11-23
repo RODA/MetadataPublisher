@@ -49,6 +49,7 @@ body, input, select, textarea, button {
 
 /* Global variables */
 :root {
+    --app-background: #cfe6d9;
     --toolbar-height: 40px;
     --tree-width: 250px;
     --tree-right-padding: 8px;
@@ -59,6 +60,10 @@ body, input, select, textarea, button {
     --border-color: #898989;
     --splitter-color: #b5b5b5;
     --ds-value-column-width: 45px;
+    --active-row-color: #89bba1;
+    --hover-row-color: #cfe6d9; /* afd5bf at about 60% */
+    --active-color: #7ab094; /* 7bb798 */
+    --hover-color: #afd5bf; /* afd5bf at about 60%, or 7bb798 at about 40% */
 }
 
 html, body {
