@@ -984,9 +984,8 @@ Now their labels begin exactly where the label "Variables" begins
 }
 
 .ds-labels-range-checkbox .custom-checkbox {
-  position: relative;
   top: 0px;
-  left: 5px;
+  left: 4px;
 }
 
 .ds-labels-range-inputs {

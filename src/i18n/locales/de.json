@@ -81,7 +81,7 @@
   "page.stats.summary.notAvailable": "Deskriptive Statistiken nicht verfügbar.",
   "page.stats.table.unavailable": "Häufigkeitstabelle nicht verfügbar.",
   "page.stats.table.cases": "Fälle",
-  "page.metadata.missingFlag": "M",
+  "page.metadata.missingFlag": "F",
   "page.metadata.value": "Wert",
   "page.metadata.content": "Inhalt",
   "page.metadata.label": "Beschriftung",
