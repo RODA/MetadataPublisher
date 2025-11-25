@@ -15,6 +15,7 @@ import { settings } from './modules/settings';
 import { MountArgs } from './interfaces/main';
 import { getOrBuildDDITree, JsonValue, DDIBundle } from './modules/dditree';
 import { NativeRWorker, NativeWorkerInitError } from './modules/nativeWorker';
+import { buildElementIndex, ElementIndexEntry, SearchOptions } from './modules/elementIndex';
 
 app.setName('MetadataPublisher');
 
@@ -43,10 +44,16 @@ let dditree: JsonValue | null = null;
 // Static elements map associated with the DDI structure
 let ddielements: any | null = null;
 
+// In-memory search index for DDI elements
+let ddielementIndex: { byName: Map<string, ElementIndexEntry>; search: (query: string, opts?: SearchOptions) => any[] } | null = null;
+// Template child order map: parent name -> array of child names in order
+let ddiChildOrder: Map<string, string[]> = new Map();
+
 // Mutable currently loaded codebook (from user XML or dataset)
 let loadedCodebook: JsonValue | null = null;
 
 let mainWindow: BrowserWindow;
+let pickerWindow: BrowserWindow | null = null;
 const webR = new WebR({ interactive: false });
 
 let booting = true; // Block UI until R is ready and initial data loaded
@@ -62,12 +69,97 @@ const DROP_TEMP_DIR = path.join(os.tmpdir(), 'metadata-publisher-drops');
 
 const windowid: { [key: string]: number } = {
     mainWindow: 1,
+    pickerWindow: 2,
 };
 
 async function ensureDropDir() {
     try {
         await fs.promises.mkdir(DROP_TEMP_DIR, { recursive: true });
     } catch { /* noop */ }
+}
+
+function findChildWithIndex(parent: any, childName: string): { child: any | null; index: number } {
+    if (!parent || typeof parent !== 'object' || !Array.isArray(parent.children)) {
+        return { child: null, index: -1 };
+    }
+    const idx = parent.children.findIndex((c: any) => c && c.name === childName);
+    return idx >= 0 ? { child: parent.children[idx], index: idx } : { child: null, index: -1 };
+}
+
+function ensureChild(parent: any, childName: string, init?: Record<string, unknown>): { child: any; index: number } | null {
+    if (!parent || typeof parent !== 'object') return null;
+    if (!Array.isArray(parent.children)) parent.children = [];
+    let child = parent.children.find((c: any) => c && c.name === childName);
+    if (child) return { child, index: parent.children.indexOf(child) };
+
+    const order = ddiChildOrder.get(parent.name || '');
+    const newChild: any = { name: childName, ...(init ?? {}) };
+    let indexInserted = parent.children.length;
+
+    if (order && order.length) {
+        const targetIdx = order.indexOf(childName);
+        if (targetIdx >= 0) {
+            let insertAt = parent.children.length;
+            for (let i = 0; i < parent.children.length; i++) {
+                const existing = parent.children[i];
+                const idx = existing && existing.name ? order.indexOf(existing.name) : -1;
+                if (idx >= 0 && idx > targetIdx) {
+                    insertAt = i;
+                    break;
+                }
+            }
+            parent.children.splice(insertAt, 0, newChild);
+            indexInserted = insertAt;
+        } else {
+            parent.children.push(newChild);
+            indexInserted = parent.children.length - 1;
+        }
+    } else {
+        parent.children.push(newChild);
+        indexInserted = parent.children.length - 1;
+    }
+
+    return { child: newChild, index: indexInserted };
+}
+
+function findChild(parent: any, childName: string) {
+    if (!parent || typeof parent !== 'object') return null;
+    if (!Array.isArray(parent.children)) return null;
+    return parent.children.find((c: any) => c && c.name === childName) ?? null;
+}
+
+function getNodeByIdxPath(root: any, idxPath: number[]): { parent: any | null; node: any | null; index: number } {
+    if (!root) return { parent: null, node: null, index: -1 };
+    if (!Array.isArray(idxPath) || idxPath.length === 0) return { parent: null, node: root, index: -1 };
+    let parent: any = null;
+    let cursor: any = root;
+    for (let i = 0; i < idxPath.length; i++) {
+        parent = cursor;
+        const idx = idxPath[i];
+        if (!parent || !Array.isArray(parent.children) || idx < 0 || idx >= parent.children.length) {
+            return { parent: null, node: null, index: -1 };
+        }
+        cursor = parent.children[idx];
+    }
+    return { parent, node: cursor, index: idxPath[idxPath.length - 1] };
+}
+
+function buildChildOrder(tree: any): Map<string, string[]> {
+    const map = new Map<string, string[]>();
+    const visit = (node: any) => {
+        if (!node || typeof node !== 'object') return;
+        if (Array.isArray(node.children)) {
+            const names = node.children
+                .map((c: any) => (c && typeof c === 'object' ? c.name : null))
+                .filter((n: any) => typeof n === 'string') as string[];
+            if (typeof node.name === 'string') {
+                map.set(node.name, names);
+            }
+            node.children.forEach((c: any) => visit(c));
+        }
+    };
+    visit(tree);
+    return map;
 }
 
 const sanitizeFilename = (name: string): string => name.replace(/[<>:"/\\|?*\u0000]/g, '_');
@@ -153,6 +245,20 @@ const writeDiagnosticFile = async (label: string, text: string): Promise<string>
     // console.log('[Main] saved native R output to', dumpPath);
     return dumpPath;
 };
+
+// Persist the currently loaded codebook for inspection
+async function dumpLoadedCodebook(label = 'loaded-codebook'): Promise<string | null> {
+    if (!loadedCodebook) return null;
+    try {
+        const json = JSON.stringify(loadedCodebook, null, 2);
+        const p = await writeDiagnosticFile(label, json);
+        mainWindow.webContents.send('consolog', '[Main] dumped loaded codebook to: ' + p);
+        return p;
+    } catch (err) {
+        try { console.error('[Main] failed to dump loaded codebook', err); } catch { /* noop */ }
+        return null;
+    }
+}
 
 async function loadCodebookFile(hostFilePath: string) {
     if (!isSupportedCodebookFile(hostFilePath)) {
@@ -356,6 +462,7 @@ async function initWebR() {
 
             dditree = bundle.tree;
             ddielements = bundle.elements;
+            rebuildElementIndex();
             broadcastDDIElements();
         } catch (e) {
             // Non-fatal in case the source file is missing in some environments
@@ -374,6 +481,34 @@ function broadcastDDIElements() {
             if (!win.isDestroyed()) win.webContents.send('ddi-elements', ddielements);
         });
     } catch { /* noop */ }
+}
+
+function rebuildElementIndex() {
+    if (!ddielements) return;
+    try {
+        ddielementIndex = buildElementIndex(dditree, ddielements);
+        ddiChildOrder = buildChildOrder(dditree);
+    } catch (error) {
+        ddielementIndex = null;
+        ddiChildOrder = new Map();
+        try { console.error('[Main] failed to build DDI element index', error); } catch { /* noop */ }
+    }
+}
+
+function searchDDIElements(query: string, opts?: SearchOptions) {
+    if (!ddielementIndex) rebuildElementIndex();
+    if (!ddielementIndex) return [];
+    try {
+        return ddielementIndex.search(query, opts);
+    } catch {
+        return [];
+    }
+}
+
+function getDDIElement(name: string): ElementIndexEntry | null {
+    if (!ddielementIndex) rebuildElementIndex();
+    if (!ddielementIndex) return null;
+    return ddielementIndex.byName.get(name) ?? null;
 }
 
 function finalizeBoot() {
@@ -410,6 +545,7 @@ async function initializeRBackend() {
             const bundle = JSON.parse(combined) as DDIBundle;
             dditree = bundle.tree;
             ddielements = bundle.elements;
+            rebuildElementIndex();
             broadcastDDIElements();
             finalizeBoot();
             return;
@@ -477,6 +613,41 @@ function createMainWindow() {
     windowid.mainWindow = mainWindow.id;
 }
 
+function createPickerWindow() {
+    if (pickerWindow && !pickerWindow.isDestroyed()) {
+        pickerWindow.focus();
+        return;
+    }
+
+    pickerWindow = new BrowserWindow({
+        width: 1000,
+        height: 750,
+        minWidth: 720,
+        minHeight: 640,
+        center: true,
+        parent: mainWindow,
+        modal: false,
+        webPreferences: {
+            contextIsolation: true,
+            nodeIntegration: false,
+            preload: path.join(__dirname, 'preload/preloadPicker.js'),
+            sandbox: false,
+        },
+    });
+
+    pickerWindow.on('closed', () => {
+        pickerWindow = null;
+    });
+
+    pickerWindow.loadFile(path.join(__dirname, '../src/pages/picker.html'));
+
+    if (development) {
+        pickerWindow.webContents.openDevTools({ mode: 'detach' });
+    }
+
+    windowid.pickerWindow = pickerWindow.id;
+}
+
 function setupIPC() {
     ipcMain.on('send-to', (_event, window, channel, ...args) => {
         if (window === 'main') {
@@ -511,6 +682,22 @@ function setupIPC() {
                 }
                 return;
             }
+            if (channel === 'openPicker') {
+                createPickerWindow();
+                return;
+            }
+            if (channel === 'updateCodebook') {
+                const payload = args[0];
+                if (payload && typeof payload === 'object') {
+                    loadedCodebook = payload as JsonValue;
+                    try {
+                        if (mainWindow && !mainWindow.isDestroyed()) {
+                            mainWindow.webContents.send('xmlcodebook', loadedCodebook);
+                        }
+                    } catch { /* noop */ }
+                }
+                return;
+            }
 
             return;
         }
@@ -532,6 +719,81 @@ function setupIPC() {
     try {
         ipcMain.handle('get-xmlcodebook', () => loadedCodebook);
         ipcMain.handle('get-ddi-elements', () => ddielements);
+        ipcMain.handle('ddi-search-elements', (_event, query: unknown, opts: unknown) => {
+            const q = typeof query === 'string' ? query : '';
+            const options = (opts && typeof opts === 'object') ? opts as SearchOptions : undefined;
+            return searchDDIElements(q, options);
+        });
+        ipcMain.handle('ddi-get-element', (_event, name: unknown) => {
+            const key = typeof name === 'string' ? name : '';
+            if (!key) return null;
+            return getDDIElement(key);
+        });
+        ipcMain.handle('ddi-insert-element', (_event, name: unknown, attrs: unknown, includeValue: unknown) => {
+            const targetName = typeof name === 'string' ? name : '';
+            if (!targetName) return { ok: false, reason: 'invalid-name' };
+            if (!loadedCodebook) return { ok: false, reason: 'no-codebook' };
+            const entry = getDDIElement(targetName);
+            if (!entry) return { ok: false, reason: 'not-found' };
+            const selectedAttrs = Array.isArray(attrs) ? (attrs as unknown[]).filter((a) => typeof a === 'string') as string[] : [];
+            const wantValue = includeValue === undefined ? true : Boolean(includeValue);
+
+            const path = entry.path && entry.path.length ? entry.path : [targetName];
+            let cursor: any = loadedCodebook;
+            let existed = false;
+            const idxPath: number[] = [];
+            // Skip the root if it matches the loaded codebook name
+            const startIndex = (path[0] === (loadedCodebook as any)?.name) ? 1 : 0;
+            for (let i = startIndex; i < path.length; i++) {
+                const nodeName = path[i];
+                const nextIsLeaf = i === path.length - 1;
+                const { child, index } = findChildWithIndex(cursor, nodeName);
+                if (child && index >= 0) {
+                    cursor = child;
+                    idxPath.push(index);
+                    if (nextIsLeaf) existed = true;
+                    continue;
+                }
+                const init: any = nextIsLeaf ? {} : undefined;
+                if (nextIsLeaf) {
+                    if (wantValue) init.value = '';
+                    if (selectedAttrs.length) init.attributes = Object.fromEntries(selectedAttrs.map((a) => [a, '']));
+                }
+                const createdRes = ensureChild(cursor, nodeName, init);
+                if (!createdRes) return { ok: false, reason: 'insert-failed' };
+                cursor = createdRes.child;
+                idxPath.push(createdRes.index);
+            }
+
+            if (existed) return { ok: false, reason: 'exists' };
+
+            try {
+                if (mainWindow && !mainWindow.isDestroyed()) {
+                    mainWindow.webContents.send('xmlcodebook', { book: loadedCodebook, expandPath: path, expandIdx: idxPath });
+                }
+            } catch { /* noop */ }
+
+            return { ok: true, name: targetName, path };
+        });
+        ipcMain.handle('add-sibling-node', (_event, idxPath: unknown) => {
+            if (!loadedCodebook) return { ok: false, reason: 'no-codebook' };
+            const pathIdx = Array.isArray(idxPath) ? (idxPath as unknown[]).map((n) => Number(n)).filter((n) => Number.isInteger(n)) : [];
+            if (!pathIdx.length) return { ok: false, reason: 'invalid-path' };
+            // Find target and parent
+            const target = getNodeByIdxPath(loadedCodebook, pathIdx);
+            if (!target.parent || !Array.isArray(target.parent.children) || !target.node) return { ok: false, reason: 'not-found' };
+            // Duplicate node name, empty value
+            const newNode = { name: target.node.name, value: '' };
+            const insertAt = target.index + 1;
+            target.parent.children.splice(insertAt, 0, newNode);
+            const newIdxPath = [...pathIdx.slice(0, -1), insertAt];
+            try {
+                if (mainWindow && !mainWindow.isDestroyed()) {
+                    mainWindow.webContents.send('xmlcodebook', { book: loadedCodebook, expandIdx: newIdxPath });
+                }
+            } catch { /* noop */ }
+            return { ok: true, path: newIdxPath };
+        });
         ipcMain.handle('get-variable-names', async () => {
             try {
                 const backendMode = settings.get('backendMode');
@@ -643,6 +905,7 @@ function setupIPC() {
             const filePath = await writeDroppedFile(name, payload);
             try {
                 await loadCodebookFile(filePath);
+                // await dumpLoadedCodebook();
             } finally {
                 // Cleanup temp file immediately after reading
                 try { await fs.promises.unlink(filePath); } catch { /* noop */ }
@@ -715,6 +978,16 @@ function buildMainMenuTemplate(): MenuItemConstructorOptions[] {
     // Disable the whole Edit menu while booting to avoid accelerators
     template.push({ ...editMenu, enabled: !booting });
 
+    const toolsSubmenu: MenuItemConstructorOptions[] = [
+        {
+            label: 'Add DDI element…',
+            accelerator: 'CommandOrControl+Shift+A',
+            enabled: !booting,
+            click: () => createPickerWindow(),
+        },
+    ];
+    template.push({ label: 'DDI', submenu: toolsSubmenu, enabled: !booting });
+
     // Language submenu (simple demo, lists available locales)
     const langs = i18n.availableLocales(__dirname);
     const languageDisplay: Record<string, string> = {
@@ -728,7 +1001,7 @@ function buildMainMenuTemplate(): MenuItemConstructorOptions[] {
         zh: '中文',
         ja: '日本語',
         ko: '한국어',
-      };
+    };
 
     const langSubmenu: MenuItemConstructorOptions[] = langs.map((lang) => ({
         label: `${languageDisplay[lang] ?? lang}${lang === i18n.getLocale() ? ' ✓' : ''}`,

@@ -4,6 +4,7 @@ import { cover } from '../modules/cover';
 import { contextBridge, ipcRenderer } from 'electron';
 import { i18n } from '../i18n';
 import * as path from 'path';
+import { CheckboxControl } from '../interfaces/main';
 import { renderutils } from '../library/renderutils';
 import { utils } from '../library/utils';
 import Sortable = require('sortablejs');
@@ -1054,13 +1055,6 @@ const renderStatsArea = (
     layout.appendChild(contentCol);
     area.appendChild(layout);
 
-  type CheckboxControl = {
-    wrapper: HTMLElement;
-    setChecked: (next: boolean) => void;
-    setDisabled: (flag: boolean) => void;
-    isChecked: () => boolean;
-  };
-
   const createOptionCheckbox = (
     labelText: string,
     checked: boolean,
@@ -1679,6 +1673,7 @@ function initTree() {
   metaArea = document.querySelector('.metadata-area') as HTMLElement | null;
   const contentArea = document.querySelector('.content') as HTMLElement | null;
   metaContent = document.querySelector('.meta-content') as HTMLElement | null;
+  let lastTreeData: TreeNode | null = null;
   setDatasetLoading = (visible: boolean) => {
     if (visible) cover.addCover(i18n.t('page.metadata.reading'));
     else cover.removeCover();
@@ -1689,12 +1684,166 @@ function initTree() {
   const topToolbar = document.getElementById('toolbar') as HTMLElement | null;
   // Slot inside top toolbar to host context controls
   let controlsSlot: HTMLElement | null = null;
+  const getToolbarButtons = () => {
+    const toolbar = document.getElementById('toolbar') as HTMLElement | null;
+    const slot = toolbar?.querySelector('.tree-controls') as HTMLElement | null;
+    const addElement = toolbar?.querySelector('#btnAddElement') as HTMLButtonElement | null;
+    const addChild = toolbar?.querySelector('#btnAddChild') as HTMLButtonElement | null;
+    const addSibling = toolbar?.querySelector('#btnAddSibling') as HTMLButtonElement | null;
+    const addAttr = toolbar?.querySelector('#btnAddAttribute') as HTMLButtonElement | null;
+    const ctrlButtons = slot ? Array.from(slot.querySelectorAll('button')) as HTMLButtonElement[] : [];
+    return { toolbar, slot, addElement, addChild, addSibling, addAttr, ctrlButtons };
+  };
+
+  const updateToolbarButtons = (codebookLoaded: boolean) => {
+    const { addElement, addChild, addSibling, addAttr, ctrlButtons } = getToolbarButtons();
+    const canInteract = codebookLoaded && !!state.selectedId;
+    const disableAll = () => {
+      ctrlButtons.forEach((b) => { b.disabled = true; });
+      [addElement, addChild, addSibling, addAttr].forEach((b) => { if (b) b.disabled = true; });
+    };
+    if (!codebookLoaded || !canInteract) {
+      disableAll();
+      return;
+    }
+    ctrlButtons.forEach((b) => { b.disabled = false; });
+    [addElement, addChild, addSibling, addAttr].forEach((b) => { if (b) b.disabled = false; });
+  };
   if (topToolbar) {
     controlsSlot = topToolbar.querySelector('.tree-controls') as HTMLElement | null;
     if (!controlsSlot) {
       controlsSlot = document.createElement('div');
       controlsSlot.className = 'tree-controls';
       topToolbar.appendChild(controlsSlot);
+    }
+    // Add "Add element" button next to existing controls
+    let addBtn = topToolbar.querySelector('#btnAddElement') as HTMLButtonElement | null;
+    if (!addBtn) {
+      addBtn = document.createElement('button');
+      addBtn.id = 'btnAddElement';
+      addBtn.type = 'button';
+      addBtn.className = 'toolbar-btn-wide';
+      addBtn.textContent = 'Add element';
+      addBtn.disabled = true;
+      addBtn.addEventListener('click', () => {
+        coms.sendTo('main', 'openPicker');
+      });
+      topToolbar.appendChild(addBtn);
+    }
+    // Mode buttons (placeholders)
+    const modeButtons: Array<{ id: string; label: string; title: string }> = [
+      { id: 'btnAddChild', label: 'Add child', title: 'Add child' },
+      { id: 'btnAddSibling', label: 'Add sibling', title: 'Add sibling' },
+      { id: 'btnAddAttribute', label: 'Add attribute', title: 'Add attribute' },
+    ];
+    modeButtons.forEach((def) => {
+      let btn = topToolbar.querySelector(`#${def.id}`) as HTMLButtonElement | null;
+      if (!btn) {
+        btn = document.createElement('button');
+        btn.id = def.id;
+        btn.type = 'button';
+        btn.className = 'toolbar-btn-wide';
+        btn.textContent = def.label;
+        btn.title = def.title;
+        btn.disabled = true;
+        topToolbar.appendChild(btn);
+      }
+    });
+    // Ensure core tree control buttons exist (+, -, up, down)
+    const ensureCtrlButton = (id: string, label: string, title: string, onClick: () => void) => {
+      let btn = controlsSlot?.querySelector(`#${id}`) as HTMLButtonElement | null;
+      if (!btn) {
+        btn = document.createElement('button');
+        btn.id = id;
+        btn.type = 'button';
+        btn.textContent = label;
+        btn.title = title;
+        btn.disabled = true;
+        btn.addEventListener('click', onClick);
+        controlsSlot?.appendChild(btn);
+      }
+    };
+
+    // Helpers for expand/collapse/select navigation
+    const flattenIds = (node: TreeNode | null): string[] => {
+      if (!node) return [];
+      const out: string[] = [];
+      const visit = (n: TreeNode) => {
+        out.push(n.id);
+        if (n.children) n.children.forEach(visit);
+      };
+      visit(node);
+      return out;
+    };
+
+    const refreshTreeUi = () => {
+      if (!container || !lastTreeData) return;
+      mountAriaTree(container, lastTreeData, handleTreeSelect, state.selectedId || undefined, treeMountOptions());
+    };
+
+    ensureCtrlButton('btnCollapseAll', '−', 'Collapse all', () => {
+      if (!container || !lastTreeData) return;
+      const prev = treeUiState.get(container);
+      treeUiState.set(container, {
+        expanded: new Set(['root']),
+        focusedId: prev?.focusedId ?? 'root',
+        selectedId: prev?.selectedId ?? 'root',
+        dataset: prev?.dataset,
+      });
+      state.selectedId = 'root';
+      state.selectedPath = [];
+      refreshTreeUi();
+      renderMetadata();
+    });
+
+    ensureCtrlButton('btnSelectUp', '↑', 'Select previous', () => {
+      if (!container || !lastTreeData) return;
+      const ids = flattenIds(lastTreeData);
+      const idx = ids.indexOf(state.selectedId || 'root');
+      const prevId = idx > 0 ? ids[idx - 1] : ids[0];
+      if (!prevId) return;
+      state.selectedId = prevId;
+      state.selectedPath = idToPath(prevId);
+      const snap = treeUiState.get(container);
+      treeUiState.set(container, {
+        expanded: snap?.expanded ?? new Set(['root']),
+        focusedId: prevId,
+        selectedId: prevId,
+        dataset: snap?.dataset,
+      });
+      refreshTreeUi();
+      renderMetadata();
+    });
+
+    ensureCtrlButton('btnSelectDown', '↓', 'Select next', () => {
+      if (!container || !lastTreeData) return;
+      const ids = flattenIds(lastTreeData);
+      const idx = ids.indexOf(state.selectedId || 'root');
+      const nextId = idx >= 0 && idx < ids.length - 1 ? ids[idx + 1] : ids[ids.length - 1];
+      if (!nextId) return;
+      state.selectedId = nextId;
+      state.selectedPath = idToPath(nextId);
+      const snap = treeUiState.get(container);
+      treeUiState.set(container, {
+        expanded: snap?.expanded ?? new Set(['root']),
+        focusedId: nextId,
+        selectedId: nextId,
+        dataset: snap?.dataset,
+      });
+      refreshTreeUi();
+      renderMetadata();
+    });
+
+    // Wire Add sibling button to duplicate selected node as sibling (handled in main)
+    const addSiblingBtn = topToolbar.querySelector('#btnAddSibling') as HTMLButtonElement | null;
+    if (addSiblingBtn) {
+      addSiblingBtn.addEventListener('click', async () => {
+        const path = idToPath(state.selectedId);
+        if (!path || path.length === 0) return;
+        try {
+          await ipcRenderer.invoke('add-sibling-node', path);
+        } catch { /* noop */ }
+      });
     }
   }
   applyDatasetToolbarState();
@@ -1764,12 +1913,23 @@ function initTree() {
     rawElements: undefined as RawElements,
     lastPayload: null as JsonValue | null,
     treeRoot: null as NormNode | null,
-    selectedId: 'root',
+    selectedId: 'root' as string | null,
     selectedPath: [] as number[],
     datasetMissing: false,
     datasetSelectionKind: null as 'editor' | 'variable' | null,
     datasetSelectedVariable: null as string | null,
   };
+
+  const clearTreeState = () => {
+    state.selectedId = null;
+    state.selectedPath = [];
+    updateToolbarButtons(true);
+  };
+
+  const treeMountOptions = () => ({
+    datasetMissing: state.datasetMissing,
+    onTreeSelectionCleared: clearTreeState,
+  });
 
   const extractTitleFromMeta = (meta: any): string | undefined => {
     if (!meta) return undefined;
@@ -1810,7 +1970,7 @@ function initTree() {
     if (!state.treeRoot) return;
     const treeData = normToTree(state.treeRoot, state.elements, state.mode, 'root', []);
     if (!preserveTreeState) treeUiState.delete(container);
-    mountAriaTree(container, treeData, handleTreeSelect, state.selectedId || undefined, { datasetMissing: state.datasetMissing });
+    mountAriaTree(container, treeData, handleTreeSelect, state.selectedId || undefined, treeMountOptions());
     renderMetadata();
   };
 
@@ -1825,6 +1985,7 @@ function initTree() {
     const prevSelected = state.selectedId;
     state.selectedId = nodeId;
     state.selectedPath = targetPath;
+    updateToolbarButtons(true);
     // When a tree node is selected, ensure dataset view is hidden
     const contentArea = document.querySelector('.content') as HTMLElement | null;
     const wasDataset = !!contentArea?.classList.contains('dataset-view');
@@ -1966,12 +2127,24 @@ function initTree() {
 
   const render = (rootJson: unknown) => {
     if (!rootJson) return;
+    let expandNamePath: string[] | null = null;
+    let expandIdxPath: number[] | null = null;
     state.lastPayload = rootJson as JsonValue;
     let treeRoot: NormNode | null = null;
-    // Now the payload can be either the root codebook node itself or legacy wrapped
+    // Payload may be wrapped { book, expandPath }
     if (state.lastPayload && typeof state.lastPayload === 'object') {
       const obj = state.lastPayload as any;
-      treeRoot = (obj.codeBook || obj.Codebook || obj) as NormNode;
+      if (obj.book) {
+        treeRoot = (obj.book.codeBook || obj.book.Codebook || obj.book) as NormNode;
+        if (Array.isArray(obj.expandPath)) {
+          expandNamePath = obj.expandPath.filter((n: any) => typeof n === 'string') as string[];
+        }
+        if (Array.isArray(obj.expandIdx)) {
+          expandIdxPath = obj.expandIdx.filter((n: any) => Number.isInteger(n)) as number[];
+        }
+      } else {
+        treeRoot = (obj.codeBook || obj.Codebook || obj) as NormNode;
+      }
     }
     if (DEBUG_LABELS) {
       try {
@@ -1990,17 +2163,65 @@ function initTree() {
     } catch { state.datasetMissing = false; }
     resetVariableCache();
     hideDatasetView();
+    const prevSnap = container ? treeUiState.get(container) : null;
     state.treeRoot = treeRoot;
-    state.selectedId = 'root';
-    state.selectedPath = [];
+    // Preserve previous selection; if we have an expand path, select the leaf
+    let initialSelectedId: string | null = prevSnap?.selectedId ?? state.selectedId ?? 'root';
+    let expandIds: string[] = [];
+    if (expandIdxPath && expandIdxPath.length) {
+      const id = 'root' + expandIdxPath.map((i) => `.${i}`).join('');
+      const parts = id.split('.');
+      const agg: string[] = [];
+      for (let i = 1; i <= parts.length; i++) {
+        agg.push(parts.slice(0, i).join('.'));
+      }
+      expandIds = agg;
+      initialSelectedId = id;
+    } else if (expandNamePath && expandNamePath.length) {
+      const namePathToId = (root: NormNode, names: string[]): string | null => {
+        let cur = root;
+        const idxs: number[] = [];
+        for (const nm of names) {
+          const kids = Array.isArray(cur.children) ? cur.children : [];
+          const idx = kids.findIndex((k) => k && k.name === nm);
+          if (idx < 0) return null;
+          idxs.push(idx);
+          cur = kids[idx];
+        }
+        return 'root' + idxs.map((i) => `.${i}`).join('');
+      };
+      const id = namePathToId(treeRoot, expandNamePath);
+      if (id) {
+        const parts = id.split('.');
+        const agg: string[] = [];
+        for (let i = 1; i <= parts.length; i++) {
+          agg.push(parts.slice(0, i).join('.'));
+        }
+        expandIds = agg;
+        initialSelectedId = id;
+      }
+    }
+    state.selectedId = initialSelectedId || 'root';
+    state.selectedPath = idToPath(state.selectedId);
     if (DEBUG_LABELS) {
       try {
         console.log('[Labels] render() mode=', state.mode, 'titles.size=', state.elements ? Object.keys(state.elements).length : 0, 'root=', treeRoot?.name);
       } catch {}
     }
     const treeData = normToTree(treeRoot, state.elements, state.mode, 'root', []);
-    treeUiState.delete(container);
-    mountAriaTree(container, treeData, handleTreeSelect, state.selectedId || undefined, { datasetMissing: state.datasetMissing });
+    lastTreeData = treeData;
+    if (container) {
+      const prevExpanded = prevSnap?.expanded ? new Set(prevSnap.expanded) : new Set<string>(['root']);
+      expandIds.forEach((id) => prevExpanded.add(id));
+      treeUiState.set(container, {
+        expanded: prevExpanded,
+        focusedId: prevSnap?.focusedId ?? state.selectedId ?? 'root',
+        selectedId: state.selectedId ?? 'root',
+        dataset: prevSnap?.dataset,
+      });
+    }
+    mountAriaTree(container, treeData, handleTreeSelect, state.selectedId || undefined, treeMountOptions());
+    updateToolbarButtons(true);
     renderMetadata();
   };
 
@@ -2080,6 +2301,7 @@ function initTree() {
       // Clear tree UI entirely (tree list + dataset indicator)
       const tw = document.querySelector('.tree-wrapper') as HTMLElement | null;
       if (tw) tw.innerHTML = '';
+      updateToolbarButtons(false);
     } catch { /* noop */ }
   });
 
@@ -2203,32 +2425,6 @@ function initTree() {
 
       const baseName = normalizeName(String(node.name || ''));
       const repeatable = isRepeatable(baseName);
-      const addBtn = document.createElement('button');
-      const addSiblingLabel = i18n.t('toolbar.addSibling');
-      addBtn.title = addSiblingLabel;
-      addBtn.setAttribute('aria-label', addSiblingLabel);
-      addBtn.textContent = '+';
-      addBtn.disabled = !repeatable;
-      addBtn.addEventListener('click', () => {
-        if (!repeatable || !parent) return;
-        parent.children = Array.isArray(parent.children) ? parent.children : [];
-        const insertAt = typeof index === 'number' ? index + 1 : parent.children.length;
-        parent.children.splice(insertAt, 0, createNormElement(baseName));
-        console.log('[Tree] add sibling', {
-          parentName: parent.name,
-          baseName,
-          insertAt,
-          children: parent.children?.map((child, idx) => ({ idx, name: child.name, value: child.value })) ?? [],
-        });
-        const treeData = normToTree(state.treeRoot as NormNode, state.elements, state.mode, 'root', []);
-        const newSelectedPath = keyPath.slice(0, -1).concat([insertAt]);
-        const newSelectedId = buildIdFromPath(newSelectedPath);
-        state.selectedPath = newSelectedPath;
-        state.selectedId = newSelectedId;
-        mountAriaTree(container!, treeData, handleTreeSelect, newSelectedId, { datasetMissing: state.datasetMissing });
-        renderMetadata();
-      });
-      controlsSlot.appendChild(addBtn);
 
       const delBtn = document.createElement('button');
       const deleteSiblingLabel = i18n.t('toolbar.deleteSibling');
@@ -2249,8 +2445,10 @@ function initTree() {
         }
         state.selectedPath = nextPath;
         state.selectedId = buildIdFromPath(nextPath);
-        mountAriaTree(container!, treeData, handleTreeSelect, state.selectedId || undefined, { datasetMissing: state.datasetMissing });
+        mountAriaTree(container!, treeData, handleTreeSelect, state.selectedId || undefined, treeMountOptions());
         renderMetadata();
+        // Sync updated tree to main
+        try { coms.sendTo('main', 'updateCodebook', state.treeRoot); } catch { /* noop */ }
       });
       controlsSlot.appendChild(delBtn);
 
@@ -2273,14 +2471,14 @@ function initTree() {
         if (i > 0) { const a = order[i - 1], b = order[i]; swapChildren(parent, a, b);
           const treeData = normToTree(state.treeRoot as NormNode, state.elements, state.mode, 'root', []);
           const p = keyPath.slice(0, -1).concat([a]); state.selectedPath = p; state.selectedId = buildIdFromPath(p);
-          mountAriaTree(container!, treeData, handleTreeSelect, state.selectedId || undefined, { datasetMissing: state.datasetMissing }); renderMetadata(); }
+          mountAriaTree(container!, treeData, handleTreeSelect, state.selectedId || undefined, treeMountOptions()); renderMetadata(); }
       });
       dnBtn.addEventListener('click', () => {
         const order = siblingOrder(parent, baseName); const i = order.indexOf(index);
         if (i !== -1 && i < order.length - 1) { const a = order[i], b = order[i + 1]; swapChildren(parent, a, b);
           const treeData = normToTree(state.treeRoot as NormNode, state.elements, state.mode, 'root', []);
           const p = keyPath.slice(0, -1).concat([b]); state.selectedPath = p; state.selectedId = buildIdFromPath(p);
-          mountAriaTree(container!, treeData, handleTreeSelect, state.selectedId || undefined, { datasetMissing: state.datasetMissing }); renderMetadata(); }
+          mountAriaTree(container!, treeData, handleTreeSelect, state.selectedId || undefined, treeMountOptions()); renderMetadata(); }
       });
       controlsSlot.appendChild(upBtn); controlsSlot.appendChild(dnBtn);
 
@@ -2488,7 +2686,7 @@ function mountAriaTree(
   data: TreeNode,
   onSelect?: (id: string, path: number[]) => void,
   initialSelectedId?: string,
-  opts?: { datasetMissing?: boolean }
+  opts?: { datasetMissing?: boolean; onTreeSelectionCleared?: () => void }
 ) {
   container.innerHTML = '';
   const prev = treeUiState.get(container);
@@ -2881,6 +3079,7 @@ function mountAriaTree(
   container.appendChild(root);
   clearTreeSelectionDom = () => {
     selectedId = null;
+    if (opts?.onTreeSelectionCleared) opts.onTreeSelectionCleared();
     try { container.querySelectorAll('.tree__item.is-selected').forEach((el) => el.classList.remove('is-selected')); } catch {}
     };
   let indicator: HTMLDivElement | null = null;

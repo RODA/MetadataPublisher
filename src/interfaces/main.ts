@@ -9,3 +9,9 @@ export interface MountArgs {
     where: string;
 }
 
+export type CheckboxControl = {
+    wrapper: HTMLElement;
+    setChecked: (next: boolean) => void;
+    setDisabled: (flag: boolean) => void;
+    isChecked: () => boolean;
+};

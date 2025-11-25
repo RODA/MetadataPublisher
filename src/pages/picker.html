@@ -1,0 +1,35 @@
+<!doctype html>
+<html>
+  <head>
+    <meta charset="utf-8" />
+    <meta http-equiv="Content-Security-Policy" content="default-src 'self'; style-src 'self' 'unsafe-inline'" />
+    <title>DDI Element Picker</title>
+    <link rel="stylesheet" href="../css/global.css" />
+    <link rel="stylesheet" href="../css/margins.css" />
+    <link rel="stylesheet" href="../css/custom.css" />
+    <link rel="stylesheet" href="../css/picker.css" />
+  </head>
+  <body>
+    <div class="picker">
+      <header class="picker__header">
+        <div class="picker__search">
+          <input id="searchInput" type="search" placeholder="Type to search for DDI elements..." autocomplete="off" />
+          <label class="picker__checkbox picker__checkbox--inline">
+            <span id="recommendedFirstMount"></span>
+            <span id="recommendedFirstLabel" class="picker__checkbox-label">Recommended first</span>
+          </label>
+        </div>
+      </header>
+
+      <main class="picker__main">
+        <div class="picker__results" id="results"></div>
+        <div class="picker__detail" id="detail">
+          <div class="picker__empty" id="detailEmpty"></div>
+        </div>
+      </main>
+      <footer class="picker__footer">
+        <button id="insertButton" class="picker__primary" type="button" disabled>Insert</button>
+      </footer>
+    </div>
+  </body>
+</html>
