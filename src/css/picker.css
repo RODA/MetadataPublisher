@@ -94,6 +94,14 @@
   font-size: 0.85rem;
 }
 
+.picker--child-mode .picker__header {
+  display: none;
+}
+
+.picker--attr-mode .picker__header {
+  display: none;
+}
+
 .picker__main {
   display: grid;
   grid-template-columns: 40% 60%;
@@ -140,7 +148,8 @@
 
 .picker__row:hover {
   /* border-color: rgba(59, 130, 246, 0.5); */
-  transform: translateY(-1px);
+  /* transform: translateY(-1px); */
+  background: rgba(123, 183, 152, 0.3)
 }
 
 .picker__row.is-selected {

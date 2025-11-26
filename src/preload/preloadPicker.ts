@@ -34,8 +34,8 @@ const ddiApi = {
   searchElements: (query: string, opts?: SearchOptions): Promise<SearchResult[]> =>
     ipcRenderer.invoke('ddi-search-elements', query, opts),
   getElement: (name: string) => ipcRenderer.invoke('ddi-get-element', name),
-  insertElement: (name: string, attributes?: string[], includeValue?: boolean) =>
-    ipcRenderer.invoke('ddi-insert-element', name, attributes, includeValue),
+  insertElement: (name: string, attributes?: string[], includeValue?: boolean, allowExisting?: boolean) =>
+    ipcRenderer.invoke('ddi-insert-element', name, attributes, includeValue, allowExisting),
 };
 
 
@@ -67,11 +67,25 @@ const escapeHTML = (text: string): string =>
     }
   });
 
-const formatPath = (entry: PickerElement): string => {
-  if (entry?.path && Array.isArray(entry.path) && entry.path.length) {
-    return entry.path.join(' > ');
+  const formatPath = (entry: PickerElement): string => {
+    if (entry?.path && Array.isArray(entry.path) && entry.path.length) {
+      return entry.path.join(' > ');
+    }
+    return entry?.name ?? '';
+  };
+
+  const normalizeAttr = (name: string): string =>
+    name.replace(/^xml:/i, 'xml').replace(/[^a-z0-9]+/gi, '').toLowerCase();
+
+const loadEntriesByNames = async (names: string[]): Promise<PickerElement[]> => {
+  const out: PickerElement[] = [];
+  for (const n of names) {
+    try {
+      const el = await ddiApi.getElement(n);
+      if (el) out.push(el as PickerElement);
+    } catch { /* noop */ }
   }
-  return entry?.name ?? '';
+  return out;
 };
 
 const prettyXml = (raw: string): string => {
@@ -113,6 +127,7 @@ window.addEventListener('DOMContentLoaded', () => {
   const detailEl = document.getElementById('detail') as HTMLDivElement | null;
   const detailEmptyEl = document.getElementById('detailEmpty') as HTMLDivElement | null;
   const insertBtn = document.getElementById('insertButton') as HTMLButtonElement | null;
+  const pickerRoot = document.querySelector('.picker') as HTMLElement | null;
   const recommendedMount = document.getElementById('recommendedFirstMount');
   const scopeTitleMount = document.getElementById('scopeTitleMount');
   const scopeDescriptionMount = document.getElementById('scopeDescriptionMount');
@@ -126,17 +141,8 @@ window.addEventListener('DOMContentLoaded', () => {
     attributes: true,
     examples: true,
   };
-  const makeCheckbox = (checked: boolean) => {
-    try { return renderutils.makeCheckbox(checked); } catch {
-      const cb = document.createElement('div');
-      cb.className = 'custom-checkbox';
-      cb.setAttribute('role', 'checkbox');
-      cb.tabIndex = 0;
-      cb.setAttribute('aria-checked', checked ? 'true' : 'false');
-      return cb;
-    }
-  };
-  const recommendedVisual = recommendedMount ? makeCheckbox(recommendedChecked.value) : null;
+
+  const recommendedVisual = recommendedMount ? renderutils.makeCheckbox(recommendedChecked.value) : null;
   if (recommendedVisual && recommendedMount && recommendedMount.parentElement) {
     recommendedVisual.id = 'recommendedFirst';
     recommendedVisual.style.setProperty('background', 'var(--active-color)');
@@ -153,8 +159,14 @@ window.addEventListener('DOMContentLoaded', () => {
   let lastQuery = '';
   let debounceTimer: number | undefined;
   let selectedAttributes = new Set<string>();
+  let selectedAttributesNorm = new Set<string>();
   let selectedElement: PickerElement | null = null;
-  let includeContent = true;
+  let includeContent = false;
+  let childMode = false;
+  let attrMode = false;
+  let allowExisting = false;
+  let contentToggleEl: HTMLElement | null = null;
+  let attrOrder: string[] = [];
 
   const syncRecommendedVisual = () => {
     if (recommendedChecked.value) {
@@ -192,12 +204,12 @@ window.addEventListener('DOMContentLoaded', () => {
     scopeChecked[key] = !scopeChecked[key];
     const el = document.getElementById(`scope-${key}`) as HTMLElement | null;
     if (el) syncScopeVisual(key, el);
-    doSearch();
+    if (!childMode) doSearch();
   };
 
   const installScopeCheckbox = (key: keyof typeof scopeChecked, mount: HTMLElement | null) => {
     if (!mount) return;
-    const cb = makeCheckbox(scopeChecked[key]);
+    const cb = renderutils.makeCheckbox(scopeChecked[key]);
     cb.id = `scope-${key}`;
     cb.addEventListener('click', () => toggleScope(key));
     cb.addEventListener('keydown', (ev) => {
@@ -229,7 +241,14 @@ window.addEventListener('DOMContentLoaded', () => {
 
   const renderDetail = (entry: PickerElement | null) => {
     selectedElement = entry;
-    selectedAttributes = new Set<string>();
+    if (!attrMode) {
+      selectedAttributes = new Set<string>();
+      selectedAttributesNorm = new Set<string>();
+      includeContent = Boolean(entry && (entry as any).value !== undefined && (entry as any).value !== null);
+      attrOrder = entry?.attributes ? entry.attributes.map((a) => a.name).filter(Boolean) : [];
+    }
+    contentToggleEl = null;
+    // try { console.log('[Picker] renderDetail includeContent init', includeContent, 'entry.value', (entry as any)?.value); } catch { /* noop */ }
     if (!entry) {
       detailEl.innerHTML = '';
       detailEmptyEl.classList.remove('hidden');
@@ -283,19 +302,24 @@ window.addEventListener('DOMContentLoaded', () => {
       </div>
     `;
 
-    detailEl.querySelectorAll<HTMLElement>('.picker__attr-check').forEach((placeholder) => {
+    detailEl.querySelectorAll<HTMLElement>('.picker__attr-check[data-attr]').forEach((placeholder) => {
       const attr = placeholder.getAttribute('data-attr') || '';
-      const cb = makeCheckbox(false);
+      const cb = renderutils.makeCheckbox(false);
       cb.classList.add('picker__attr-check');
       cb.setAttribute('data-attr', attr);
-      cb.setAttribute('aria-checked', 'false');
+      const attrNorm = normalizeAttr(attr);
+      const prechecked = selectedAttributes.has(attr) || selectedAttributesNorm.has(attrNorm);
+      cb.setAttribute('aria-checked', prechecked ? 'true' : 'false');
       const sync = () => {
         const isChecked = cb.getAttribute('aria-checked') === 'true';
         if (!attr) return;
         if (isChecked) selectedAttributes.add(attr);
         else selectedAttributes.delete(attr);
+        if (isChecked) selectedAttributesNorm.add(attrNorm);
+        else selectedAttributesNorm.delete(attrNorm);
       };
       cb.addEventListener('click', () => {
+        console.log("CLICK! on attribute");
         const isChecked = cb.getAttribute('aria-checked') === 'true';
         cb.setAttribute('aria-checked', isChecked ? 'false' : 'true');
         sync();
@@ -312,9 +336,16 @@ window.addEventListener('DOMContentLoaded', () => {
     });
     const contentTogglePlaceholder = detailEl.querySelector('#contentToggle') as HTMLElement | null;
     if (contentTogglePlaceholder) {
-      const cb = makeCheckbox(includeContent);
+      try { console.log('[Picker] content toggle placeholder found'); } catch { /* noop */ }
+      const cb = renderutils.makeCheckbox(includeContent);
+      cb.id = 'contentToggle';
+      cb.setAttribute('aria-checked', includeContent ? 'true' : 'false');
+      cb.classList.add('picker__content-toggle');
       cb.classList.add('picker__attr-check');
-      const sync = () => { includeContent = cb.getAttribute('aria-checked') === 'true'; };
+      const sync = () => {
+        includeContent = cb.getAttribute('aria-checked') === 'true';
+        // try { console.log('[Picker] content toggle sync ->', includeContent); } catch { /* noop */ }
+      };
       cb.addEventListener('click', () => {
         const isChecked = cb.getAttribute('aria-checked') === 'true';
         cb.setAttribute('aria-checked', isChecked ? 'false' : 'true');
@@ -329,6 +360,16 @@ window.addEventListener('DOMContentLoaded', () => {
         }
       });
       contentTogglePlaceholder.replaceWith(cb);
+      contentToggleEl = cb;
+      const label = cb.parentElement?.querySelector('.picker__checkbox-label');
+      if (label) {
+        label.addEventListener('click', (e) => {
+          e.preventDefault();
+          cb.click();
+        });
+      }
+    } else {
+      // try { console.warn('[Picker] contentToggle placeholder not found'); } catch { /* noop */ }
     }
   };
 
@@ -446,16 +487,104 @@ window.addEventListener('DOMContentLoaded', () => {
   insertBtn.addEventListener('click', async () => {
     if (!selectedElement) return;
     try {
-      const res = await api.insertElement(selectedElement.name, Array.from(selectedAttributes), includeContent);
+      if (!contentToggleEl) contentToggleEl = document.getElementById('contentToggle');
+      const aria = contentToggleEl?.getAttribute('aria-checked');
+      includeContent = aria === 'true';
+      let orderedAttrs = Array.from(selectedAttributes);
+      if (attrOrder.length) {
+        const selectedSet = new Set(selectedAttributes);
+        const ordered = attrOrder.filter((a) => selectedSet.has(a));
+        const leftovers = orderedAttrs.filter((a) => !selectedSet.has(a));
+        orderedAttrs = ordered.concat(leftovers);
+      }
+      try { console.log('[Picker] insert click includeContent', includeContent, 'aria', aria, 'ordered attrs', orderedAttrs, 'allowExisting', allowExisting); } catch { /* noop */ }
+      const res = await api.insertElement(selectedElement.name, orderedAttrs, includeContent, allowExisting);
+
       if (res && res.ok) {
-        showToast('Element inserted');
+        showToast('Element inserted.');
       } else if (res && res.reason === 'exists') {
-        showToast('Element already exists; focusing it.');
+        showToast('Element already exists.');
+        // handled upstream; no toast needed
       } else {
         showToast('Insert not available yet.');
       }
     } catch {
       showToast('Insert failed.');
+    }
+  });
+
+  ipcRenderer.on('pickerOptions', async (_e, payload: any) => {
+    const mode = payload?.mode;
+    if (mode === 'children') {
+      attrMode = false;
+      childMode = true;
+      allowExisting = false;
+      attrOrder = [];
+      pickerRoot?.classList.add('picker--child-mode');
+      pickerRoot?.classList.remove('picker--attr-mode');
+      const names = Array.isArray(payload?.children) ? payload.children.filter((n: any) => typeof n === 'string') as string[] : [];
+      const entries = await loadEntriesByNames(names);
+      renderResults(entries);
+      includeContent = false;
+    } else if (mode === 'attributes') {
+      attrMode = true;
+      childMode = false;
+      allowExisting = true;
+      attrOrder = [];
+      pickerRoot?.classList.add('picker--attr-mode');
+      pickerRoot?.classList.remove('picker--child-mode');
+      const elementName = typeof payload?.element === 'string' ? payload.element : '';
+      const available = Array.isArray(payload?.available)
+        ? (payload.available as any[])
+            .map((n: unknown) => {
+              if (typeof n === 'string') return { name: n, description: '' };
+              const obj = n as any;
+              const nm = typeof obj?.name === 'string' ? obj.name : '';
+              const desc = typeof obj?.description === 'string' ? obj.description : '';
+              return nm ? { name: nm, description: desc } : null;
+            })
+            .filter((n): n is { name: string; description: string } => !!n)
+        : [];
+      attrOrder = available.map((a) => a.name);
+      const selected = Array.isArray(payload?.selected) ? payload.selected.filter((n: any) => typeof n === 'string') as string[] : [];
+      selectedAttributes = new Set(selected);
+      selectedAttributesNorm = new Set(selected.map((s) => normalizeAttr(s)));
+      includeContent = Boolean(payload?.hasValue);
+      let baseMeta: PickerElement | null = null;
+      if (elementName) {
+        try { baseMeta = await api.getElement(elementName) as PickerElement; } catch { baseMeta = null; }
+      }
+      try {
+        console.log('[Picker] attrs mode payload', {
+          elementName,
+          includeContent,
+          available,
+          selected,
+          payload,
+        });
+      } catch { /* noop */ }
+      const entry: PickerElement = {
+        name: elementName || 'Attributes',
+        title: baseMeta?.title || elementName || '',
+        description: baseMeta?.description || '',
+        examples: baseMeta?.examples || [],
+        attributes: available.map((a) => ({ name: a.name, description: a.description || '' })),
+        recommended: false,
+        deprecated: false,
+        path: baseMeta?.path || [],
+      };
+      renderResults([entry]);
+      setSelectedRow(resultsEl.firstElementChild as HTMLElement | null, entry);
+      // Auto-check selected attributes
+      detailEl.querySelectorAll<HTMLElement>('.picker__attr-check[data-attr]').forEach((el) => {
+        const attr = el.getAttribute('data-attr') || '';
+        const isOn = selectedAttributes.has(attr);
+        el.setAttribute('aria-checked', isOn ? 'true' : 'false');
+        if (isOn) el.classList.add('is-checked'); else el.classList.remove('is-checked');
+      });
+      // Ensure content toggle reflects includeContent
+      const toggle = detailEl.querySelector<HTMLElement>('#contentToggle');
+      if (toggle) toggle.setAttribute('aria-checked', includeContent ? 'true' : 'false');
     }
   });
 

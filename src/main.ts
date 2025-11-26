@@ -55,6 +55,7 @@ let loadedCodebook: JsonValue | null = null;
 let mainWindow: BrowserWindow;
 let pickerWindow: BrowserWindow | null = null;
 const webR = new WebR({ interactive: false });
+let pendingPickerOptions: any = null;
 
 let booting = true; // Block UI until R is ready and initial data loaded
 let nativeRscriptPath: string | null = null;
@@ -614,10 +615,14 @@ function createMainWindow() {
 }
 
 function createPickerWindow() {
-    if (pickerWindow && !pickerWindow.isDestroyed()) {
-        pickerWindow.focus();
-        return;
-    }
+        if (pickerWindow && !pickerWindow.isDestroyed()) {
+            if (pendingPickerOptions) {
+                try { pickerWindow.webContents.send('pickerOptions', pendingPickerOptions); } catch { /* noop */ }
+                pendingPickerOptions = null;
+            }
+            pickerWindow.focus();
+            return;
+        }
 
     pickerWindow = new BrowserWindow({
         width: 1000,
@@ -640,6 +645,12 @@ function createPickerWindow() {
     });
 
     pickerWindow.loadFile(path.join(__dirname, '../src/pages/picker.html'));
+    pickerWindow.webContents.once('did-finish-load', () => {
+        if (pendingPickerOptions) {
+            try { pickerWindow?.webContents.send('pickerOptions', pendingPickerOptions); } catch { /* noop */ }
+            pendingPickerOptions = null;
+        }
+    });
 
     if (development) {
         pickerWindow.webContents.openDevTools({ mode: 'detach' });
@@ -683,6 +694,7 @@ function setupIPC() {
                 return;
             }
             if (channel === 'openPicker') {
+                pendingPickerOptions = args[0] || null;
                 createPickerWindow();
                 return;
             }
@@ -753,14 +765,16 @@ function setupIPC() {
             if (!key) return null;
             return getDDIElement(key);
         });
-        ipcMain.handle('ddi-insert-element', (_event, name: unknown, attrs: unknown, includeValue: unknown) => {
+        ipcMain.handle('ddi-insert-element', (_event, name: unknown, attrs: unknown, includeValue: unknown, allowExisting: unknown) => {
             const targetName = typeof name === 'string' ? name : '';
             if (!targetName) return { ok: false, reason: 'invalid-name' };
             if (!loadedCodebook) return { ok: false, reason: 'no-codebook' };
             const entry = getDDIElement(targetName);
             if (!entry) return { ok: false, reason: 'not-found' };
             const selectedAttrs = Array.isArray(attrs) ? (attrs as unknown[]).filter((a) => typeof a === 'string') as string[] : [];
-            const wantValue = includeValue === undefined ? true : Boolean(includeValue);
+            const wantValue = includeValue === undefined ? false : Boolean(includeValue);
+            const allowExistingFlag = Boolean(allowExisting);
+            try { console.log('[Main] ddi-insert-element', { targetName, wantValue, selectedAttrs, allowExisting: allowExistingFlag }); } catch { /* noop */ }
 
             const path = entry.path && entry.path.length ? entry.path : [targetName];
             let cursor: any = loadedCodebook;
@@ -789,7 +803,61 @@ function setupIPC() {
                 idxPath.push(createdRes.index);
             }
 
-            if (existed) return { ok: false, reason: 'exists' };
+            if (existed) {
+                if (!allowExistingFlag) return { ok: false, reason: 'exists' };
+                const existingAttrs = (cursor && cursor.attributes && typeof cursor.attributes === 'object')
+                    ? cursor.attributes as Record<string, unknown>
+                    : {};
+                const beforeSnapshot = {
+                    value: cursor && 'value' in cursor ? cursor.value : undefined,
+                    attributes: existingAttrs,
+                };
+
+                // Preserve order from the DDI definition when possible
+                const attrOrder = Array.isArray(entry.attributes)
+                    ? entry.attributes.map((a: any) => (a && typeof a.name === 'string') ? a.name : '').filter((n: string) => !!n)
+                    : [];
+                const selectedSet = new Set(selectedAttrs);
+                const nextAttrs: Record<string, string> = {};
+                const added = new Set<string>();
+
+                const addAttr = (name: string) => {
+                    if (!name || added.has(name)) return;
+                    const prev = existingAttrs[name];
+                    nextAttrs[name] = typeof prev === 'string' ? prev : '';
+                    added.add(name);
+                };
+
+                // First, follow the defined attribute order, keeping both existing and newly selected
+                attrOrder.forEach((name) => {
+                    if (name in existingAttrs || selectedSet.has(name)) addAttr(name);
+                });
+                // Then, include any remaining existing attributes not in the order list
+                Object.keys(existingAttrs).forEach((name) => addAttr(name));
+                // Finally, include any remaining selected attributes (if they weren't in the order list)
+                selectedAttrs.forEach((name) => addAttr(name));
+
+                cursor.attributes = nextAttrs;
+                if (wantValue) {
+                    cursor.value = typeof cursor.value === 'string' ? cursor.value : (cursor.value ?? '');
+                }
+                try {
+                    console.log('[Main] merge existing element', {
+                        name: targetName,
+                        before: beforeSnapshot,
+                        after: {
+                            value: cursor && 'value' in cursor ? cursor.value : undefined,
+                            attributes: cursor.attributes,
+                        },
+                    });
+                } catch { /* noop */ }
+                try {
+                    if (mainWindow && !mainWindow.isDestroyed()) {
+                        mainWindow.webContents.send('xmlcodebook', { book: loadedCodebook, expandIdx: idxPath });
+                    }
+                } catch { /* noop */ }
+                return { ok: true, updated: true, path: idxPath };
+            }
 
             try {
                 if (mainWindow && !mainWindow.isDestroyed()) {
@@ -806,8 +874,12 @@ function setupIPC() {
             // Find target and parent
             const target = getNodeByIdxPath(loadedCodebook, pathIdx);
             if (!target.parent || !Array.isArray(target.parent.children) || !target.node) return { ok: false, reason: 'not-found' };
-            // Duplicate node name, empty value
-            const newNode = { name: target.node.name, value: '' };
+            // Duplicate node name; preserve value/attributes if present
+            const newNode: any = { name: target.node.name };
+            if ('value' in target.node) newNode.value = target.node.value ?? '';
+            if (target.node.attributes && typeof target.node.attributes === 'object') {
+                newNode.attributes = { ...(target.node.attributes as Record<string, unknown>) };
+            }
             const insertAt = target.index + 1;
             target.parent.children.splice(insertAt, 0, newNode);
             const newIdxPath = [...pathIdx.slice(0, -1), insertAt];

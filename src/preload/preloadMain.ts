@@ -1907,6 +1907,52 @@ function initTree() {
       renderMetadata();
     });
 
+    const addChildBtn = topToolbar.querySelector('#btnAddChild') as HTMLButtonElement | null;
+    if (addChildBtn && !addChildBtn.dataset.wired) {
+      addChildBtn.dataset.wired = 'true';
+      addChildBtn.addEventListener('click', () => {
+        flushActiveInput();
+        const node = getSelectedNode();
+        const children = allowedChildrenFor(node?.name);
+        coms.sendTo('main', 'openPicker', { mode: 'children', parent: node?.name ?? null, children, allowExisting: false });
+      });
+    }
+    const addAttrBtn = topToolbar.querySelector('#btnAddAttribute') as HTMLButtonElement | null;
+    if (addAttrBtn && !addAttrBtn.dataset.wired) {
+      addAttrBtn.dataset.wired = 'true';
+      addAttrBtn.addEventListener('click', () => {
+        flushActiveInput();
+        const node = getSelectedNode();
+        const available = allowedAttributesFor(node?.name);
+        const selected = node?.attributes && typeof node.attributes === 'object' ? Object.keys(node.attributes) : [];
+        const hasValue = node ? (node.value !== undefined && node.value !== null) : false;
+        const meta = getElementMeta(node?.name);
+        const description = meta && typeof meta === 'object' ? String((meta as any).description ?? (meta as any).label ?? '') : '';
+        const title = getElementLabel(node?.name);
+        try {
+          console.log('[Main] AddAttribute click payload', {
+            element: node?.name,
+            value: node?.value,
+            attributes: node?.attributes,
+            available,
+            selected,
+            hasValue,
+          });
+        } catch { /* noop */ }
+        coms.sendTo('main', 'openPicker', {
+          mode: 'attributes',
+          element: node?.name ?? null,
+          title,
+          description,
+          available,
+          selected,
+          hasValue,
+          allowExisting: true,
+          path: node?.name ? [node.name] : [],
+        });
+      });
+    }
+
     // Wire Add sibling button to duplicate selected node as sibling (handled in main)
     const addSiblingBtn = topToolbar.querySelector('#btnAddSibling') as HTMLButtonElement | null;
     if (addSiblingBtn) {
@@ -2045,6 +2091,68 @@ function initTree() {
     if (!preserveTreeState) treeUiState.delete(container);
     mountAriaTree(container, treeData, handleTreeSelect, state.selectedId || undefined, treeMountOptions());
     renderMetadata();
+  };
+
+  const getSelectedNode = (): NormNode | null => {
+    if (!state.treeRoot || !state.selectedId) return null;
+    const keyPath = state.selectedPath.length ? [...state.selectedPath] : idToPath(state.selectedId);
+    const resolved = resolveNormPath(state.treeRoot, keyPath);
+    return resolved?.node ?? null;
+  };
+
+  const allowedChildrenFor = (name?: string | null): string[] => {
+    if (!name || !state.rawElements) return [];
+    const norm = normalizeName(name);
+    const meta = (state.rawElements as any)[norm] ?? (state.rawElements as any)[name];
+    if (!meta || typeof meta !== 'object') return [];
+    const rawChildren = (meta as any).children ?? (meta as any).subelements ?? (meta as any).elements;
+    if (!rawChildren) return [];
+    if (Array.isArray(rawChildren)) return rawChildren.map((c) => String((c as any)?.name ?? c)).filter(Boolean);
+    if (typeof rawChildren === 'object') return Object.keys(rawChildren);
+    return [];
+  };
+
+  const getElementMeta = (name?: string | null): any | null => {
+    if (!name || !state.rawElements) return null;
+    const norm = normalizeName(name);
+    return (state.rawElements as any)[norm] ?? (state.rawElements as any)[name] ?? null;
+  };
+
+  const getElementLabel = (name?: string | null): string => {
+    if (!name) return '';
+    const norm = normalizeName(name);
+    return state.elements?.[norm] || name;
+  };
+
+  const flushActiveInput = () => {
+    const active = document.activeElement as HTMLElement | null;
+    if (active) {
+      try { active.dispatchEvent(new Event('change', { bubbles: true })); } catch { /* noop */ }
+      try { active.blur(); } catch { /* noop */ }
+    }
+  };
+
+  const allowedAttributesFor = (name?: string | null): Array<{ name: string; description: string }> => {
+    const meta = getElementMeta(name);
+    if (!meta || typeof meta !== 'object') return [];
+    const attrs = (meta as any).attributes;
+    if (!attrs) return [];
+    if (Array.isArray(attrs)) {
+      return attrs.map((a) => {
+        const nm = String((a as any)?.name ?? a ?? '').trim();
+        const desc = String((a as any)?.description ?? (a as any)?.label ?? '').trim();
+        return nm ? { name: nm, description: desc } : null;
+      }).filter(Boolean) as Array<{ name: string; description: string }>;
+    }
+    if (typeof attrs === 'object') {
+      return Object.entries(attrs).map(([k, v]) => {
+        const desc = typeof v === 'object' && v !== null && 'description' in (v as any)
+          ? String((v as any).description ?? '')
+          : '';
+        return { name: k, description: desc };
+      });
+    }
+    return [];
   };
 
   const isDataDscrName = (name?: string | null): boolean => {
@@ -2413,6 +2521,10 @@ function initTree() {
     metaContent.innerHTML = '';
     controlsSlot.innerHTML = '';
 
+    const syncCodebook = () => {
+      try { coms.sendTo('main', 'updateCodebook', state.treeRoot); } catch { /* noop */ }
+    };
+
     if (normRoot) {
       // Helper: build display label based on current mode (name/title/both)
       const makeLabel = (n: string): string => {
@@ -2470,6 +2582,7 @@ function initTree() {
     const apply = () => {
       const newVal = (input as HTMLInputElement | HTMLTextAreaElement).value;
       node.value = newVal.replace(/^\s+/, '').replace(/\s+$/, '');
+      syncCodebook();
     };
     input.addEventListener('change', apply);
     input.addEventListener('blur', apply);
@@ -2478,6 +2591,7 @@ function initTree() {
   } else if (isLeaf) {
     const info = document.createElement('div');
     info.textContent = i18n.t('page.metadata.noTextValue');
+    info.style.fontSize = '0.85rem';
     controls.appendChild(info);
   } else {
     // Parent node selected; details for descendants will be rendered below.
@@ -2499,7 +2613,10 @@ function initTree() {
           const inp = document.createElement('input'); (inp as HTMLInputElement).type = 'text';
           (inp as HTMLInputElement).className = 'form-control';
           (inp as HTMLInputElement).value = av === null || av === undefined ? '' : String(av);
-          (inp as HTMLInputElement).addEventListener('change', () => { (node.attributes as any)[ak] = (inp as HTMLInputElement).value; });
+          (inp as HTMLInputElement).addEventListener('change', () => {
+            (node.attributes as any)[ak] = (inp as HTMLInputElement).value;
+            syncCodebook();
+          });
           table.appendChild(lab); table.appendChild(inp);
         }
         controls.appendChild(table);
