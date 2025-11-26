@@ -39,6 +39,7 @@
 
 html, body {
     font-family: 'Inter', ui-sans-serif, system-ui, -apple-system, 'Segoe UI', Roboto, Helvetica, Arial, 'Noto Sans', 'Liberation Sans', sans-serif;
+    font-size: calc(16px * var(--font-scale, 1));
 }
 
 /* Enforce Inter everywhere in the app (UI, forms, content) */
@@ -49,6 +50,7 @@ body, input, select, textarea, button {
 
 /* Global variables */
 :root {
+    --font-scale: 1;
     --app-background: #cfe6d9;
     --toolbar-height: 40px;
     --tree-width: 250px;
@@ -133,7 +135,7 @@ body.dragging, body.dragging * {
     border: 1px solid var(--border-color, #c9c9c9);
     border-radius: 6px;
     background: #fff;
-    font-size: 14px;
+    font-size: 0.9rem;
     line-height: 1.4;
 }
 
@@ -151,6 +153,6 @@ textarea.form-control {
 /* Small subtitle used for blocks like "Attributes" */
 .meta-subtitle {
     font-weight: 600;
-    font-size: 0.95rem;
+    font-size: 0.9rem;
     margin: 8px 0 6px 0;
 }

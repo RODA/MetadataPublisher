@@ -2,11 +2,11 @@
 
 .custom-checkbox {
   display: inline-block;
-  width: 14px;
-  height: 14px;
+  width: 0.8rem;
+  height: 0.8rem;
   position: relative;
-  top: 2px;
-  left: 2px;
+  top: 0.125rem;
+  left: 0.125rem;
   background-color: #fff;
   border: 1px solid #777777;
   border-radius: 0.1em;
@@ -31,8 +31,8 @@
 }
 
 .custom-checkbox svg {
-  width: calc(100% + 2px);
-  height: calc(100% + 2px);
+  width: calc(100% + 0.125rem);
+  height: calc(100% + 0.125rem);
   fill: none;
   pointer-events: none;
 }

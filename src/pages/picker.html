@@ -12,12 +12,33 @@
   <body>
     <div class="picker">
       <header class="picker__header">
-        <div class="picker__search">
+        <div class="picker__search picker__search-row">
           <input id="searchInput" type="search" placeholder="Type to search for DDI elements..." autocomplete="off" />
           <label class="picker__checkbox picker__checkbox--inline">
             <span id="recommendedFirstMount"></span>
             <span id="recommendedFirstLabel" class="picker__checkbox-label">Recommended first</span>
           </label>
+        </div>
+        <div class="picker__search picker__search-row">
+          <div class="picker__scopes">
+            <span class="picker__scopes-label">Search in:</span>
+            <label class="picker__checkbox picker__checkbox--inline">
+              <span id="scopeTitleMount"></span>
+              <span id="scopeTitleLabel" class="picker__checkbox-label">Title</span>
+            </label>
+            <label class="picker__checkbox picker__checkbox--inline">
+              <span id="scopeDescriptionMount"></span>
+              <span id="scopeDescriptionLabel" class="picker__checkbox-label">Description</span>
+            </label>
+            <label class="picker__checkbox picker__checkbox--inline">
+              <span id="scopeAttributesMount"></span>
+              <span id="scopeAttributesLabel" class="picker__checkbox-label">Attributes</span>
+            </label>
+            <label class="picker__checkbox picker__checkbox--inline">
+              <span id="scopeExamplesMount"></span>
+              <span id="scopeExamplesLabel" class="picker__checkbox-label">Examples</span>
+            </label>
+          </div>
         </div>
       </header>
 

@@ -33,6 +33,11 @@ let setDatasetLoading: (visible: boolean) => void = () => {};
 const I18N_BASE = path.resolve(__dirname);
 let refreshTreeLabelsForLocale: (() => void) | null = null;
 let weightVariableName: string | null = null;
+const FONT_SCALE_KEY = 'mp-font-scale';
+const FONT_SCALE_DEFAULT = 1;
+const FONT_SCALE_MIN = 0.7;
+const FONT_SCALE_MAX = 1.4;
+const FONT_SCALE_STEP = 0.05;
 
 const labelsState: {
   currentVar: string | null;
@@ -1692,11 +1697,12 @@ function initTree() {
     const addSibling = toolbar?.querySelector('#btnAddSibling') as HTMLButtonElement | null;
     const addAttr = toolbar?.querySelector('#btnAddAttribute') as HTMLButtonElement | null;
     const ctrlButtons = slot ? Array.from(slot.querySelectorAll('button')) as HTMLButtonElement[] : [];
-    return { toolbar, slot, addElement, addChild, addSibling, addAttr, ctrlButtons };
+    const deleteNode = slot?.querySelector('#btnDeleteNode') as HTMLButtonElement | null;
+    return { toolbar, slot, addElement, addChild, addSibling, addAttr, deleteNode, ctrlButtons };
   };
 
   const updateToolbarButtons = (codebookLoaded: boolean) => {
-    const { addElement, addChild, addSibling, addAttr, ctrlButtons } = getToolbarButtons();
+    const { addElement, addChild, addSibling, addAttr, deleteNode, ctrlButtons } = getToolbarButtons();
     const canInteract = codebookLoaded && !!state.selectedId;
     const disableAll = () => {
       ctrlButtons.forEach((b) => { b.disabled = true; });
@@ -1708,7 +1714,52 @@ function initTree() {
     }
     ctrlButtons.forEach((b) => { b.disabled = false; });
     [addElement, addChild, addSibling, addAttr].forEach((b) => { if (b) b.disabled = false; });
+    const selectedIsRoot = (state.selectedId === 'root');
+    let selectedRepeatable = true;
+    try {
+      if (state.treeRoot && state.selectedPath) {
+        const resolved = resolveNormPath(state.treeRoot, state.selectedPath.length ? state.selectedPath : []);
+        if (resolved?.node?.name) selectedRepeatable = isRepeatable(normalizeName(String(resolved.node.name)));
+      }
+    } catch { /* noop */ }
+    if (addSibling) addSibling.disabled = addSibling.disabled || selectedIsRoot || !selectedRepeatable;
+    if (deleteNode) deleteNode.disabled = deleteNode.disabled || selectedIsRoot;
   };
+
+  const clampFontScale = (val: number): number => Math.min(FONT_SCALE_MAX, Math.max(FONT_SCALE_MIN, val));
+  let fontScale = FONT_SCALE_DEFAULT;
+  let fontScaleLabel: HTMLSpanElement | null = null;
+
+  const applyFontScale = (val: number, opts?: { persist?: boolean }) => {
+    fontScale = clampFontScale(val);
+    document.documentElement.style.setProperty('--font-scale', String(fontScale));
+    if (fontScaleLabel) fontScaleLabel.textContent = `${Math.round(fontScale * 100)}%`;
+    const shouldPersist = opts?.persist ?? true;
+    if (shouldPersist) {
+      try { localStorage.setItem(FONT_SCALE_KEY, fontScale.toFixed(2)); } catch { /* noop */ }
+      try { ipcRenderer.invoke('set-font-scale', fontScale); } catch { /* noop */ }
+    }
+  };
+
+  const loadFontScale = () => {
+    let stored = FONT_SCALE_DEFAULT;
+    try {
+      const raw = localStorage.getItem(FONT_SCALE_KEY);
+      const parsed = raw ? parseFloat(raw) : NaN;
+      if (!Number.isNaN(parsed)) stored = parsed;
+    } catch { /* noop */ }
+    ipcRenderer.invoke('get-font-scale').then((val) => {
+      const n = typeof val === 'number' ? val : stored;
+      applyFontScale(n, { persist: false });
+    }).catch(() => applyFontScale(stored, { persist: false }));
+  };
+
+  loadFontScale();
+  ipcRenderer.on('fontScaleChanged', (_e, scale: unknown) => {
+    const n = typeof scale === 'number' ? scale : Number(scale);
+    if (!Number.isFinite(n)) return;
+    applyFontScale(n, { persist: false });
+  });
   if (topToolbar) {
     controlsSlot = topToolbar.querySelector('.tree-controls') as HTMLElement | null;
     if (!controlsSlot) {
@@ -1749,6 +1800,28 @@ function initTree() {
         topToolbar.appendChild(btn);
       }
     });
+
+    const fontControls = document.createElement('div');
+    const makeFontButton = (text: string, title: string, delta: number) => {
+      const btn = document.createElement('button');
+      btn.type = 'button';
+      btn.className = 'toolbar-btn-square';
+      btn.textContent = text;
+      btn.title = title;
+      btn.addEventListener('click', () => applyFontScale(fontScale + delta, { persist: true }));
+      return btn;
+    };
+    fontControls.appendChild(makeFontButton('A-', 'Decrease font size', -FONT_SCALE_STEP));
+
+    fontControls.className = 'font-zoom';
+    fontScaleLabel = document.createElement('span');
+    fontScaleLabel.className = 'font-zoom__label';
+    fontControls.appendChild(fontScaleLabel);
+
+    fontControls.appendChild(makeFontButton('A+', 'Increase font size', FONT_SCALE_STEP));
+    topToolbar.appendChild(fontControls);
+    applyFontScale(fontScale, { persist: false });
+
     // Ensure core tree control buttons exist (+, -, up, down)
     const ensureCtrlButton = (id: string, label: string, title: string, onClick: () => void) => {
       let btn = controlsSlot?.querySelector(`#${id}`) as HTMLButtonElement | null;
@@ -2086,6 +2159,15 @@ function initTree() {
   };
 
   if (dropTarget) {
+    const pulse = dropTarget.querySelector('.pulse-icon') as HTMLElement | null;
+    if (pulse) {
+      pulse.tabIndex = 0;
+      const triggerLoadDialog = () => { coms.sendTo('main', 'openLoadDialog'); };
+      pulse.addEventListener('click', (e) => { e.preventDefault(); e.stopPropagation(); triggerLoadDialog(); });
+      pulse.addEventListener('keydown', (e) => {
+        if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); e.stopPropagation(); triggerLoadDialog(); }
+      });
+    }
 
       dropTarget.addEventListener('dragover', (event) => {
         event.preventDefault();
@@ -2427,11 +2509,15 @@ function initTree() {
       const repeatable = isRepeatable(baseName);
 
       const delBtn = document.createElement('button');
+      delBtn.id = 'btnDeleteNode';
       const deleteSiblingLabel = i18n.t('toolbar.deleteSibling');
       delBtn.title = deleteSiblingLabel;
       delBtn.setAttribute('aria-label', deleteSiblingLabel);
       delBtn.textContent = '−';
+      const isRootSelected = state.selectedId === 'root' || (state.selectedPath.length === 0);
+      if (isRootSelected) delBtn.disabled = true;
       delBtn.addEventListener('click', () => {
+        if (isRootSelected) return;
         if (!parent || typeof index !== 'number') return;
         parent.children?.splice(index, 1);
         const treeData = normToTree(state.treeRoot as NormNode, state.elements, state.mode, 'root', []);

@@ -26,6 +26,10 @@ export type SearchOptions = {
     maxResults?: number;
     includeDeprecated?: boolean;
     regex?: boolean;
+    title?: boolean;
+    description?: boolean;
+    attributes?: boolean;
+    examples?: boolean;
 };
 
 export type SearchResult = ElementIndexEntry & { score: number };
@@ -144,6 +148,12 @@ export function buildElementIndex(tree: JsonValue | null, elements: unknown): {
         const includeDeprecated = Boolean(opts?.includeDeprecated);
         const maxResults = Math.max(1, Math.min(opts?.maxResults ?? 25, 200));
         const useRegex = Boolean(opts?.regex);
+        const useTitle = opts?.title !== false;
+        const useDescription = opts?.description !== false;
+        const useAttributes = opts?.attributes !== false;
+        const useExamples = opts?.examples !== false;
+        const anyScopeSelected = useTitle || useDescription || useAttributes || useExamples;
+        const useName = !anyScopeSelected || useTitle;
 
         let regex: RegExp | null = null;
         let q = raw.toLowerCase();
@@ -180,11 +190,11 @@ export function buildElementIndex(tree: JsonValue | null, elements: unknown): {
                 });
             };
 
-            check(entry.name, 6);
-            check(entry.title, 4);
-            check(entry.description, 3);
-            entry.examples.forEach((ex) => check(ex, 2));
-            entry.attributes.forEach((attr) => {
+            if (useName) check(entry.name, 6);
+            if (useTitle) check(entry.title, 4);
+            if (useDescription) check(entry.description, 3);
+            if (useExamples) entry.examples.forEach((ex) => check(ex, 2));
+            if (useAttributes) entry.attributes.forEach((attr) => {
                 check(attr.name, 2);
                 check(attr.description, 1.5);
             });

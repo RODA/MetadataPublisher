@@ -1,10 +1,31 @@
 import { contextBridge, ipcRenderer } from 'electron';
 import { renderutils } from '../library/renderutils';
 
+const clampFontScale = (val: number): number => {
+  const min = 0.7; const max = 1.4;
+  const n = Number(val);
+  if (!Number.isFinite(n)) return 1;
+  return Math.min(max, Math.max(min, n));
+};
+
+const applyFontScale = (val: number) => {
+  const n = clampFontScale(val);
+  document.documentElement.style.setProperty('--font-scale', String(n));
+};
+
+const initFontScale = () => {
+  ipcRenderer.invoke('get-font-scale').then((v) => applyFontScale(typeof v === 'number' ? v : 1)).catch(() => applyFontScale(1));
+  ipcRenderer.on('fontScaleChanged', (_e, v: unknown) => applyFontScale(typeof v === 'number' ? v : Number(v)));
+};
+
 type SearchOptions = {
   maxResults?: number;
   includeDeprecated?: boolean;
   regex?: boolean;
+  title?: boolean;
+  description?: boolean;
+  attributes?: boolean;
+  examples?: boolean;
 };
 
 type SearchResult = any; // keep loose typing for now; main returns ElementIndexEntry + score
@@ -53,7 +74,38 @@ const formatPath = (entry: PickerElement): string => {
   return entry?.name ?? '';
 };
 
+const prettyXml = (raw: string): string => {
+  const str = (raw || '').trim();
+  if (!str.startsWith('<')) return raw;
+  try {
+    const parser = new DOMParser();
+    const doc = parser.parseFromString(str, 'application/xml');
+    if (doc.getElementsByTagName('parsererror').length) return raw;
+    const indentNode = (node: Node, depth: number, out: string[]): void => {
+      const pad = '  '.repeat(depth);
+      const children = Array.from(node.childNodes);
+      if (node.nodeType === Node.ELEMENT_NODE) {
+        const el = node as Element;
+        const attrs = Array.from(el.attributes).map((a) => `${a.name}="${a.value}"`).join(' ');
+        const open = attrs ? `<${el.tagName} ${attrs}>` : `<${el.tagName}>`;
+        out.push(`${pad}${open}`);
+        children.forEach((child) => indentNode(child, depth + 1, out));
+        out.push(`${pad}</${el.tagName}>`);
+      } else if (node.nodeType === Node.TEXT_NODE) {
+        const text = (node.textContent || '').trim();
+        if (text) out.push(`${pad}${text}`);
+      }
+    };
+    const lines: string[] = [];
+    indentNode(doc.documentElement, 0, lines);
+    return lines.join('\n');
+  } catch {
+    return raw;
+  }
+};
+
 window.addEventListener('DOMContentLoaded', () => {
+  initFontScale();
   const api = ddiApi;
 
   const searchInput = document.getElementById('searchInput') as HTMLInputElement | null;
@@ -62,8 +114,18 @@ window.addEventListener('DOMContentLoaded', () => {
   const detailEmptyEl = document.getElementById('detailEmpty') as HTMLDivElement | null;
   const insertBtn = document.getElementById('insertButton') as HTMLButtonElement | null;
   const recommendedMount = document.getElementById('recommendedFirstMount');
+  const scopeTitleMount = document.getElementById('scopeTitleMount');
+  const scopeDescriptionMount = document.getElementById('scopeDescriptionMount');
+  const scopeAttributesMount = document.getElementById('scopeAttributesMount');
+  const scopeExamplesMount = document.getElementById('scopeExamplesMount');
 
   const recommendedChecked = { value: true };
+  const scopeChecked = {
+    title: true,
+    description: true,
+    attributes: true,
+    examples: true,
+  };
   const makeCheckbox = (checked: boolean) => {
     try { return renderutils.makeCheckbox(checked); } catch {
       const cb = document.createElement('div');
@@ -81,7 +143,9 @@ window.addEventListener('DOMContentLoaded', () => {
     recommendedMount.replaceWith(recommendedVisual);
   }
 
-  if (!api || !searchInput || !resultsEl || !detailEl || !detailEmptyEl || !recommendedVisual || !insertBtn) {
+  const scopeMountsReady = scopeTitleMount && scopeDescriptionMount && scopeAttributesMount && scopeExamplesMount;
+
+  if (!api || !searchInput || !resultsEl || !detailEl || !detailEmptyEl || !recommendedVisual || !insertBtn || !scopeMountsReady) {
     console.error('Picker bootstrap failed: missing API or DOM');
     return;
   }
@@ -103,6 +167,53 @@ window.addEventListener('DOMContentLoaded', () => {
       recommendedVisual.setAttribute('data-fill', 'false');
     }
   };
+
+  const scopeLabelEls: Record<keyof typeof scopeChecked, HTMLElement | null> = {
+    title: document.getElementById('scopeTitleLabel'),
+    description: document.getElementById('scopeDescriptionLabel'),
+    attributes: document.getElementById('scopeAttributesLabel'),
+    examples: document.getElementById('scopeExamplesLabel'),
+  };
+  const scopeVisuals: Partial<Record<keyof typeof scopeChecked, HTMLElement>> = {};
+
+  const syncScopeVisual = (key: keyof typeof scopeChecked, el: HTMLElement) => {
+    const on = scopeChecked[key];
+    el.setAttribute('aria-checked', on ? 'true' : 'false');
+    if (on) {
+      el.style.setProperty('background', 'var(--active-color)');
+      el.setAttribute('data-fill', 'true');
+    } else {
+      el.style.setProperty('background', '#fff');
+      el.setAttribute('data-fill', 'false');
+    }
+  };
+
+  const toggleScope = (key: keyof typeof scopeChecked) => {
+    scopeChecked[key] = !scopeChecked[key];
+    const el = document.getElementById(`scope-${key}`) as HTMLElement | null;
+    if (el) syncScopeVisual(key, el);
+    doSearch();
+  };
+
+  const installScopeCheckbox = (key: keyof typeof scopeChecked, mount: HTMLElement | null) => {
+    if (!mount) return;
+    const cb = makeCheckbox(scopeChecked[key]);
+    cb.id = `scope-${key}`;
+    cb.addEventListener('click', () => toggleScope(key));
+    cb.addEventListener('keydown', (ev) => {
+      if (ev.key === ' ' || ev.key === 'Enter') { ev.preventDefault(); toggleScope(key); }
+    });
+    if (mount.parentElement) mount.replaceWith(cb);
+    const label = scopeLabelEls[key];
+    if (label) label.addEventListener('click', () => toggleScope(key));
+    scopeVisuals[key] = cb;
+    syncScopeVisual(key, cb);
+  };
+
+  installScopeCheckbox('title', scopeTitleMount);
+  installScopeCheckbox('description', scopeDescriptionMount);
+  installScopeCheckbox('attributes', scopeAttributesMount);
+  installScopeCheckbox('examples', scopeExamplesMount);
 
   const showToast = (text: string) => {
     const toast = document.createElement('div');
@@ -135,7 +246,10 @@ window.addEventListener('DOMContentLoaded', () => {
       </label>`
     ).join('') || '<div class="picker__muted">No attributes</div>';
 
-    const examples = (entry.examples || []).map((ex) => `<pre class="picker__example">${escapeHTML(ex)}</pre>`).join('') || '<div class="picker__muted">No examples</div>';
+    const examples = (entry.examples || []).map((ex) => {
+      const formatted = prettyXml(ex);
+      return `<pre class="picker__example">${escapeHTML(formatted)}</pre>`;
+    }).join('') || '<div class="picker__muted">No examples</div>';
 
     detailEl.innerHTML = `
       <div class="picker__detail-header">
@@ -218,10 +332,26 @@ window.addEventListener('DOMContentLoaded', () => {
     }
   };
 
+  let selectedRow: HTMLElement | null = null;
+
+  const setSelectedRow = (row: HTMLElement | null, item: PickerElement | null) => {
+    if (selectedRow) {
+      selectedRow.classList.remove('is-selected');
+      selectedRow.removeAttribute('aria-selected');
+    }
+    selectedRow = row;
+    if (selectedRow) {
+      selectedRow.classList.add('is-selected');
+      selectedRow.setAttribute('aria-selected', 'true');
+    }
+    renderDetail(item);
+  };
+
   const renderResults = (list: PickerElement[]) => {
     resultsEl.innerHTML = '';
     if (!list || list.length === 0) {
       resultsEl.innerHTML = '<div class="picker__empty">No results.</div>';
+      selectedRow = null;
       renderDetail(null);
       return;
     }
@@ -252,11 +382,11 @@ window.addEventListener('DOMContentLoaded', () => {
           ${item.deprecated ? '<span class="picker__badge picker__badge--warn">Deprecated</span>' : ''}
         </div>
       `;
-      row.addEventListener('click', () => renderDetail(item));
+      row.addEventListener('click', () => setSelectedRow(row, item));
       frag.appendChild(row);
     });
     resultsEl.appendChild(frag);
-    renderDetail(ordered[0] ?? null);
+    setSelectedRow(resultsEl.firstElementChild as HTMLElement | null, ordered[0] ?? null);
   };
 
   const doSearch = async () => {
@@ -269,7 +399,15 @@ window.addEventListener('DOMContentLoaded', () => {
     }
     resultsEl.innerHTML = '<div class="picker__empty">Searching…</div>';
     try {
-      const opts: SearchOptions = { includeDeprecated: false, maxResults: 50, regex: true };
+      const opts: SearchOptions = {
+        includeDeprecated: false,
+        maxResults: 50,
+        regex: true,
+        title: scopeChecked.title,
+        description: scopeChecked.description,
+        attributes: scopeChecked.attributes,
+        examples: scopeChecked.examples,
+      };
       const res = await api.searchElements(query, opts);
       if (query !== lastQuery) return; // stale
       renderResults(res);

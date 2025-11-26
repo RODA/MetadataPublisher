@@ -686,6 +686,10 @@ function setupIPC() {
                 createPickerWindow();
                 return;
             }
+            if (channel === 'openLoadDialog') {
+                void promptLoadCodebook();
+                return;
+            }
             if (channel === 'updateCodebook') {
                 const payload = args[0];
                 if (payload && typeof payload === 'object') {
@@ -718,6 +722,26 @@ function setupIPC() {
     // Provide fetch endpoint for late windows to retrieve current loaded codebook
     try {
         ipcMain.handle('get-xmlcodebook', () => loadedCodebook);
+        ipcMain.handle('get-font-scale', () => {
+            const raw = settings.get('fontScale');
+            const n = typeof raw === 'number' ? raw : Number(raw);
+            if (!Number.isFinite(n)) return 1;
+            const min = 0.7; const max = 1.4;
+            return Math.min(max, Math.max(min, n));
+        });
+        ipcMain.handle('set-font-scale', (_event, value: unknown) => {
+            const n = typeof value === 'number' ? value : Number(value);
+            if (!Number.isFinite(n)) return 1;
+            const min = 0.7; const max = 1.4;
+            const clamped = Math.min(max, Math.max(min, n));
+            try { settings.set('fontScale', clamped); } catch { /* noop */ }
+            BrowserWindow.getAllWindows().forEach((win) => {
+                if (!win.isDestroyed()) {
+                    try { win.webContents.send('fontScaleChanged', clamped); } catch { /* noop */ }
+                }
+            });
+            return clamped;
+        });
         ipcMain.handle('get-ddi-elements', () => ddielements);
         ipcMain.handle('ddi-search-elements', (_event, query: unknown, opts: unknown) => {
             const q = typeof query === 'string' ? query : '';
@@ -916,6 +940,30 @@ function setupIPC() {
     } catch { /* noop: handler may already be registered in some hot-reload flows */ }
 }
 
+async function promptLoadCodebook(): Promise<void> {
+    if (!mainWindow || mainWindow.isDestroyed()) return;
+    const { canceled, filePaths } = await dialog.showOpenDialog(mainWindow, {
+        title: i18n.t('menu.file.loadtitle'),
+        filters: [
+            {
+                name: i18n.t('menu.file.loadfilter'),
+                extensions: SUPPORTED_CODEBOOK_EXTENSIONS,
+            },
+        ],
+        properties: ['openFile']
+    });
+    if (canceled || !filePaths || filePaths.length === 0) return;
+    try {
+        const filePath = filePaths[0];
+        await loadCodebookFile(filePath);
+    } catch (e: any) {
+        dialog.showErrorBox(
+            i18n.t('messages.load.failed'),
+            String((e && e.message) ? e.message : e)
+        );
+    }
+}
+
 function buildMainMenuTemplate(): MenuItemConstructorOptions[] {
     const fileSubmenu: MenuItemConstructorOptions[] = [
         { // New document (reset)
@@ -934,28 +982,7 @@ function buildMainMenuTemplate(): MenuItemConstructorOptions[] {
         { // Load
             label: i18n.t('menu.file.load'),
             accelerator: 'CommandOrControl+L',
-            click: async () => {
-                const { canceled, filePaths } = await dialog.showOpenDialog(mainWindow, {
-                    title: i18n.t('menu.file.loadtitle'),
-                    filters: [
-                        {
-                            name: i18n.t('menu.file.loadfilter'),
-                            extensions: SUPPORTED_CODEBOOK_EXTENSIONS,
-                        },
-                    ],
-                    properties: ['openFile']
-                });
-                if (canceled || !filePaths || filePaths.length === 0) return;
-                    try {
-                        const filePath = filePaths[0];
-                        await loadCodebookFile(filePath);
-                    } catch (e: any) {
-                    dialog.showErrorBox(
-                        i18n.t('messages.load.failed'),
-                        String((e && e.message) ? e.message : e)
-                    );
-                }
-            }
+            click: async () => { await promptLoadCodebook(); }
         },
         { role: 'quit', label: i18n.t('menu.quit') },
     ];

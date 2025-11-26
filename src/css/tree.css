@@ -93,7 +93,7 @@
 
 .tree__disclosure::before {
   content: '\25B6'; /* ▶ */
-  font-size: 10px;
+  font-size: 0.6rem;
   line-height: 1;
 }
 
@@ -113,4 +113,5 @@
   cursor: pointer;
   min-width: 0;
   flex: 1 1 auto; /* allow label text to shrink/ellipsis instead of shifting indentation */
+  font-size: 0.9rem
 }
