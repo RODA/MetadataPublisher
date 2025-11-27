@@ -2636,7 +2636,13 @@ function initTree() {
       delBtn.addEventListener('click', () => {
         if (isRootSelected) return;
         if (!parent || typeof index !== 'number') return;
+        const snapshot = container ? treeUiState.get(container) : null;
         parent.children?.splice(index, 1);
+        if (snapshot?.expanded) {
+          const nextExpanded = new Set(snapshot.expanded);
+          adjustExpandedAfterDeletion(nextExpanded, keyPath);
+          treeUiState.set(container!, { ...snapshot, expanded: nextExpanded });
+        }
         const treeData = normToTree(state.treeRoot as NormNode, state.elements, state.mode, 'root', []);
         const childCount = parent.children?.length ?? 0;
         let nextPath: number[];
@@ -2883,6 +2889,45 @@ type TreeUiSnapshot = {
 };
 
 const treeUiState = new WeakMap<HTMLElement, TreeUiSnapshot>();
+
+// When a node is deleted, collapse its subtree and shift expanded ids of following siblings
+const adjustExpandedAfterDeletion = (expanded: Set<string>, deletedPath: number[]) => {
+  if (!expanded || !deletedPath.length) return;
+  const toRemove: string[] = [];
+  const toAdd: string[] = [];
+  expanded.forEach((id) => {
+    if (!id.startsWith('root')) return;
+    const parts = id.split('.').slice(1).map((p) => Number(p));
+    if (parts.some((n) => !Number.isInteger(n))) return;
+
+    // Check if the path shares the same parent as the deleted node
+    let sameParent = true;
+    for (let i = 0; i < deletedPath.length - 1; i++) {
+      if (parts[i] !== deletedPath[i]) { sameParent = false; break; }
+    }
+    if (!sameParent) return;
+
+    const delIdx = deletedPath[deletedPath.length - 1];
+
+    // If this id is inside the deleted subtree, drop it
+    if (parts.length >= deletedPath.length && parts[deletedPath.length - 1] === delIdx) {
+      toRemove.push(id);
+      return;
+    }
+
+    // If this id is a sibling that was after the deleted node, shift its index
+    if (parts.length >= deletedPath.length && parts[deletedPath.length - 1] > delIdx) {
+      const newParts = [...parts];
+      newParts[deletedPath.length - 1] -= 1;
+      const newId = 'root' + newParts.map((n) => `.${n}`).join('');
+      toRemove.push(id);
+      toAdd.push(newId);
+    }
+  });
+
+  toRemove.forEach((id) => expanded.delete(id));
+  toAdd.forEach((id) => expanded.add(id));
+};
 
 function mountAriaTree(
   container: HTMLElement,
