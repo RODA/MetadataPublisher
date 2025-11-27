@@ -1,5 +1,8 @@
 import { contextBridge, ipcRenderer } from 'electron';
+import i18n from '../i18n';
 import { renderutils } from '../library/renderutils';
+
+const I18N_BASE = __dirname;
 
 const clampFontScale = (val: number): number => {
   const min = 0.7; const max = 1.4;
@@ -77,6 +80,18 @@ const escapeHTML = (text: string): string =>
   const normalizeAttr = (name: string): string =>
     name.replace(/^xml:/i, 'xml').replace(/[^a-z0-9]+/gi, '').toLowerCase();
 
+  const normalizeName = (name: string): string => {
+    const noNs = name.includes(':') ? (name.split(':').pop() || name) : name;
+    return noNs.replace(/\.\d+$/u, '');
+  };
+
+  const normalizeAttrName = (name: string): string => {
+    const lower = name.toLowerCase();
+    if (lower === 'xmlang' || lower === 'xml:lang') return 'xml:lang';
+    if (lower === 'xsi:schemalocation' || lower === 'schemalocation') return 'schemalocation';
+    return lower.replace(/[^a-z0-9]+/gi, '');
+  };
+
 const loadEntriesByNames = async (names: string[]): Promise<PickerElement[]> => {
   const out: PickerElement[] = [];
   for (const n of names) {
@@ -118,7 +133,20 @@ const prettyXml = (raw: string): string => {
   }
 };
 
+// Initialize i18n
+try {
+  i18n.init(i18n.getLocale(), I18N_BASE);
+} catch { /* noop */ }
+
+ipcRenderer.on('i18nLanguageChanged', (_e, lang: unknown) => {
+  try {
+    i18n.setLocale(String(lang), I18N_BASE);
+    i18n.translateDocument(document, I18N_BASE);
+  } catch { /* noop */ }
+});
+
 window.addEventListener('DOMContentLoaded', () => {
+  try { i18n.translateDocument(document, I18N_BASE); } catch { /* noop */ }
   initFontScale();
   const api = ddiApi;
 
@@ -167,6 +195,7 @@ window.addEventListener('DOMContentLoaded', () => {
   let allowExisting = false;
   let contentToggleEl: HTMLElement | null = null;
   let attrOrder: string[] = [];
+  let globalAttributes: Record<string, any> | null = null;
 
   const syncRecommendedVisual = () => {
     if (recommendedChecked.value) {
@@ -239,6 +268,23 @@ window.addEventListener('DOMContentLoaded', () => {
     }, 1800);
   };
 
+  // After initial wiring, focus search box shortly after window becomes active
+  try {
+    setTimeout(() => {
+      try {
+        searchInput.focus();
+        searchInput.select();
+      } catch { /* noop */ }
+    }, 250);
+  } catch { /* noop */ }
+
+  // Fetch global attribute specs once picker loads
+  ipcRenderer.invoke('get-ddi-global-attributes').then((globals) => {
+    if (globals && typeof globals === 'object') {
+      globalAttributes = globals as Record<string, any>;
+    }
+  }).catch(() => { /* noop */ });
+
   const renderDetail = (entry: PickerElement | null) => {
     selectedElement = entry;
     if (!attrMode) {
@@ -257,18 +303,72 @@ window.addEventListener('DOMContentLoaded', () => {
     }
     insertBtn.disabled = false;
     detailEmptyEl.classList.add('hidden');
-    const attrsHtml = (entry.attributes || []).map((a) =>
-      `<label class="picker__attr">
-        <span class="picker__attr-check" data-attr="${escapeHTML(a.name)}"></span>
-        <span class="picker__attr-name">${escapeHTML(a.name)}</span><br>
-        <span class="picker__attr-desc">${escapeHTML(a.description || '')}</span>
-      </label>`
-    ).join('') || '<div class="picker__muted">No attributes</div>';
+    const noAttrsText = i18n.t('picker.noAttributes', undefined, I18N_BASE);
+    const isRootCodeBook = typeof entry.name === 'string'
+      && normalizeName(entry.name).toLowerCase() === 'codebook';
+    const perElementAttrs = (entry.attributes || []) as PickerAttribute[];
+    let globalSpecs = (!globalAttributes || isRootCodeBook)
+      ? [] as PickerAttribute[]
+      : Object.entries(globalAttributes as Record<string, any>).map(([k, v]) => {
+          let desc = '';
+          if (v && typeof v === 'object' && 'description' in (v as any)) {
+            const raw = (v as any).description;
+            if (Array.isArray(raw)) {
+              desc = raw.map((d: unknown) => (typeof d === 'string' ? d : String(d))).join(' ');
+            } else if (typeof raw === 'string') {
+              desc = raw;
+            }
+          }
+          return { name: k, description: desc } as PickerAttribute;
+        });
 
+    if (globalSpecs.length && perElementAttrs.length) {
+      const perElementNames = new Set(
+        perElementAttrs.map((a) => normalizeAttrName(a.name)),
+      );
+      globalSpecs = globalSpecs.filter(
+        (g) => !perElementNames.has(normalizeAttrName(g.name)),
+      );
+    }
+
+    const renderAttrGroupHtml = (attrs: PickerAttribute[], heading: string): string => {
+      if (!attrs.length) return '';
+      const body = attrs.map((a) =>
+        `<label class="picker__attr">
+          <span class="picker__attr-check" data-attr="${escapeHTML(a.name)}"></span>
+          <span class="picker__attr-name">${escapeHTML(a.name)}</span><br>
+          <span class="picker__attr-desc">${escapeHTML(a.description || '')}</span>
+        </label>`
+      ).join('');
+      return `
+        <div class="picker__section-subtitle">${escapeHTML(heading)}</div>
+        <div class="picker__body">${body}</div>
+      `;
+    };
+
+    const attrsElementHeading = i18n.t('page.metadata.elementAttributes', undefined, I18N_BASE);
+    const attrsGlobalHeading = i18n.t('page.metadata.globalAttributes', undefined, I18N_BASE);
+
+    let attrsHtml = '';
+    attrsHtml += renderAttrGroupHtml(perElementAttrs, attrsElementHeading);
+    if (!isRootCodeBook) {
+      attrsHtml += renderAttrGroupHtml(globalSpecs, attrsGlobalHeading);
+    }
+    if (!attrsHtml.trim()) {
+      attrsHtml = `<div class="picker__muted">${escapeHTML(noAttrsText)}</div>`;
+    }
+
+    const noExamplesText = i18n.t('picker.noExamples', undefined, I18N_BASE);
     const examples = (entry.examples || []).map((ex) => {
       const formatted = prettyXml(ex);
       return `<pre class="picker__example">${escapeHTML(formatted)}</pre>`;
-    }).join('') || '<div class="picker__muted">No examples</div>';
+    }).join('') || `<div class="picker__muted">${escapeHTML(noExamplesText)}</div>`;
+
+    // Reuse scope labels for section headings to avoid duplicate translations
+    const descTitle = i18n.t('picker.scope.description', undefined, I18N_BASE);
+    const attrsTitle = i18n.t('picker.scope.attributes', undefined, I18N_BASE);
+    const examplesTitle = i18n.t('picker.scope.examples', undefined, I18N_BASE);
+    const noDescText = i18n.t('picker.noDescription', undefined, I18N_BASE);
 
     detailEl.innerHTML = `
       <div class="picker__detail-header">
@@ -285,19 +385,19 @@ window.addEventListener('DOMContentLoaded', () => {
       <div class="picker__section">
         <label class="picker__checkbox">
           <span id="contentToggle" class="picker__attr-check"></span>
-          <span class="picker__checkbox-label">This element has editable content</span>
+          <span class="picker__checkbox-label">${escapeHTML(i18n.t('picker.contentToggleLabel', undefined, I18N_BASE))}</span>
         </label>
       </div>
       <div class="picker__section">
-        <div class="picker__section-title">Description</div>
-        <div class="picker__body">${escapeHTML(entry.description || 'No description')}</div>
+        <div class="picker__section-title">${escapeHTML(descTitle)}</div>
+        <div class="picker__body">${escapeHTML(entry.description || noDescText)}</div>
       </div>
       <div class="picker__section">
-        <div class="picker__section-title">Attributes</div>
-        <div class="picker__body">${attrsHtml}</div>
+        <div class="picker__section-title">${escapeHTML(attrsTitle)}</div>
+        ${attrsHtml}
       </div>
       <div class="picker__section">
-        <div class="picker__section-title">Examples</div>
+        <div class="picker__section-title">${escapeHTML(examplesTitle)}</div>
         <div class="picker__body">${examples}</div>
       </div>
     `;
@@ -319,7 +419,6 @@ window.addEventListener('DOMContentLoaded', () => {
         else selectedAttributesNorm.delete(attrNorm);
       };
       cb.addEventListener('click', () => {
-        console.log("CLICK! on attribute");
         const isChecked = cb.getAttribute('aria-checked') === 'true';
         cb.setAttribute('aria-checked', isChecked ? 'false' : 'true');
         sync();
@@ -336,7 +435,7 @@ window.addEventListener('DOMContentLoaded', () => {
     });
     const contentTogglePlaceholder = detailEl.querySelector('#contentToggle') as HTMLElement | null;
     if (contentTogglePlaceholder) {
-      try { console.log('[Picker] content toggle placeholder found'); } catch { /* noop */ }
+      // try { console.log('[Picker] content toggle placeholder found'); } catch { /* noop */ }
       const cb = renderutils.makeCheckbox(includeContent);
       cb.id = 'contentToggle';
       cb.setAttribute('aria-checked', includeContent ? 'true' : 'false');
@@ -391,7 +490,8 @@ window.addEventListener('DOMContentLoaded', () => {
   const renderResults = (list: PickerElement[]) => {
     resultsEl.innerHTML = '';
     if (!list || list.length === 0) {
-      resultsEl.innerHTML = '<div class="picker__empty">No results.</div>';
+      resultsEl.innerHTML = '<div class="picker__empty" data-i18n="picker.noResults"></div>';
+      try { i18n.translateDocument(resultsEl as unknown as Document, I18N_BASE); } catch { /* noop */ }
       selectedRow = null;
       renderDetail(null);
       return;
@@ -438,7 +538,8 @@ window.addEventListener('DOMContentLoaded', () => {
       renderDetail(null);
       return;
     }
-    resultsEl.innerHTML = '<div class="picker__empty">Searching…</div>';
+    resultsEl.innerHTML = '<div class="picker__empty" data-i18n="picker.searching"></div>';
+    try { i18n.translateDocument(resultsEl as unknown as Document, I18N_BASE); } catch { /* noop */ }
     try {
       const opts: SearchOptions = {
         includeDeprecated: false,
@@ -454,7 +555,8 @@ window.addEventListener('DOMContentLoaded', () => {
       renderResults(res);
     } catch (err) {
       console.error(err);
-      resultsEl.innerHTML = '<div class="picker__empty">Search failed.</div>';
+      resultsEl.innerHTML = '<div class="picker__empty" data-i18n="picker.searchFailed"></div>';
+      try { i18n.translateDocument(resultsEl as unknown as Document, I18N_BASE); } catch { /* noop */ }
     }
   };
 
@@ -501,15 +603,15 @@ window.addEventListener('DOMContentLoaded', () => {
       const res = await api.insertElement(selectedElement.name, orderedAttrs, includeContent, allowExisting);
 
       if (res && res.ok) {
-        showToast('Element inserted.');
+        showToast(i18n.t('picker.toast.inserted', undefined, I18N_BASE));
+        try { ipcRenderer.send('send-to', 'main', 'closePicker'); } catch { /* noop */ }
       } else if (res && res.reason === 'exists') {
-        showToast('Element already exists.');
-        // handled upstream; no toast needed
+        showToast(i18n.t('picker.toast.exists', undefined, I18N_BASE));
       } else {
-        showToast('Insert not available yet.');
+        showToast(i18n.t('picker.toast.notAvailable', undefined, I18N_BASE));
       }
     } catch {
-      showToast('Insert failed.');
+      showToast(i18n.t('picker.toast.failed', undefined, I18N_BASE));
     }
   });
 
@@ -589,5 +691,11 @@ window.addEventListener('DOMContentLoaded', () => {
   });
 
   syncRecommendedVisual();
-  resultsEl.innerHTML = '<div class="picker__empty">Type to search for DDI elements (e.g., "sampling", "weight", "universe").</div>';
+  resultsEl.innerHTML = `
+    <div class="picker__empty">
+      <div data-i18n="picker.searchHint.main"></div>
+      <div data-i18n="picker.searchHint.examples"></div>
+    </div>
+  `;
+  try { i18n.translateDocument(resultsEl as unknown as Document, I18N_BASE); } catch { /* noop */ }
 });

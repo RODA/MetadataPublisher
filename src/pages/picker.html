@@ -3,7 +3,7 @@
   <head>
     <meta charset="utf-8" />
     <meta http-equiv="Content-Security-Policy" content="default-src 'self'; style-src 'self' 'unsafe-inline'" />
-    <title>DDI Element Picker</title>
+    <title data-i18n="picker.title">DDI Element Picker</title>
     <link rel="stylesheet" href="../css/global.css" />
     <link rel="stylesheet" href="../css/margins.css" />
     <link rel="stylesheet" href="../css/custom.css" />
@@ -13,30 +13,40 @@
     <div class="picker">
       <header class="picker__header">
         <div class="picker__search picker__search-row">
-          <input id="searchInput" type="search" placeholder="Type to search for DDI elements..." autocomplete="off" />
+          <input
+            id="searchInput"
+            type="search"
+            placeholder="Type to search for DDI elements..."
+            autocomplete="off"
+            data-i18n-attr="placeholder:picker.searchPlaceholder"
+          />
           <label class="picker__checkbox picker__checkbox--inline">
             <span id="recommendedFirstMount"></span>
-            <span id="recommendedFirstLabel" class="picker__checkbox-label">Recommended first</span>
+            <span
+              id="recommendedFirstLabel"
+              class="picker__checkbox-label"
+              data-i18n="picker.recommendedFirst"
+            >Recommended first</span>
           </label>
         </div>
         <div class="picker__search picker__search-row">
           <div class="picker__scopes">
-            <span class="picker__scopes-label">Search in:</span>
+            <span class="picker__scopes-label" data-i18n="picker.searchIn">Search in:</span>
             <label class="picker__checkbox picker__checkbox--inline">
               <span id="scopeTitleMount"></span>
-              <span id="scopeTitleLabel" class="picker__checkbox-label">Title</span>
+              <span id="scopeTitleLabel" class="picker__checkbox-label" data-i18n="picker.scope.title">Title</span>
             </label>
             <label class="picker__checkbox picker__checkbox--inline">
               <span id="scopeDescriptionMount"></span>
-              <span id="scopeDescriptionLabel" class="picker__checkbox-label">Description</span>
+              <span id="scopeDescriptionLabel" class="picker__checkbox-label" data-i18n="picker.scope.description">Description</span>
             </label>
             <label class="picker__checkbox picker__checkbox--inline">
               <span id="scopeAttributesMount"></span>
-              <span id="scopeAttributesLabel" class="picker__checkbox-label">Attributes</span>
+              <span id="scopeAttributesLabel" class="picker__checkbox-label" data-i18n="picker.scope.attributes">Attributes</span>
             </label>
             <label class="picker__checkbox picker__checkbox--inline">
               <span id="scopeExamplesMount"></span>
-              <span id="scopeExamplesLabel" class="picker__checkbox-label">Examples</span>
+              <span id="scopeExamplesLabel" class="picker__checkbox-label" data-i18n="picker.scope.examples">Examples</span>
             </label>
           </div>
         </div>
@@ -49,7 +59,13 @@
         </div>
       </main>
       <footer class="picker__footer">
-        <button id="insertButton" class="picker__primary" type="button" disabled>Insert</button>
+        <button
+          id="insertButton"
+          class="picker__primary"
+          type="button"
+          disabled
+          data-i18n="picker.insertButton"
+        >Insert</button>
       </footer>
     </div>
   </body>

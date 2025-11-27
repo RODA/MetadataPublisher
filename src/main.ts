@@ -44,6 +44,9 @@ let dditree: JsonValue | null = null;
 // Static elements map associated with the DDI structure
 let ddielements: any | null = null;
 
+// Global DDI attributes (from DDIwR::DDIC_global_attributes)
+let ddiglobalAttributes: JsonValue | null = null;
+
 // In-memory search index for DDI elements
 let ddielementIndex: { byName: Map<string, ElementIndexEntry>; search: (query: string, opts?: SearchOptions) => any[] } | null = null;
 // Template child order map: parent name -> array of child names in order
@@ -463,8 +466,10 @@ async function initWebR() {
 
             dditree = bundle.tree;
             ddielements = bundle.elements;
+            ddiglobalAttributes = (bundle as any).global_attributes ?? null;
             rebuildElementIndex();
             broadcastDDIElements();
+            broadcastDDIGlobalAttributes();
         } catch (e) {
             // Non-fatal in case the source file is missing in some environments
         }
@@ -480,6 +485,15 @@ function broadcastDDIElements() {
     try {
         BrowserWindow.getAllWindows().forEach((win) => {
             if (!win.isDestroyed()) win.webContents.send('ddi-elements', ddielements);
+        });
+    } catch { /* noop */ }
+}
+
+function broadcastDDIGlobalAttributes() {
+    if (!ddiglobalAttributes) return;
+    try {
+        BrowserWindow.getAllWindows().forEach((win) => {
+            if (!win.isDestroyed()) win.webContents.send('ddi-global-attributes', ddiglobalAttributes);
         });
     } catch { /* noop */ }
 }
@@ -544,10 +558,17 @@ async function initializeRBackend() {
         try {
             const combined = await nativeRWorker.evalRString('ddi_tree_elements()');
             const bundle = JSON.parse(combined) as DDIBundle;
+            // // Use the shared DDI cache for native R as well
+            // const bundle = await (getOrBuildDDITree(async () => {
+            //     const combined = await nativeRWorker.evalRString('ddi_tree_elements()');
+            //     return JSON.parse(combined) as DDIBundle;
+            // })) as DDIBundle;
             dditree = bundle.tree;
             ddielements = bundle.elements;
+            ddiglobalAttributes = (bundle as any).global_attributes ?? null;
             rebuildElementIndex();
             broadcastDDIElements();
+            broadcastDDIGlobalAttributes();
             finalizeBoot();
             return;
         } catch (error) {
@@ -616,6 +637,11 @@ function createMainWindow() {
 
 function createPickerWindow() {
         if (pickerWindow && !pickerWindow.isDestroyed()) {
+            try {
+                if (mainWindow && !mainWindow.isDestroyed()) {
+                    mainWindow.webContents.send('addCover');
+                }
+            } catch { /* noop */ }
             if (pendingPickerOptions) {
                 try { pickerWindow.webContents.send('pickerOptions', pendingPickerOptions); } catch { /* noop */ }
                 pendingPickerOptions = null;
@@ -641,19 +667,55 @@ function createPickerWindow() {
     });
 
     pickerWindow.on('closed', () => {
+        try {
+            if (mainWindow && !mainWindow.isDestroyed()) {
+                mainWindow.webContents.send('removeCover');
+            }
+        } catch { /* noop */ }
         pickerWindow = null;
     });
 
+    try {
+        if (mainWindow && !mainWindow.isDestroyed()) {
+            mainWindow.webContents.send('addCover');
+        }
+    } catch { /* noop */ }
+
     pickerWindow.loadFile(path.join(__dirname, '../src/pages/picker.html'));
     pickerWindow.webContents.once('did-finish-load', () => {
+        try {
+            // Ensure picker starts in the same language as the main window
+            pickerWindow?.webContents.send('i18nLanguageChanged', i18n.getLocale());
+        } catch { /* noop */ }
         if (pendingPickerOptions) {
             try { pickerWindow?.webContents.send('pickerOptions', pendingPickerOptions); } catch { /* noop */ }
             pendingPickerOptions = null;
         }
+
+        // After content is ready, focus the picker window
+        try {
+            setTimeout(() => {
+                try {
+                    if (pickerWindow && !pickerWindow.isDestroyed()) {
+                        pickerWindow.focus();
+                    }
+                } catch { /* noop */ }
+            }, 200);
+        } catch { /* noop */ }
     });
 
     if (development) {
         pickerWindow.webContents.openDevTools({ mode: 'detach' });
+        // Ensure focus returns to the picker after DevTools opens
+        try {
+            setTimeout(() => {
+                try {
+                    if (pickerWindow && !pickerWindow.isDestroyed()) {
+                        pickerWindow.focus();
+                    }
+                } catch { /* noop */ }
+            }, 400);
+        } catch { /* noop */ }
     }
 
     windowid.pickerWindow = pickerWindow.id;
@@ -698,6 +760,12 @@ function setupIPC() {
                 createPickerWindow();
                 return;
             }
+            if (channel === 'closePicker') {
+                if (pickerWindow && !pickerWindow.isDestroyed()) {
+                    pickerWindow.close();
+                }
+                return;
+            }
             if (channel === 'openLoadDialog') {
                 void promptLoadCodebook();
                 return;
@@ -706,11 +774,6 @@ function setupIPC() {
                 const payload = args[0];
                 if (payload && typeof payload === 'object') {
                     loadedCodebook = payload as JsonValue;
-                    try {
-                        if (mainWindow && !mainWindow.isDestroyed()) {
-                            mainWindow.webContents.send('xmlcodebook', loadedCodebook);
-                        }
-                    } catch { /* noop */ }
                 }
                 return;
             }
@@ -755,6 +818,7 @@ function setupIPC() {
             return clamped;
         });
         ipcMain.handle('get-ddi-elements', () => ddielements);
+        ipcMain.handle('get-ddi-global-attributes', () => ddiglobalAttributes);
         ipcMain.handle('ddi-search-elements', (_event, query: unknown, opts: unknown) => {
             const q = typeof query === 'string' ? query : '';
             const options = (opts && typeof opts === 'object') ? opts as SearchOptions : undefined;
@@ -870,11 +934,22 @@ function setupIPC() {
             // Find target and parent
             const target = getNodeByIdxPath(loadedCodebook, pathIdx);
             if (!target.parent || !Array.isArray(target.parent.children) || !target.node) return { ok: false, reason: 'not-found' };
-            // Duplicate node name; preserve value/attributes if present
+            // Duplicate node name and attribute/value *structure* but clear values
             const newNode: any = { name: target.node.name };
-            if ('value' in target.node) newNode.value = target.node.value ?? '';
+
+            // If original has a text value, create an empty value field
+            if ('value' in target.node) {
+                newNode.value = '';
+            }
+
+            // If original has attributes, copy keys but reset values to empty strings
             if (target.node.attributes && typeof target.node.attributes === 'object') {
-                newNode.attributes = { ...(target.node.attributes as Record<string, unknown>) };
+                const origAttrs = target.node.attributes as Record<string, unknown>;
+                const newAttrs: Record<string, string> = {};
+                Object.keys(origAttrs).forEach((key) => {
+                    newAttrs[key] = '';
+                });
+                newNode.attributes = newAttrs;
             }
             const insertAt = target.index + 1;
             target.parent.children.splice(insertAt, 0, newNode);
@@ -977,6 +1052,32 @@ function setupIPC() {
                 const round3 = (v: number) => Math.round(v * 1000) / 1000;
                 topLeft = round3(topLeft); top = round3(top);
                 try { settings.set('dsSplit', { topLeft, top }); } catch { /* noop */ }
+            }
+        });
+        // Metadata split proportions: top and left as fractions
+        ipcMain.handle('get-meta-split', () => {
+            let top = 0.55, left = 0.5;
+            try {
+                const v = settings.get('metaSplit') as any;
+                if (v && typeof v === 'object') {
+                    const t = Number(v.top);
+                    const l = Number(v.left);
+                    if (!Number.isNaN(t) && t > 0 && t < 1) top = t;
+                    if (!Number.isNaN(l) && l > 0 && l < 1) left = l;
+                }
+            } catch { /* noop */ }
+            return { top, left };
+        });
+        ipcMain.on('set-meta-split', (_event, topFrac: unknown, leftFrac: unknown) => {
+            let top = Number(topFrac);
+            let left = Number(leftFrac);
+            if (
+                Number.isFinite(top) && Number.isFinite(left) &&
+                top > 0 && top < 1 && left > 0 && left < 1
+            ) {
+                const round3 = (v: number) => Math.round(v * 1000) / 1000;
+                top = round3(top); left = round3(left);
+                try { settings.set('metaSplit', { top, left }); } catch { /* noop */ }
             }
         });
         // Settings fetchers

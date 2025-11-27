@@ -184,7 +184,14 @@ env$ddi_tree_elements <- function() {
     jsonlite::toJSON(
         list(
             tree = make_DDI_tree()
-            , elements = get("DDIC", envir = DDIwR::getEnv())
+            , elements = get(
+                "DDIC"
+                , envir = DDIwR::getEnv()
+            )
+            , global_attributes = get(
+                "DDIC_global_attributes"
+                , envir = DDIwR::getEnv()
+            )
         )
         , auto_unbox = TRUE
     )

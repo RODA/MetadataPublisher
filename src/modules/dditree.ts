@@ -5,7 +5,7 @@ import * as crypto from 'crypto';
 
 export type JsonPrimitive = string | number | boolean | null;
 export type JsonValue = JsonPrimitive | JsonValue[] | { [k: string]: JsonValue };
-export type DDIBundle = { tree: JsonValue; elements: JsonValue };
+export type DDIBundle = { tree: JsonValue; elements: JsonValue; global_attributes?: JsonValue };
 
 type Meta = {
     signature: string;
@@ -27,6 +27,10 @@ function metaPath() {
 
 function elementsPath() {
     return path.join(cacheDir(), 'elements.json');
+}
+
+function globalAttributesPath() {
+    return path.join(cacheDir(), 'global_attributes.json');
 }
 
 export function computeSignature(): string {
@@ -52,19 +56,28 @@ function loadFromCache(expectedSig: string): JsonValue | DDIBundle | null {
         const metaRaw = fs.readFileSync(metaPath(), 'utf8');
         const meta = JSON.parse(metaRaw) as Meta;
         if (meta.signature !== expectedSig) return null;
-        const raw = fs.readFileSync(treePath(), 'utf8');
-        const parsed = JSON.parse(raw) as JsonValue;
+        const rawTree = fs.readFileSync(treePath(), 'utf8');
+        const parsedTree = JSON.parse(rawTree) as JsonValue;
         // If elements.json exists, return a bundle
         try {
             const eraw = fs.readFileSync(elementsPath(), 'utf8');
             const elements = JSON.parse(eraw) as JsonValue;
-            try { console.log(`[DDITreeCache] Loaded cached tree+elements from: ${cacheDir()}`); } catch {}
-            return { tree: parsed, elements } as DDIBundle;
+            let globalAttributes: JsonValue | undefined;
+            try {
+                const graw = fs.readFileSync(globalAttributesPath(), 'utf8');
+                globalAttributes = JSON.parse(graw) as JsonValue;
+            } catch {
+                // optional file; ignore if missing for backward compatibility
+            }
+            try {
+                console.log(`[DDITreeCache] Loaded cached tree+elements${globalAttributes ? '+global_attributes' : ''} from: ${cacheDir()}`);
+            } catch {}
+            return { tree: parsedTree, elements, global_attributes: globalAttributes } as DDIBundle;
         } catch {
             // no elements file – return only tree for backward compatibility
         }
         try { console.log(`[DDITreeCache] Loaded cached tree from: ${treePath()}`); } catch {}
-        return parsed;
+        return parsedTree;
     } catch {
         return null;
     }
@@ -74,8 +87,12 @@ function saveToCache(sig: string, payload: JsonValue | DDIBundle) {
     try {
         fs.mkdirSync(cacheDir(), { recursive: true });
         if (isBundle(payload)) {
-            fs.writeFileSync(treePath(), JSON.stringify((payload as DDIBundle).tree), 'utf8');
-            fs.writeFileSync(elementsPath(), JSON.stringify((payload as DDIBundle).elements), 'utf8');
+            const bundle = payload as DDIBundle;
+            fs.writeFileSync(treePath(), JSON.stringify(bundle.tree), 'utf8');
+            fs.writeFileSync(elementsPath(), JSON.stringify(bundle.elements), 'utf8');
+            if (bundle.global_attributes !== undefined) {
+                fs.writeFileSync(globalAttributesPath(), JSON.stringify(bundle.global_attributes), 'utf8');
+            }
         } else {
             fs.writeFileSync(treePath(), JSON.stringify(payload as JsonValue), 'utf8');
             // Best-effort: if an old elements.json exists, leave it as-is
@@ -86,6 +103,11 @@ function saveToCache(sig: string, payload: JsonValue | DDIBundle) {
             if (isBundle(payload)) {
                 console.log(`[DDITreeCache] Saved tree to: ${treePath()}`);
                 console.log(`[DDITreeCache] Saved elements to: ${elementsPath()}`);
+                try {
+                    if ((payload as DDIBundle).global_attributes !== undefined) {
+                        console.log(`[DDITreeCache] Saved global_attributes to: ${globalAttributesPath()}`);
+                    }
+                } catch {}
             } else {
                 console.log(`[DDITreeCache] Saved tree to: ${treePath()}`);
             }

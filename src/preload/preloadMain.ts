@@ -443,6 +443,127 @@ function initDatasetSplitters() {
   });
 }
 
+function ensureMetaSplitSettings() {
+  if (metaSplitSettingsLoaded) return;
+  metaSplitSettingsLoaded = true;
+  try {
+    ipcRenderer.invoke('get-meta-split').then((v: any) => {
+      if (v && typeof v === 'object') {
+        const t = Number(v.top);
+        const l = Number(v.left);
+        if (Number.isFinite(t) && t > 0 && t < 1) metaLeafSplitState.global = t;
+        if (Number.isFinite(l) && l > 0 && l < 1) metaLeafBottomSplitState.global = l;
+        const leaf = document.querySelector('.meta-leaf') as HTMLElement | null;
+        if (leaf) {
+          const topFrac = metaLeafSplitState.global ?? 0.55;
+          const rect = leaf.getBoundingClientRect();
+          const totalH = rect.height || 1;
+          const topPx = Math.round(totalH * topFrac);
+          leaf.style.setProperty('--meta-leaf-top-height', `${topPx}px`);
+          const bottom = leaf.querySelector('.meta-leaf-bottom') as HTMLElement | null;
+          if (bottom) {
+            const leftFrac = metaLeafBottomSplitState.global ?? 0.5;
+            const rectB = bottom.getBoundingClientRect();
+            const totalW = rectB.width || 1;
+            const leftPx = Math.round(totalW * leftFrac);
+            bottom.style.setProperty('--meta-leaf-left-width', `${leftPx}px`);
+          }
+        }
+      }
+    }).catch(() => {});
+  } catch { /* noop */ }
+}
+
+function initLeafSplitter(container: HTMLElement, splitter: HTMLElement, key: string) {
+  const MIN_TOP = 120;
+  const MIN_BOTTOM = 160;
+  ensureMetaSplitSettings();
+  let frac = typeof metaLeafSplitState[key] === 'number' ? metaLeafSplitState[key] : 0.55;
+
+  const applyFromFrac = () => {
+    const rect = container.getBoundingClientRect();
+    const total = rect.height || 1;
+    const maxTop = Math.max(MIN_TOP, total - MIN_BOTTOM);
+    const topPx = Math.min(maxTop, Math.max(MIN_TOP, total * frac));
+    container.style.setProperty('--meta-leaf-top-height', `${Math.round(topPx)}px`);
+  };
+
+  applyFromFrac();
+  window.addEventListener('resize', applyFromFrac);
+
+  let dragging = false;
+  const onMove = (e: MouseEvent) => {
+    if (!dragging) return;
+    const rect = container.getBoundingClientRect();
+    const y = e.clientY - rect.top;
+    const maxTop = Math.max(MIN_TOP, rect.height - MIN_BOTTOM);
+    const topPx = Math.min(maxTop, Math.max(MIN_TOP, y));
+    container.style.setProperty('--meta-leaf-top-height', `${Math.round(topPx)}px`);
+    if (rect.height > 0) {
+      frac = topPx / rect.height;
+      metaLeafSplitState[key] = frac;
+      const leftFrac = metaLeafBottomSplitState[key] ?? 0.5;
+      try { ipcRenderer.send('set-meta-split', frac, leftFrac); } catch { /* noop */ }
+    }
+  };
+  const endDrag = () => {
+    dragging = false;
+    window.removeEventListener('mousemove', onMove);
+    window.removeEventListener('mouseup', endDrag);
+  };
+  splitter.addEventListener('mousedown', (e) => {
+    dragging = true;
+    window.addEventListener('mousemove', onMove);
+    window.addEventListener('mouseup', endDrag);
+    e.preventDefault();
+  });
+}
+
+function initLeafBottomSplitter(container: HTMLElement, splitter: HTMLElement, key: string) {
+  const MIN_LEFT = 160;
+  const MIN_RIGHT = 160;
+  ensureMetaSplitSettings();
+  let frac = typeof metaLeafBottomSplitState[key] === 'number' ? metaLeafBottomSplitState[key] : 0.5;
+
+  const applyFromFrac = () => {
+    const rect = container.getBoundingClientRect();
+    const total = rect.width || 1;
+    const maxLeft = Math.max(MIN_LEFT, total - MIN_RIGHT);
+    const leftPx = Math.min(maxLeft, Math.max(MIN_LEFT, total * frac));
+    container.style.setProperty('--meta-leaf-left-width', `${Math.round(leftPx)}px`);
+  };
+
+  applyFromFrac();
+  window.addEventListener('resize', applyFromFrac);
+
+  let dragging = false;
+  const onMove = (e: MouseEvent) => {
+    if (!dragging) return;
+    const rect = container.getBoundingClientRect();
+    const x = e.clientX - rect.left;
+    const maxLeft = Math.max(MIN_LEFT, rect.width - MIN_RIGHT);
+    const leftPx = Math.min(maxLeft, Math.max(MIN_LEFT, x));
+    container.style.setProperty('--meta-leaf-left-width', `${Math.round(leftPx)}px`);
+    if (rect.width > 0) {
+      frac = leftPx / rect.width;
+      metaLeafBottomSplitState[key] = frac;
+      const topFrac = metaLeafSplitState[key] ?? 0.55;
+      try { ipcRenderer.send('set-meta-split', topFrac, frac); } catch { /* noop */ }
+    }
+  };
+  const endDrag = () => {
+    dragging = false;
+    window.removeEventListener('mousemove', onMove);
+    window.removeEventListener('mouseup', endDrag);
+  };
+  splitter.addEventListener('mousedown', (e) => {
+    dragging = true;
+    window.addEventListener('mousemove', onMove);
+    window.addEventListener('mouseup', endDrag);
+    e.preventDefault();
+  });
+}
+
 type VariableCategories = {
   values?: unknown;
   labels?: unknown;
@@ -539,6 +660,36 @@ const normalizeSummaryValues = (src: unknown): (string | null)[] => {
     if (Number.isNaN(num)) return String(value);
     return String(num);
   });
+};
+
+const prettyXmlExample = (raw: string): string => {
+  const str = (raw || '').trim();
+  if (!str.startsWith('<')) return raw;
+  try {
+    const parser = new DOMParser();
+    const doc = parser.parseFromString(str, 'application/xml');
+    if (doc.getElementsByTagName('parsererror').length) return raw;
+    const indentNode = (node: Node, depth: number, out: string[]): void => {
+      const pad = '  '.repeat(depth);
+      const children = Array.from(node.childNodes);
+      if (node.nodeType === Node.ELEMENT_NODE) {
+        const el = node as Element;
+        const attrs = Array.from(el.attributes).map((a) => `${a.name}="${a.value}"`).join(' ');
+        const open = attrs ? `<${el.tagName} ${attrs}>` : `<${el.tagName}>`;
+        out.push(`${pad}${open}`);
+        children.forEach((child) => indentNode(child, depth + 1, out));
+        out.push(`${pad}</${el.tagName}>`);
+      } else if (node.nodeType === Node.TEXT_NODE) {
+        const text = (node.textContent || '').trim();
+        if (text) out.push(`${pad}${text}`);
+      }
+    };
+    const lines: string[] = [];
+    indentNode(doc.documentElement, 0, lines);
+    return lines.join('\n');
+  } catch {
+    return raw;
+  }
 };
 
 const normalizeOutputText = (src: unknown): string | null => {
@@ -1695,33 +1846,39 @@ function initTree() {
     const addElement = toolbar?.querySelector('#btnAddElement') as HTMLButtonElement | null;
     const addChild = toolbar?.querySelector('#btnAddChild') as HTMLButtonElement | null;
     const addSibling = toolbar?.querySelector('#btnAddSibling') as HTMLButtonElement | null;
-    const addAttr = toolbar?.querySelector('#btnAddAttribute') as HTMLButtonElement | null;
     const ctrlButtons = slot ? Array.from(slot.querySelectorAll('button')) as HTMLButtonElement[] : [];
     const deleteNode = slot?.querySelector('#btnDeleteNode') as HTMLButtonElement | null;
-    return { toolbar, slot, addElement, addChild, addSibling, addAttr, deleteNode, ctrlButtons };
+    return { toolbar, slot, addElement, addChild, addSibling, deleteNode, ctrlButtons };
   };
 
   const updateToolbarButtons = (codebookLoaded: boolean) => {
-    const { addElement, addChild, addSibling, addAttr, deleteNode, ctrlButtons } = getToolbarButtons();
+    const { addElement, addChild, addSibling, deleteNode, ctrlButtons } = getToolbarButtons();
     const canInteract = codebookLoaded && !!state.selectedId;
     const disableAll = () => {
       ctrlButtons.forEach((b) => { b.disabled = true; });
-      [addElement, addChild, addSibling, addAttr].forEach((b) => { if (b) b.disabled = true; });
+      [addElement, addChild, addSibling].forEach((b) => { if (b) b.disabled = true; });
     };
     if (!codebookLoaded || !canInteract) {
       disableAll();
       return;
     }
     ctrlButtons.forEach((b) => { b.disabled = false; });
-    [addElement, addChild, addSibling, addAttr].forEach((b) => { if (b) b.disabled = false; });
+    [addElement, addChild, addSibling].forEach((b) => { if (b) b.disabled = false; });
     const selectedIsRoot = (state.selectedId === 'root');
     let selectedRepeatable = true;
+    let hasAllowedChildren = true;
     try {
       if (state.treeRoot && state.selectedPath) {
         const resolved = resolveNormPath(state.treeRoot, state.selectedPath.length ? state.selectedPath : []);
-        if (resolved?.node?.name) selectedRepeatable = isRepeatable(normalizeName(String(resolved.node.name)));
+        if (resolved?.node?.name) {
+          const baseName = String(resolved.node.name);
+          selectedRepeatable = isRepeatable(normalizeName(baseName));
+          const allowedKids = allowedChildrenFor(baseName);
+          hasAllowedChildren = Array.isArray(allowedKids) && allowedKids.length > 0;
+        }
       }
     } catch { /* noop */ }
+    if (addChild) addChild.disabled = addChild.disabled || !hasAllowedChildren;
     if (addSibling) addSibling.disabled = addSibling.disabled || selectedIsRoot || !selectedRepeatable;
     if (deleteNode) deleteNode.disabled = deleteNode.disabled || selectedIsRoot;
   };
@@ -1767,38 +1924,54 @@ function initTree() {
       controlsSlot.className = 'tree-controls';
       topToolbar.appendChild(controlsSlot);
     }
-    // Add "Add element" button next to existing controls
+
+    // Add group with label "Add:" and four buttons
+    let addGroup = topToolbar.querySelector('.toolbar-add-group') as HTMLDivElement | null;
+    if (!addGroup) {
+      addGroup = document.createElement('div');
+      addGroup.className = 'toolbar-add-group';
+      const addLabel = document.createElement('span');
+      addLabel.className = 'toolbar-add-label';
+      addLabel.setAttribute('data-i18n', 'toolbar.addLabel');
+      addLabel.textContent = i18n.t('toolbar.addLabel');
+      addGroup.appendChild(addLabel);
+      topToolbar.appendChild(addGroup);
+    }
+
     let addBtn = topToolbar.querySelector('#btnAddElement') as HTMLButtonElement | null;
     if (!addBtn) {
       addBtn = document.createElement('button');
       addBtn.id = 'btnAddElement';
       addBtn.type = 'button';
       addBtn.className = 'toolbar-btn-wide';
-      addBtn.textContent = 'Add element';
-      addBtn.disabled = true;
-      addBtn.addEventListener('click', () => {
-        coms.sendTo('main', 'openPicker');
-      });
-      topToolbar.appendChild(addBtn);
+      addGroup.appendChild(addBtn);
     }
+    addBtn.textContent = i18n.t('toolbar.addElement');
+    addBtn.title = i18n.t('toolbar.addElement');
+    addBtn.setAttribute('data-i18n', 'toolbar.addElement');
+    addBtn.disabled = true;
+    addBtn.addEventListener('click', () => {
+      coms.sendTo('main', 'openPicker');
+    });
     // Mode buttons (placeholders)
-    const modeButtons: Array<{ id: string; label: string; title: string }> = [
-      { id: 'btnAddChild', label: 'Add child', title: 'Add child' },
-      { id: 'btnAddSibling', label: 'Add sibling', title: 'Add sibling' },
-      { id: 'btnAddAttribute', label: 'Add attribute', title: 'Add attribute' },
+    const modeButtons: Array<{ id: string; label: string; title: string; i18nKey: string }> = [
+      { id: 'btnAddChild', label: 'Child', title: 'Add child', i18nKey: 'toolbar.addChild' },
+      { id: 'btnAddSibling', label: 'Sibling', title: 'Add sibling', i18nKey: 'toolbar.addSibling' },
     ];
     modeButtons.forEach((def) => {
       let btn = topToolbar.querySelector(`#${def.id}`) as HTMLButtonElement | null;
+      const label = i18n.t(def.i18nKey as any);
       if (!btn) {
         btn = document.createElement('button');
         btn.id = def.id;
         btn.type = 'button';
         btn.className = 'toolbar-btn-wide';
-        btn.textContent = def.label;
-        btn.title = def.title;
         btn.disabled = true;
-        topToolbar.appendChild(btn);
+        addGroup.appendChild(btn);
       }
+      btn.textContent = label;
+      btn.title = label;
+      btn.setAttribute('data-i18n', def.i18nKey);
     });
 
     const fontControls = document.createElement('div');
@@ -1917,42 +2090,6 @@ function initTree() {
         coms.sendTo('main', 'openPicker', { mode: 'children', parent: node?.name ?? null, children, allowExisting: false });
       });
     }
-    const addAttrBtn = topToolbar.querySelector('#btnAddAttribute') as HTMLButtonElement | null;
-    if (addAttrBtn && !addAttrBtn.dataset.wired) {
-      addAttrBtn.dataset.wired = 'true';
-      addAttrBtn.addEventListener('click', () => {
-        flushActiveInput();
-        const node = getSelectedNode();
-        const available = allowedAttributesFor(node?.name);
-        const selected = node?.attributes && typeof node.attributes === 'object' ? Object.keys(node.attributes) : [];
-        const hasValue = node ? (node.value !== undefined && node.value !== null) : false;
-        const meta = getElementMeta(node?.name);
-        const description = meta && typeof meta === 'object' ? String((meta as any).description ?? (meta as any).label ?? '') : '';
-        const title = getElementLabel(node?.name);
-        try {
-          console.log('[Main] AddAttribute click payload', {
-            element: node?.name,
-            value: node?.value,
-            attributes: node?.attributes,
-            available,
-            selected,
-            hasValue,
-          });
-        } catch { /* noop */ }
-        coms.sendTo('main', 'openPicker', {
-          mode: 'attributes',
-          element: node?.name ?? null,
-          title,
-          description,
-          available,
-          selected,
-          hasValue,
-          allowExisting: true,
-          path: node?.name ? [node.name] : [],
-        });
-      });
-    }
-
     // Wire Add sibling button to duplicate selected node as sibling (handled in main)
     const addSiblingBtn = topToolbar.querySelector('#btnAddSibling') as HTMLButtonElement | null;
     if (addSiblingBtn) {
@@ -2030,6 +2167,7 @@ function initTree() {
     mode: 'both' as LabelMode,
     elements: undefined as ElementsIndex,
     rawElements: undefined as RawElements,
+    globalAttributes: undefined as Record<string, any> | undefined,
     lastPayload: null as JsonValue | null,
     treeRoot: null as NormNode | null,
     selectedId: 'root' as string | null,
@@ -2118,6 +2256,25 @@ function initTree() {
     return (state.rawElements as any)[norm] ?? (state.rawElements as any)[name] ?? null;
   };
 
+  const getGlobalAttributeSpecs = (): Array<{ name: string; description: string }> => {
+    const meta = state.globalAttributes;
+    if (!meta || typeof meta !== 'object') return [];
+    const out: Array<{ name: string; description: string }> = [];
+    for (const [k, v] of Object.entries(meta as Record<string, any>)) {
+      let desc = '';
+      if (typeof v === 'object' && v !== null && 'description' in (v as any)) {
+        const raw = (v as any).description;
+        if (Array.isArray(raw)) {
+          desc = raw.map((d: unknown) => (typeof d === 'string' ? d : String(d))).join(' ');
+        } else if (typeof raw === 'string') {
+          desc = raw;
+        }
+      }
+      out.push({ name: k, description: desc });
+    }
+    return out;
+  };
+
   const getElementLabel = (name?: string | null): string => {
     if (!name) return '';
     const norm = normalizeName(name);
@@ -2132,6 +2289,29 @@ function initTree() {
     }
   };
 
+  const normalizeAttrName = (name: string): string => {
+    const lower = name.toLowerCase();
+    if (lower === 'xmlang' || lower === 'xml:lang') return 'xml:lang';
+    if (lower === 'xsi:schemalocation' || lower === 'schemalocation') return 'schemalocation';
+    return lower.replace(/[^a-z0-9]+/gi, '');
+  };
+
+  const findExistingAttrKey = (attrs: Record<string, unknown>, specName: string): string | null => {
+    const targetNorm = normalizeAttrName(specName);
+    let exact: string | null = null;
+    let normalizedMatch: string | null = null;
+    for (const key of Object.keys(attrs)) {
+      if (key === specName) {
+        exact = key;
+        break;
+      }
+      if (!normalizedMatch && normalizeAttrName(key) === targetNorm) {
+        normalizedMatch = key;
+      }
+    }
+    return exact ?? normalizedMatch;
+  };
+
   const allowedAttributesFor = (name?: string | null): Array<{ name: string; description: string }> => {
     const meta = getElementMeta(name);
     if (!meta || typeof meta !== 'object') return [];
@@ -2139,7 +2319,10 @@ function initTree() {
     if (!attrs) return [];
     if (Array.isArray(attrs)) {
       return attrs.map((a) => {
-        const nm = String((a as any)?.name ?? a ?? '').trim();
+        const rawName = String((a as any)?.name ?? a ?? '').trim();
+        let nm = rawName;
+        if (!nm && typeof a === 'string') nm = a;
+        if (!nm) return null;
         const desc = String((a as any)?.description ?? (a as any)?.label ?? '').trim();
         return nm ? { name: nm, description: desc } : null;
       }).filter(Boolean) as Array<{ name: string; description: string }>;
@@ -2464,8 +2647,21 @@ function initTree() {
   };
   if (DEBUG_LABELS) console.log('[Labels] fetching DDI elements...');
   ipcRenderer.invoke('get-ddi-elements').then((elements) => applyElements(elements)).catch(() => {});
+  // Fetch global attribute specs (shared across elements, excluding root codeBook)
+  ipcRenderer.invoke('get-ddi-global-attributes').then((globals) => {
+    if (globals && typeof globals === 'object') {
+      state.globalAttributes = globals as Record<string, any>;
+    }
+  }).catch(() => {});
   // Also react to a broadcast once main finishes boot and computes elements
   coms.on('ddi-elements', (elements: unknown) => applyElements(elements));
+  // React to broadcast of global attribute specs
+  coms.on('ddi-global-attributes', (globals: unknown) => {
+    if (globals && typeof globals === 'object') {
+      state.globalAttributes = globals as Record<string, any>;
+      rerenderTreeWithElements();
+    }
+  });
 
   // 2) Also listen for a later broadcast
   coms.on('xmlcodebook', (book: unknown) => render(book));
@@ -2518,6 +2714,7 @@ function initTree() {
     if (!node) return;
     if (AVOID_DATA_DSCR && isDataDscrName(node.name)) return;
 
+    const prevScroll = metaContent ? metaContent.scrollTop : 0;
     metaContent.innerHTML = '';
     controlsSlot.innerHTML = '';
 
@@ -2535,91 +2732,373 @@ function initTree() {
       };
 
       // Helper: display-friendly attribute name mapping
-      const displayAttr = (k: string): string => (k === 'xmlang' ? 'xml:lang' : k);
+      const displayAttr = (k: string) => {
+        const norm = normalizeAttrName(k);
+        if (norm === normalizeAttrName('xml:lang')) {
+          return 'xml:lang';
+        }
+        if (norm === normalizeAttrName('xsi:schemaLocation')) {
+          return 'xsi:schemaLocation';
+        }
+        return k;
+      };
+
+      const renderTopValueEditor = (target: NormNode, container: HTMLElement) => {
+        Array.from(container.querySelectorAll('.meta-leaf-value-grid, .meta-leaf-no-value')).forEach((el) => el.remove());
+        const hasValueNow = target.value !== undefined && target.value !== null;
+        const anchor = container.querySelector('.meta-leaf-attrs-title, .meta-leaf-attrs-grid') as HTMLElement | null;
+        if (hasValueNow) {
+          const grid = document.createElement('div');
+          grid.className = 'form-grid meta-leaf-value-grid';
+
+          const label = document.createElement('div');
+          label.className = 'form-label';
+          label.setAttribute('data-i18n', 'page.metadata.content');
+          label.textContent = i18n.t('page.metadata.content');
+          grid.appendChild(label);
+
+          const rawValue = target.value === null || target.value === undefined ? '' : String(target.value);
+          const currentStr = rawValue.replace(/^\s+/, '').replace(/\s+$/, '');
+          const needsTextarea = currentStr.length > 60 || /\r|\n/.test(currentStr);
+          const input = document.createElement(needsTextarea ? 'textarea' : 'input');
+          if (input instanceof HTMLTextAreaElement) {
+            input.rows = 7;
+          } else {
+            (input as HTMLInputElement).type = 'text';
+          }
+          (input as HTMLInputElement | HTMLTextAreaElement).className = 'form-control';
+          (input as HTMLInputElement | HTMLTextAreaElement).value = currentStr;
+          const apply = () => {
+            const newVal = (input as HTMLInputElement | HTMLTextAreaElement).value;
+            target.value = newVal.replace(/^\s+/, '').replace(/\s+$/, '');
+            syncCodebook();
+          };
+          input.addEventListener('change', apply);
+          input.addEventListener('blur', apply);
+          grid.appendChild(input);
+          if (anchor && anchor.parentElement === container) {
+            container.insertBefore(grid, anchor);
+          } else {
+            container.appendChild(grid);
+          }
+        } else {
+          const info = document.createElement('div');
+          info.className = 'meta-leaf-no-value';
+          // info.textContent = i18n.t('page.metadata.noTextValue');
+          // info.style.fontSize = '0.85rem';
+          if (anchor && anchor.parentElement === container) {
+            container.insertBefore(info, anchor);
+          } else {
+            container.appendChild(info);
+          }
+        }
+      };
+
+      const renderTopAttributesGrid = (target: NormNode, container: HTMLElement) => {
+        // Clear any previous attributes title/grid
+        Array.from(container.querySelectorAll('.meta-leaf-attrs-title, .meta-leaf-attrs-grid')).forEach((el) => el.remove());
+        if (!target.attributes || typeof target.attributes !== 'object') return;
+        const attrs = target.attributes as Record<string, unknown>;
+        const keys = Object.keys(attrs);
+        if (!keys.length) return;
+
+        const isRootCodeBook = typeof target.name === 'string'
+          && normalizeName(target.name).toLowerCase() === 'codebook';
+        const perElementSpecs = allowedAttributesFor(target.name);
+        let globalSpecs = isRootCodeBook ? [] : getGlobalAttributeSpecs();
+
+        if (globalSpecs.length && perElementSpecs.length) {
+          const perElementNames = new Set(
+            perElementSpecs.map((s) => normalizeAttrName(s.name)),
+          );
+          globalSpecs = globalSpecs.filter(
+            (g) => !perElementNames.has(normalizeAttrName(g.name)),
+          );
+        }
+
+        const pushOrderedKeys = (specs: Array<{ name: string; description: string }>, bucket: string[]) => {
+          specs.forEach((a) => {
+            const matchKey = findExistingAttrKey(attrs, a.name);
+            if (matchKey && !bucket.includes(matchKey)) bucket.push(matchKey);
+          });
+        };
+
+        const elementKeysOrdered: string[] = [];
+        const globalKeysOrdered: string[] = [];
+
+        pushOrderedKeys(perElementSpecs, elementKeysOrdered);
+        pushOrderedKeys(globalSpecs, globalKeysOrdered);
+
+        // Any remaining attributes that weren't covered by specs
+        keys.forEach((ak) => {
+          if (!elementKeysOrdered.includes(ak) && !globalKeysOrdered.includes(ak)) {
+            // If this key matches a known global spec, treat it as global; otherwise element-scoped
+            const normKey = normalizeAttrName(ak);
+            const isGlobal = globalSpecs.some((g) => normalizeAttrName(g.name) === normKey);
+            (isGlobal ? globalKeysOrdered : elementKeysOrdered).push(ak);
+          }
+        });
+
+        const renderGroup = (groupKeys: string[], labelText: string) => {
+          if (!groupKeys.length) return;
+          const attrsTitle = document.createElement('div');
+          attrsTitle.className = 'meta-subtitle meta-leaf-attrs-title';
+          attrsTitle.textContent = labelText;
+          container.appendChild(attrsTitle);
+
+          const table = document.createElement('div');
+          table.className = 'form-grid meta-leaf-attrs-grid';
+
+          groupKeys.forEach((ak) => {
+            const av = attrs[ak];
+            const lab = document.createElement('div');
+            lab.textContent = displayAttr(String(ak));
+            lab.className = 'form-label';
+            const inp = document.createElement('input'); (inp as HTMLInputElement).type = 'text';
+            (inp as HTMLInputElement).className = 'form-control';
+            (inp as HTMLInputElement).value = av === null || av === undefined ? '' : String(av);
+            (inp as HTMLInputElement).addEventListener('change', () => {
+              (target.attributes as any)[ak] = (inp as HTMLInputElement).value;
+              syncCodebook();
+            });
+            table.appendChild(lab); table.appendChild(inp);
+          });
+
+          container.appendChild(table);
+        };
+
+        // Render per-element attributes first
+        renderGroup(
+          elementKeysOrdered,
+          i18n.t('page.metadata.elementAttributes'),
+        );
+        // Then render global attributes separately (for non-root elements)
+        if (!isRootCodeBook && globalKeysOrdered.length) {
+          renderGroup(
+            globalKeysOrdered,
+            i18n.t('page.metadata.globalAttributes'),
+          );
+        }
+      };
 
       // Title
-      const title = document.createElement('h1');
+      const title = document.createElement('h3');
       const displayPath = namePath.length > 1 ? namePath.slice(1) : namePath;
       const own = displayPath[displayPath.length - 1] || '';
       title.textContent = FULL_PATH_RENDERING
         ? displayPath.map(makeLabel).join(' / ')
         : makeLabel(own);
       title.style.margin = '12px';
-      metaContent.appendChild(title);
-
-      const controls = document.createElement('div');
-      controls.style.margin = '0 12px 12px 12px';
+      // Title will be appended into the top pane so that value editor and attributes share the same scrollable area.
 
       const isLeaf = !node.children || node.children.length === 0;
       const hasValue = node.value !== undefined && node.value !== null;
 
-      // Leaf value editor
-      if (isLeaf && hasValue) {
-        // grid row: label | control
-        const grid = document.createElement('div');
-        grid.className = 'form-grid';
+      // Layout containers for element metadata (used for all nodes)
+      let leafTop: HTMLElement | null = null;
+      let leafBottomLeft: HTMLElement | null = null;
+      let leafBottomRight: HTMLElement | null = null;
+      const leaf = document.createElement('div');
+      leaf.className = 'meta-leaf';
+      const topPane = document.createElement('div');
+      topPane.className = 'meta-leaf-top';
+      const splitter = document.createElement('div');
+      splitter.className = 'meta-leaf-splitter';
+      const bottom = document.createElement('div');
+      bottom.className = 'meta-leaf-bottom';
+      const bottomLeft = document.createElement('div');
+      bottomLeft.className = 'meta-leaf-bottom-left';
+      const bottomSplit = document.createElement('div');
+      bottomSplit.className = 'meta-leaf-bottom-splitter';
+      const bottomRight = document.createElement('div');
+      bottomRight.className = 'meta-leaf-bottom-right';
+      bottom.appendChild(bottomLeft);
+      bottom.appendChild(bottomSplit);
+      bottom.appendChild(bottomRight);
+      leaf.appendChild(topPane);
+      leaf.appendChild(splitter);
+      leaf.appendChild(bottom);
+      metaContent.appendChild(leaf);
+      // Now that topPane exists, place the title at the top of it
+      topPane.appendChild(title);
+      leafTop = topPane;
+      leafBottomLeft = bottomLeft;
+      leafBottomRight = bottomRight;
+      const leafKey = 'global';
+      initLeafSplitter(leaf, splitter, leafKey);
+      initLeafBottomSplitter(bottom, bottomSplit, leafKey);
 
-        const label = document.createElement('div');
-        label.className = 'form-label';
-        label.setAttribute('data-i18n', 'page.metadata.content');
-        label.textContent = i18n.t('page.metadata.content');
-        grid.appendChild(label);
+      const controls = document.createElement('div');
+      controls.style.margin = '0 12px 12px 12px';
 
-        const rawValue = node.value === null || node.value === undefined ? '' : String(node.value);
-
-        // Trim leading/trailing whitespace
-        const currentStr = rawValue.replace(/^\s+/, '').replace(/\s+$/, '');
-
-        const needsTextarea = currentStr.length > 60 || /\r|\n/.test(currentStr);
-        const input = document.createElement(needsTextarea ? 'textarea' : 'input');
-        if (input instanceof HTMLTextAreaElement) {
-          input.rows = 7;
-        } else {
-          (input as HTMLInputElement).type = 'text';
-        }
-        (input as HTMLInputElement | HTMLTextAreaElement).className = 'form-control';
-        (input as HTMLInputElement | HTMLTextAreaElement).value = currentStr;
-    const apply = () => {
-      const newVal = (input as HTMLInputElement | HTMLTextAreaElement).value;
-      node.value = newVal.replace(/^\s+/, '').replace(/\s+$/, '');
-      syncCodebook();
-    };
-    input.addEventListener('change', apply);
-    input.addEventListener('blur', apply);
-    grid.appendChild(input);
-    controls.appendChild(grid);
-  } else if (isLeaf) {
-    const info = document.createElement('div');
-    info.textContent = i18n.t('page.metadata.noTextValue');
-    info.style.fontSize = '0.85rem';
-    controls.appendChild(info);
-  } else {
-    // Parent node selected; details for descendants will be rendered below.
-  }
+      // Value editor (if this element has a text value)
+      renderTopValueEditor(node, controls);
 
       // Attributes editor for the selected node
       if (node.attributes && typeof node.attributes === 'object') {
-        const attrsTitle = document.createElement('div');
-        attrsTitle.className = 'meta-subtitle';
-        attrsTitle.setAttribute('data-i18n', 'page.metadata.attributes');
-        attrsTitle.textContent = i18n.t('page.metadata.attributes');
-        controls.appendChild(attrsTitle);
-        const table = document.createElement('div');
-        table.className = 'form-grid';
-        for (const [ak, av] of Object.entries(node.attributes)) {
-          const lab = document.createElement('div');
-          lab.textContent = displayAttr(String(ak));
-          lab.className = 'form-label';
-          const inp = document.createElement('input'); (inp as HTMLInputElement).type = 'text';
-          (inp as HTMLInputElement).className = 'form-control';
-          (inp as HTMLInputElement).value = av === null || av === undefined ? '' : String(av);
-          (inp as HTMLInputElement).addEventListener('change', () => {
-            (node.attributes as any)[ak] = (inp as HTMLInputElement).value;
-            syncCodebook();
-          });
-          table.appendChild(lab); table.appendChild(inp);
+        renderTopAttributesGrid(node, controls);
+      }
+
+      // Enrich with DDI description, attributes, and examples (like picker)
+      const elementMeta = getElementMeta(node.name);
+      if (leafBottomLeft && leafBottomRight) {
+        // Description (left)
+        const descBody = document.createElement('div');
+        descBody.className = 'meta-leaf-description';
+        const descText = elementMeta && typeof (elementMeta as any).description === 'string'
+          ? String((elementMeta as any).description)
+          : '';
+        descBody.textContent = descText || i18n.t('picker.noDescription', undefined, I18N_BASE);
+        leafBottomLeft.appendChild(descBody);
+
+        // Spec-style controls (right)
+        // Content toggle
+        const contentRow = document.createElement('label');
+        contentRow.className = 'picker__checkbox picker__checkbox--inline';
+        const contentCb = renderutils.makeCheckbox(hasValue);
+        contentCb.setAttribute('aria-checked', hasValue ? 'true' : 'false');
+        contentRow.appendChild(contentCb);
+        const contentLabel = document.createElement('span');
+        contentLabel.className = 'picker__checkbox-label';
+        contentLabel.textContent = i18n.t('picker.contentToggleLabel', undefined, I18N_BASE);
+        contentRow.appendChild(contentLabel);
+        leafBottomRight.appendChild(contentRow);
+
+        const applyContentToggle = () => {
+          try {
+            const pane = document.querySelector('.meta-leaf-bottom-right') as HTMLElement | null;
+            if (pane) pendingMetaLeafScroll = pane.scrollTop;
+          } catch { /* noop */ }
+          const on = contentCb.getAttribute('aria-checked') === 'true';
+          if (on) {
+            if (node.value === undefined || node.value === null) node.value = '';
+          } else if ('value' in node) {
+            delete (node as any).value;
+          }
+          renderTopValueEditor(node, controls);
+          syncCodebook();
+        };
+        contentCb.addEventListener('click', (ev) => {
+          ev.stopPropagation();
+          const isOn = contentCb.getAttribute('aria-checked') === 'true';
+          contentCb.setAttribute('aria-checked', isOn ? 'false' : 'true');
+          applyContentToggle();
+        });
+        contentLabel.addEventListener('click', (e) => {
+          e.preventDefault();
+          contentCb.click();
+        });
+
+        const attrsSpecWrap = document.createElement('div');
+        const allowedAttrs = allowedAttributesFor(node.name);
+        let globalSpecs = (!node.name || normalizeName(node.name).toLowerCase() === 'codebook')
+          ? []
+          : getGlobalAttributeSpecs();
+        if (globalSpecs.length && allowedAttrs.length) {
+          const perElementNames = new Set(
+            allowedAttrs.map((a) => normalizeAttrName(a.name)),
+          );
+          globalSpecs = globalSpecs.filter(
+            (g) => !perElementNames.has(normalizeAttrName(g.name)),
+          );
         }
-        controls.appendChild(table);
+        const existingAttrs = (node.attributes && typeof node.attributes === 'object')
+          ? (node.attributes as Record<string, unknown>)
+          : {};
+        const renderAttrSpecGroup = (group: Array<{ name: string; description: string }>, groupLabelKey: string) => {
+          if (!group.length) return;
+          const groupTitle = document.createElement('div');
+          groupTitle.className = 'meta-leaf-section-title';
+          groupTitle.style.marginTop = '10px';
+          groupTitle.textContent = i18n.t(groupLabelKey);
+          attrsSpecWrap.appendChild(groupTitle);
+
+          group.forEach((attr) => {
+            const row = document.createElement('div');
+            row.className = 'meta-leaf-attr-row';
+
+            const label = document.createElement('label');
+            label.className = 'picker__checkbox picker__checkbox--inline';
+            const existingKey = findExistingAttrKey(existingAttrs, attr.name);
+            const hasAttr = !!existingKey;
+            const cb = renderutils.makeCheckbox(hasAttr);
+            cb.setAttribute('aria-checked', hasAttr ? 'true' : 'false');
+            label.appendChild(cb);
+            const nameSpan = document.createElement('span');
+            nameSpan.className = 'picker__checkbox-label meta-leaf-attr-name';
+            nameSpan.textContent = displayAttr(attr.name);
+            label.appendChild(nameSpan);
+            row.appendChild(label);
+
+            const applyAttrToggle = () => {
+              try {
+                const pane = document.querySelector('.meta-leaf-bottom-right') as HTMLElement | null;
+                if (pane) pendingMetaLeafScroll = pane.scrollTop;
+              } catch { /* noop */ }
+              if (!node.attributes || typeof node.attributes !== 'object') node.attributes = {};
+              const targetAttrs = node.attributes as Record<string, unknown>;
+              const on = cb.getAttribute('aria-checked') === 'true';
+              if (on) {
+                // When turning on, normalize to the spec name so future lookups are consistent
+                const key = findExistingAttrKey(targetAttrs, attr.name) ?? attr.name;
+                if (!(key in targetAttrs)) targetAttrs[key] = '';
+              } else {
+                const key = findExistingAttrKey(targetAttrs, attr.name);
+                if (key && key in targetAttrs) delete targetAttrs[key];
+              }
+              renderTopAttributesGrid(node, controls);
+              syncCodebook();
+            };
+            cb.addEventListener('click', (ev) => {
+              ev.stopPropagation();
+              const isOn = cb.getAttribute('aria-checked') === 'true';
+              cb.setAttribute('aria-checked', isOn ? 'false' : 'true');
+              applyAttrToggle();
+            });
+            label.addEventListener('click', (e) => {
+              e.preventDefault();
+              cb.click();
+            });
+
+            if (attr.description) {
+              const desc = document.createElement('div');
+              desc.className = 'meta-leaf-attr-desc';
+              desc.textContent = attr.description;
+              row.appendChild(desc);
+            }
+            attrsSpecWrap.appendChild(row);
+          });
+        };
+
+        // Element attributes first, then global attributes (for non-root elements)
+        renderAttrSpecGroup(allowedAttrs, 'page.metadata.elementAttributes');
+        if (globalSpecs.length) {
+          renderAttrSpecGroup(globalSpecs, 'page.metadata.globalAttributes');
+        }
+        leafBottomRight.appendChild(attrsSpecWrap);
+
+        // Examples
+        const examplesTitle = document.createElement('div');
+        examplesTitle.className = 'meta-leaf-section-title';
+        examplesTitle.style.marginTop = '10px';
+        examplesTitle.textContent = i18n.t('picker.scope.examples', undefined, I18N_BASE);
+        leafBottomRight.appendChild(examplesTitle);
+        const examples = elementMeta && Array.isArray((elementMeta as any).examples)
+          ? (elementMeta as any).examples as string[]
+          : [];
+        if (!examples.length) {
+          const none = document.createElement('div');
+          none.className = 'meta-leaf-description';
+          none.textContent = i18n.t('picker.noExamples', undefined, I18N_BASE);
+          leafBottomRight.appendChild(none);
+        } else {
+          examples.forEach((ex) => {
+            const pre = document.createElement('pre');
+            pre.className = 'meta-leaf-spec-example';
+            pre.textContent = prettyXmlExample(ex);
+            leafBottomRight.appendChild(pre);
+          });
+        }
       }
 
       const baseName = normalizeName(String(node.name || ''));
@@ -2691,99 +3170,25 @@ function initTree() {
       });
       controlsSlot.appendChild(upBtn); controlsSlot.appendChild(dnBtn);
 
-      metaContent.appendChild(controls);
+      if (leafTop) {
+        leafTop.appendChild(controls);
+      } else {
+        metaContent.appendChild(controls);
+      }
 
-      // If the selected node is a parent, render a readable editor for all descendants
-      if (node.children && node.children.length) {
-
-        const subtreeContainer = document.createElement('div');
-        subtreeContainer.style.margin = '0 12px 24px 12px';
-        metaContent.appendChild(subtreeContainer);
-
-        const renderAttributes = (n: NormNode, parentEl: HTMLElement) => {
-          if (!n.attributes || typeof n.attributes !== 'object') return;
-          const attrsTitle = document.createElement('div');
-          attrsTitle.className = 'meta-subtitle';
-          attrsTitle.setAttribute('data-i18n', 'page.metadata.attributes');
-          attrsTitle.textContent = i18n.t('page.metadata.attributes');
-          parentEl.appendChild(attrsTitle);
-          const grid = document.createElement('div');
-          grid.className = 'form-grid';
-          for (const [ak, av] of Object.entries(n.attributes)) {
-            const lab = document.createElement('div');
-            lab.textContent = displayAttr(String(ak));
-            lab.className = 'form-label';
-            const inp = document.createElement('input');
-            (inp as HTMLInputElement).type = 'text';
-            (inp as HTMLInputElement).className = 'form-control';
-            (inp as HTMLInputElement).value = av === null || av === undefined ? '' : String(av);
-            (inp as HTMLInputElement).addEventListener('change', () => { (n.attributes as any)[ak] = (inp as HTMLInputElement).value; });
-            grid.appendChild(lab); grid.appendChild(inp);
-          }
-          parentEl.appendChild(grid);
-        };
-
-        const renderValue = (n: NormNode, parentEl: HTMLElement) => {
-          const rawValue = n.value === null || n.value === undefined ? '' : String(n.value);
-          const currentStr = rawValue.replace(/^\s+/, '').replace(/\s+$/, '');
-          const needsTextarea = currentStr.length > 60 || /\r|\n/.test(currentStr);
-          const grid = document.createElement('div'); grid.className = 'form-grid';
-          const lab = document.createElement('div'); lab.className = 'form-label'; lab.setAttribute('data-i18n', 'page.metadata.content'); lab.textContent = i18n.t('page.metadata.content');
-          const input = document.createElement(needsTextarea ? 'textarea' : 'input');
-          if (input instanceof HTMLTextAreaElement) input.rows = 7; else (input as HTMLInputElement).type = 'text';
-          (input as HTMLInputElement | HTMLTextAreaElement).className = 'form-control';
-          (input as HTMLInputElement | HTMLTextAreaElement).value = currentStr;
-          const apply = () => {
-            const newVal = (input as HTMLInputElement | HTMLTextAreaElement).value;
-            n.value = newVal.replace(/^\s+/, '').replace(/\s+$/, '');
-          };
-          input.addEventListener('change', apply); input.addEventListener('blur', apply);
-          grid.appendChild(lab); grid.appendChild(input);
-          parentEl.appendChild(grid);
-        };
-
-        const renderDeep = (n: NormNode, pathNames: string[], level: number) => {
-          if (AVOID_DATA_DSCR && isDataDscrName(n.name)) return;
-          const section = document.createElement('section');
-          const hTag = `h${Math.min(level, 6)}` as keyof HTMLElementTagNameMap;
-          const heading = document.createElement(hTag);
-
-          // const labelPath = pathNames.map(makeLabel).join(' / ');
-          // heading.textContent = labelPath;
-          // heading.style.margin = '18px 0 8px 0';
-          // section.appendChild(heading);
-
-          // Only leaves show their full path; intermediates show only their own label
-          const isLeafNode = !n.children || n.children.length === 0;
-          const fullPath = pathNames.map(makeLabel).join(' / ');
-          const ownLabel = makeLabel(pathNames[pathNames.length - 1]);
-          heading.textContent = FULL_PATH_RENDERING ? fullPath : ownLabel;
-          heading.style.margin = '18px 0 8px 0';
-          section.appendChild(heading);
-
-          // Append parent section first so order is parent -> children
-          subtreeContainer.appendChild(section);
-
-          // If this node has a value, show it
-          if (typeof n.value !== 'undefined' && n.value !== null) renderValue(n, section);
-          // Show attributes (if any)
-          renderAttributes(n, section);
-
-          // Recurse into children (pre-order traversal)
-          if (n.children && n.children.length) {
-            for (const child of n.children) {
-              renderDeep(child, pathNames.concat([child.name]), level + 1);
-            }
-          }
-        };
-
-        for (const child of node.children) {
-          if (AVOID_DATA_DSCR && isDataDscrName(child.name)) continue;
-          renderDeep(child, [child.name], 2);
-        }
-        const bottomSpacer = document.createElement('div');
-        bottomSpacer.className = 'metadata-end-spacer';
-        metaContent.appendChild(bottomSpacer);
+      if (pendingMetaLeafScroll !== null) {
+        window.requestAnimationFrame(() => {
+          try {
+            const pane = document.querySelector('.meta-leaf-bottom-right') as HTMLElement | null;
+            if (pane) pane.scrollTop = pendingMetaLeafScroll!;
+          } catch { /* noop */ }
+        });
+        pendingMetaLeafScroll = null;
+      } else if (prevScroll && metaContent) {
+        // Preserve general metadata scroll when possible
+        window.requestAnimationFrame(() => {
+          try { metaContent!.scrollTop = prevScroll; } catch { /* noop */ }
+        });
       }
 
       return; // handled normalized path
@@ -2871,6 +3276,10 @@ let datasetSelectionKindGlobal: 'editor' | 'variable' | null = null;
 let datasetSelectedVariableGlobal: string | null = null;
 let varsLoading = false;
 let varsPrefetchPromise: Promise<void> | null = null;
+let pendingMetaLeafScroll: number | null = null;
+const metaLeafSplitState: { [id: string]: number } = {};
+const metaLeafBottomSplitState: { [id: string]: number } = {};
+let metaSplitSettingsLoaded = false;
 
 const resetVariableCache = () => {
   cachedVariableNamesGlobal = null;
