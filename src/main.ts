@@ -774,7 +774,7 @@ function setupIPC() {
             const selectedAttrs = Array.isArray(attrs) ? (attrs as unknown[]).filter((a) => typeof a === 'string') as string[] : [];
             const wantValue = includeValue === undefined ? false : Boolean(includeValue);
             const allowExistingFlag = Boolean(allowExisting);
-            try { console.log('[Main] ddi-insert-element', { targetName, wantValue, selectedAttrs, allowExisting: allowExistingFlag }); } catch { /* noop */ }
+            // console.log('[Main] ddi-insert-element', { targetName, wantValue, selectedAttrs, allowExisting: allowExistingFlag });
 
             const path = entry.path && entry.path.length ? entry.path : [targetName];
             let cursor: any = loadedCodebook;
@@ -841,21 +841,17 @@ function setupIPC() {
                 if (wantValue) {
                     cursor.value = typeof cursor.value === 'string' ? cursor.value : (cursor.value ?? '');
                 }
-                try {
-                    console.log('[Main] merge existing element', {
-                        name: targetName,
-                        before: beforeSnapshot,
-                        after: {
-                            value: cursor && 'value' in cursor ? cursor.value : undefined,
-                            attributes: cursor.attributes,
-                        },
-                    });
-                } catch { /* noop */ }
-                try {
-                    if (mainWindow && !mainWindow.isDestroyed()) {
-                        mainWindow.webContents.send('xmlcodebook', { book: loadedCodebook, expandIdx: idxPath });
-                    }
-                } catch { /* noop */ }
+                // console.log('[Main] merge existing element', {
+                //     name: targetName,
+                //     before: beforeSnapshot,
+                //     after: {
+                //         value: cursor && 'value' in cursor ? cursor.value : undefined,
+                //         attributes: cursor.attributes,
+                //     },
+                // });
+                if (mainWindow && !mainWindow.isDestroyed()) {
+                    mainWindow.webContents.send('xmlcodebook', { book: loadedCodebook, expandIdx: idxPath });
+                }
                 return { ok: true, updated: true, path: idxPath };
             }
 
