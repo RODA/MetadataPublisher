@@ -107,30 +107,29 @@
 }
 
 .tree__label {
-  white-space: nowrap;
-  overflow: hidden;
-  text-overflow: ellipsis;
   cursor: pointer;
   min-width: 0;
   flex: 1 1 auto; /* allow label text to shrink/ellipsis instead of shifting indentation */
   font-size: 0.9rem;
+  position: relative; /* anchor for superscript badge */
 }
 
-.tree__label[data-repeatable="true"]::after {
+.tree__label-text {
+  display: inline-block;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  max-width: 100%;
+}
+
+.tree__label[data-repeatable="true"]::before {
   content: 'R';
-  margin-left: 1px;
-  font-size: 0.65em;
+  position: absolute;
+  left: -0.6em;
+  top: -0.25em;
+  font-size: 0.7em;
   line-height: 1;
   color: #943a4e;
   font-weight: 700;
-  vertical-align: super;
-}
-
-.tree__badge--repeatable {
-  margin-left: 1px;
-  font-size: 0.65em;
-  line-height: 1;
-  color: #943a4e;
-  font-weight: 700;
-  vertical-align: super;
+  pointer-events: none;
 }

@@ -2872,7 +2872,10 @@ function initTree() {
       disclosure.className = 'tree__disclosure' + (hasChildren ? '' : ' is-leaf');
       const text = document.createElement('span');
       text.className = 'tree__label';
-      text.textContent = formatElementLabel(node.name);
+      const textInner = document.createElement('span');
+      textInner.className = 'tree__label-text';
+      textInner.textContent = formatElementLabel(node.name);
+      text.appendChild(textInner);
       if (isRepeatable(normalizeName(node.name))) {
         text.dataset.repeatable = 'true';
       }
@@ -4863,7 +4866,10 @@ function mountAriaTree(
     disclosure.className = 'tree__disclosure' + (hasChildren ? '' : ' is-leaf');
     const label = document.createElement('span');
     label.className = 'tree__label';
-    label.textContent = node.label;
+    const labelText = document.createElement('span');
+    labelText.className = 'tree__label-text';
+    labelText.textContent = node.label;
+    label.appendChild(labelText);
     if (node.repeatable) label.dataset.repeatable = 'true';
     row.appendChild(disclosure);
     row.appendChild(label);

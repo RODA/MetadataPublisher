@@ -912,16 +912,19 @@ window.addEventListener('DOMContentLoaded', () => {
       disc.className = 'tree__disclosure' + (hasChildren ? '' : ' is-leaf');
       const label = document.createElement('span');
       label.className = 'tree__label';
+      const labelText = document.createElement('span');
+      labelText.className = 'tree__label-text';
       // Picker tree: follow global label mode (names / titles / both)
       const title = localizedCodebookTitle(name, undefined);
       const repeatableFlag = isRepeatableElement(normalizeName(name));
       if (treeLabelMode === 'name') {
-        label.textContent = name;
+        labelText.textContent = name;
       } else if (treeLabelMode === 'title') {
-        label.textContent = title || name;
+        labelText.textContent = title || name;
       } else {
-        label.textContent = title ? `${name}: ${title}` : name;
+        labelText.textContent = title ? `${name}: ${title}` : name;
       }
+      label.appendChild(labelText);
       if (repeatableFlag) label.dataset.repeatable = 'true';
 
       row.appendChild(disc);
