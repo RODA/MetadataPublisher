@@ -24,7 +24,7 @@
      inkscape:deskcolor="#d1d1d1"
      inkscape:document-units="mm"
      inkscape:zoom="0.78871032"
-     inkscape:cx="202.22887"
+     inkscape:cx="201.59493"
      inkscape:cy="365.78702"
      inkscape:window-width="1392"
      inkscape:window-height="1212"
@@ -40,17 +40,17 @@
      id="layer1"
      transform="translate(-51.726041,-51.726041)">
     <circle
-       style="fill:none;fill-opacity:1;stroke:#ce3b09;stroke-width:3.96875;stroke-linecap:round;stroke-dasharray:none;stroke-opacity:1"
+       style="fill:none;fill-opacity:1;stroke:#943a4e;stroke-width:3.96875;stroke-linecap:round;stroke-dasharray:none;stroke-opacity:1"
        id="path1"
        cx="74.300995"
        cy="74.300995"
        r="18" />
     <path
-       style="fill:none;fill-opacity:1;stroke:#ce3b09;stroke-width:3.96875;stroke-linecap:round;stroke-dasharray:none;stroke-opacity:1"
+       style="fill:none;fill-opacity:1;stroke:#943a4e;stroke-width:3.96875;stroke-linecap:round;stroke-dasharray:none;stroke-opacity:1"
        d="m 67.926804,67.926804 12.74838,12.748382"
        id="path3" />
     <path
-       style="fill:none;fill-opacity:1;stroke:#ce3b09;stroke-width:3.96875;stroke-linecap:round;stroke-dasharray:none;stroke-opacity:1"
+       style="fill:none;fill-opacity:1;stroke:#943a4e;stroke-width:3.96875;stroke-linecap:round;stroke-dasharray:none;stroke-opacity:1"
        d="M 80.675186,67.926805 67.926804,80.675185"
        id="path4" />
   </g>

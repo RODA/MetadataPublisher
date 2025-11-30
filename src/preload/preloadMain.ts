@@ -27,6 +27,7 @@ let DEBUG_LABELS = false;
 let AVOID_DATA_DSCR = true;
 let labelsArea: HTMLElement | null = null;
 let statsArea: HTMLElement | null = null;
+let docArea: HTMLElement | null = null;
 let metaArea: HTMLElement | null = null;
 let metaContent: HTMLElement | null = null;
 let setDatasetLoading: (visible: boolean) => void = () => {};
@@ -38,6 +39,95 @@ const FONT_SCALE_DEFAULT = 1;
 const FONT_SCALE_MIN = 0.7;
 const FONT_SCALE_MAX = 1.4;
 const FONT_SCALE_STEP = 0.05;
+let docLayoutInitialized = false;
+let ensureDocLayout: (() => void) | null = null;
+let renderDocPlaceholder: (() => void) | null = null;
+type DocMetaAttrState = { enabled: boolean; value: string };
+type DocMetaState = { hasContent: boolean; content: string; contentHeight?: number; attrs: Record<string, DocMetaAttrState> };
+const docMetaStateByElement: Record<string, DocMetaState> = {};
+type MetaUiFieldState = { height?: number };
+type MetaUiState = { contentHeight?: number; attrs: Record<string, MetaUiFieldState> };
+const metaUiStateByPath: Record<string, MetaUiState> = {};
+let docSelectedElementName: string | null = null;
+let rawElementsForRepeatable: { [k: string]: any } | undefined;
+
+type DocTreeNode = { name: string; children?: DocTreeNode[] };
+const docTreesByVariable: Record<string, DocTreeNode> = {};
+
+const createDefaultDocTree = (): DocTreeNode => ({
+  name: 'var',
+  children: [
+    {
+      name: 'qstn',
+      children: [
+        { name: 'preQTxt' },
+        { name: 'qstnLit' },
+        { name: 'postQTxt' },
+        { name: 'ivuInstr' },
+      ],
+    },
+    { name: 'txt' },
+    { name: 'concept' },
+  ],
+});
+
+const getCurrentDocTreeRoot = (): DocTreeNode => {
+  const key = datasetSelectionKindGlobal === 'variable' && datasetSelectedVariableGlobal
+    ? String(datasetSelectedVariableGlobal)
+    : '__default__';
+  if (!docTreesByVariable[key]) {
+    docTreesByVariable[key] = createDefaultDocTree();
+  }
+  return docTreesByVariable[key];
+};
+
+const insertIntoDocTree = (root: DocTreeNode, parentName: string, childName: string) => {
+  const norm = (n: string) => normalizeName(n).toLowerCase();
+  const targetNorm = norm(parentName);
+  const childNorm = norm(childName);
+  const repeatable = isRepeatable(childNorm);
+
+  const visit = (node: DocTreeNode): boolean => {
+    if (norm(node.name) === targetNorm) {
+      if (!node.children) node.children = [];
+      const existing = node.children.find((c) => norm(c.name) === childNorm);
+      if (existing && !repeatable) return true; // already there, not repeatable
+      node.children.push({ name: childName });
+      return true;
+    }
+    if (!node.children) return false;
+    for (const child of node.children) {
+      if (visit(child)) return true;
+    }
+    return false;
+  };
+
+  if (!visit(root)) {
+    if (!root.children) root.children = [];
+    // If parent not found, attach under root (avoid duplicates if not repeatable)
+    const existing = root.children.find((c) => norm(c.name) === childNorm);
+    if (!existing || repeatable) root.children.push({ name: childName });
+  }
+};
+
+function isRepeatable(base: string, _ignore?: Record<string, unknown>): boolean {
+  const e = rawElementsForRepeatable ? (rawElementsForRepeatable[base] || rawElementsForRepeatable[base + ''] || undefined) : undefined;
+  if (!e) return false;
+  // Heuristics: consider common fields that denote multiplicity
+  const v = (e.repeatable ?? e.isRepeatable ?? e.multiple ?? e.cardinality ?? e.occurs ?? e.maxOccurs) as any;
+  if (typeof v === 'boolean') return v;
+  if (typeof v === 'number') return v !== 1 && v !== 0;
+  if (typeof v === 'string') {
+    const s = v.toLowerCase();
+    if (s === 'true' || s === 'multiple' || s === 'many' || s === 'unbounded') return true;
+    const n = parseInt(s, 10); if (!Number.isNaN(n)) return n !== 1 && n !== 0;
+  }
+  return false;
+}
+const isDocTabActive = (): boolean => {
+  const docBtn = document.getElementById('btnBottomDoc') as HTMLButtonElement | null;
+  return !!docBtn && docBtn.classList.contains('is-active');
+};
 
 const labelsState: {
   currentVar: string | null;
@@ -208,6 +298,10 @@ coms.on('i18nLanguageChanged', (langUnknown: unknown) => {
     const lang = String(langUnknown);
     i18n.setLocale(lang, I18N_BASE);
     i18n.translateDocument(document, I18N_BASE);
+    const statsBtn = document.getElementById('btnBottomStats') as HTMLButtonElement | null;
+    const docBtn = document.getElementById('btnBottomDoc') as HTMLButtonElement | null;
+    if (statsBtn) statsBtn.title = i18n.t('page.bottom.tabs.stats');
+    if (docBtn) docBtn.title = i18n.t('page.bottom.tabs.doc');
     if (refreshTreeLabelsForLocale) refreshTreeLabelsForLocale();
     rerenderStatsAreaContent();
     rerenderLabelsAreaContent();
@@ -440,6 +534,85 @@ function initDatasetSplitters() {
     if (e.key === 'ArrowUp') { setTop(current - step); e.preventDefault(); }
     if (e.key === 'ArrowDown') { setTop(current + step); e.preventDefault(); }
     saveFracs();
+  });
+}
+
+function initDocSplitter(container: HTMLElement, splitter: HTMLElement) {
+  const MIN_LEFT = 200;
+  const MIN_RIGHT = 200;
+
+  const getRect = () => container.getBoundingClientRect();
+
+  let leftFrac = 0.5;
+
+  const applyFromFrac = () => {
+    const rect = getRect();
+    const splitWidth = splitter.getBoundingClientRect().width || 2;
+    const usableWidth = Math.max(1, rect.width - splitWidth);
+    const min = MIN_LEFT;
+    const max = Math.max(min, usableWidth - MIN_RIGHT);
+    const targetPx = Math.min(max, Math.max(min, Math.round(usableWidth * leftFrac)));
+    container.style.setProperty('--doc-left-width', `${targetPx}px`);
+  };
+
+  ipcRenderer.invoke('get-doc-split')
+    .then((v: any) => {
+      if (v && typeof v === 'object') {
+        const lf = Number((v as any).left);
+        if (Number.isFinite(lf) && lf > 0 && lf < 1) leftFrac = lf;
+      }
+    })
+    .finally(() => applyFromFrac())
+    .catch(() => applyFromFrac());
+
+  window.addEventListener('resize', applyFromFrac);
+
+  const saveFrac = () => {
+    const rect = getRect();
+    const splitWidth = splitter.getBoundingClientRect().width || 2;
+    const usableWidth = Math.max(1, rect.width - splitWidth);
+    const leftPx = parseFloat(getComputedStyle(container).getPropertyValue('--doc-left-width').replace('px', '').trim()) || 0;
+    if (usableWidth > 0) {
+      leftFrac = Math.max(0.05, Math.min(0.95, leftPx / usableWidth));
+      try { ipcRenderer.send('set-doc-split', leftFrac); } catch { /* noop */ }
+    }
+  };
+
+  const setLeft = (px: number) => {
+    const rect = getRect();
+    const splitWidth = splitter.getBoundingClientRect().width || 2;
+    const min = MIN_LEFT;
+    const max = Math.max(min, rect.width - splitWidth - MIN_RIGHT);
+    const clamped = Math.min(max, Math.max(min, Math.round(px)));
+    container.style.setProperty('--doc-left-width', `${clamped}px`);
+    saveFrac();
+  };
+
+  let dragging = false;
+  const onMove = (e: MouseEvent) => {
+    if (!dragging) return;
+    const rect = getRect();
+    setLeft(e.clientX - rect.left);
+  };
+  const endDrag = () => {
+    dragging = false;
+    window.removeEventListener('mousemove', onMove);
+    window.removeEventListener('mouseup', endDrag);
+  };
+
+  splitter.addEventListener('mousedown', (e) => {
+    dragging = true;
+    window.addEventListener('mousemove', onMove);
+    window.addEventListener('mouseup', endDrag);
+    e.preventDefault();
+  });
+
+  splitter.addEventListener('keydown', (e: KeyboardEvent) => {
+    const step = e.shiftKey ? 25 : 10;
+    const current = parseFloat(getComputedStyle(container).getPropertyValue('--doc-left-width').replace('px', '').trim()) || 0;
+    if (e.key === 'ArrowLeft') { setLeft(current - step); e.preventDefault(); }
+    if (e.key === 'ArrowRight') { setLeft(current + step); e.preventDefault(); }
+    // saveFrac is called by setLeft
   });
 }
 
@@ -1788,6 +1961,8 @@ type TreeNode = {
   id: string;
   label: string;
   pathIdx: number[];
+  name?: string;
+  repeatable?: boolean;
   children?: TreeNode[];
 };
 
@@ -1818,9 +1993,10 @@ function normToTree(
   const title = elements?.[normalizeName(name)];
   const label = mode === 'name' ? name : mode === 'title' ? (title || name) : (title ? `${name}: ${title}` : name);
   const kids = Array.isArray(node.children) ? node.children : [];
-  if (!kids.length) return { id: idPrefix, label, pathIdx };
+  const repeatable = isRepeatable(normalizeName(name));
+  if (!kids.length) return { id: idPrefix, label, pathIdx, name, repeatable };
   const children = kids.map((child, idx) => normToTree(child, elements, mode, `${idPrefix}.${idx}`, pathIdx.concat([idx])));
-  return { id: idPrefix, label, pathIdx, children };
+  return { id: idPrefix, label, pathIdx, name, repeatable, children };
 }
 
 function initTree() {
@@ -1836,6 +2012,59 @@ function initTree() {
   };
   labelsArea = document.getElementById('labelsArea') as HTMLElement | null;
   statsArea = document.getElementById('statsArea') as HTMLElement | null;
+  docArea = document.getElementById('docArea') as HTMLElement | null;
+  const statsAreaEl = statsArea;
+  const docAreaEl = docArea;
+  if (statsAreaEl && docAreaEl) {
+    renderDocPlaceholder = () => {
+      if (docLayoutInitialized) return;
+      docAreaEl.innerHTML = '';
+      const msg = document.createElement('p');
+      msg.className = 'labels-area__message';
+      msg.textContent = i18n.t('page.doc.selectVariable');
+      docAreaEl.appendChild(msg);
+    };
+    ensureDocLayout = () => {
+      if (docLayoutInitialized) return;
+      docLayoutInitialized = true;
+      docAreaEl.innerHTML = '';
+      const layout = document.createElement('div');
+      layout.className = 'doc-layout';
+      const treeArea = document.createElement('div');
+      treeArea.id = 'docTreeArea';
+      treeArea.className = 'doc-tree-area';
+      const splitter = document.createElement('div');
+      splitter.id = 'docSplitterV';
+      splitter.className = 'splitter';
+      splitter.setAttribute('role', 'separator');
+      splitter.setAttribute('aria-orientation', 'vertical');
+      splitter.tabIndex = 0;
+      layout.appendChild(treeArea);
+      layout.appendChild(splitter);
+      const metaTop = document.createElement('div');
+      metaTop.id = 'docMetaTop';
+      metaTop.className = 'doc-meta-top';
+      const metaDesc = document.createElement('div');
+      metaDesc.id = 'docMetaDesc';
+      metaDesc.className = 'doc-meta-bottom-left meta-leaf-bottom-left';
+      const metaRight = document.createElement('div');
+      metaRight.id = 'docMetaBottomRight';
+      metaRight.className = 'doc-meta-bottom-right meta-leaf-bottom-right';
+      layout.appendChild(metaTop);
+      layout.appendChild(metaDesc);
+      layout.appendChild(metaRight);
+      docAreaEl.appendChild(layout);
+      renderDocTree(treeArea);
+      initDocSplitter(layout, splitter);
+    };
+    // Default: Statistics view active in bottom pane
+    statsAreaEl.classList.add('is-active');
+    docAreaEl.classList.remove('is-active');
+    const statsBtnInit = document.getElementById('btnBottomStats') as HTMLButtonElement | null;
+    const docBtnInit = document.getElementById('btnBottomDoc') as HTMLButtonElement | null;
+    if (statsBtnInit) statsBtnInit.classList.add('is-active');
+    if (docBtnInit) docBtnInit.classList.remove('is-active');
+  }
   const dropTarget = document.getElementById('dropArea') as HTMLElement | null;
   const topToolbar = document.getElementById('toolbar') as HTMLElement | null;
   // Slot inside top toolbar to host context controls
@@ -1951,6 +2180,16 @@ function initTree() {
     addBtn.setAttribute('data-i18n', 'toolbar.addElement');
     addBtn.disabled = true;
     addBtn.addEventListener('click', () => {
+      const inVariables = datasetSelectionKindGlobal === 'variable' && !!datasetSelectedVariableGlobal;
+      if (inVariables && isDocTabActive()) {
+        const names = allowedSubtreeFor('var');
+        coms.sendTo('main', 'openPicker', {
+          mode: 'docChildren',
+          root: 'var',
+          children: names,
+        });
+        return;
+      }
       coms.sendTo('main', 'openPicker');
     });
     // Mode buttons (placeholders)
@@ -1973,6 +2212,93 @@ function initTree() {
       btn.title = label;
       btn.setAttribute('data-i18n', def.i18nKey);
     });
+
+    // Bottom pane mode toggle (Statistics / Documentation)
+    let bottomGroup = topToolbar.querySelector('.toolbar-bottom-group') as HTMLDivElement | null;
+    if (!bottomGroup) {
+      bottomGroup = document.createElement('div');
+      bottomGroup.className = 'toolbar-bottom-group';
+      topToolbar.appendChild(bottomGroup);
+    }
+    let bottomToggle = bottomGroup.querySelector('.toolbar-bottom-toggle') as HTMLDivElement | null;
+    if (!bottomToggle) {
+      bottomToggle = document.createElement('div');
+      bottomToggle.className = 'toolbar-bottom-toggle';
+      bottomGroup.appendChild(bottomToggle);
+    }
+    const statsBtnExisting = topToolbar.querySelector('#btnBottomStats') as HTMLButtonElement | null;
+    let statsBtn = statsBtnExisting;
+    if (!statsBtn) {
+      statsBtn = document.createElement('button');
+      statsBtn.id = 'btnBottomStats';
+      statsBtn.type = 'button';
+      statsBtn.className = 'toolbar-bottom-segment is-active';
+      statsBtn.disabled = true;
+      bottomToggle.appendChild(statsBtn);
+    }
+    statsBtn.setAttribute('data-i18n', 'page.bottom.tabs.stats');
+    statsBtn.textContent = i18n.t('page.bottom.tabs.stats');
+    statsBtn.title = statsBtn.textContent;
+    const docBtnExisting = topToolbar.querySelector('#btnBottomDoc') as HTMLButtonElement | null;
+    let docBtn = docBtnExisting;
+    if (!docBtn) {
+      docBtn = document.createElement('button');
+      docBtn.id = 'btnBottomDoc';
+      docBtn.type = 'button';
+      docBtn.className = 'toolbar-bottom-segment';
+      docBtn.disabled = true;
+      bottomToggle.appendChild(docBtn);
+    }
+    docBtn.setAttribute('data-i18n', 'page.bottom.tabs.doc');
+    docBtn.textContent = i18n.t('page.bottom.tabs.doc');
+    docBtn.title = docBtn.textContent;
+
+    // Ensure both halves reserve space for the longer label
+    try {
+      const statsWidth = statsBtn.getBoundingClientRect().width || statsBtn.offsetWidth || 0;
+      const docWidth = docBtn.getBoundingClientRect().width || docBtn.offsetWidth || 0;
+      const maxWidth = Math.max(statsWidth, docWidth);
+      if (maxWidth > 0) {
+        statsBtn.style.minWidth = `${maxWidth}px`;
+        docBtn.style.minWidth = `${maxWidth}px`;
+      }
+    } catch { /* noop */ }
+
+    // Wire segmented button behavior once
+    if (statsBtn && !statsBtn.dataset.wired) {
+      statsBtn.dataset.wired = 'true';
+      statsBtn.addEventListener('click', () => {
+        if (statsBtn?.disabled) return;
+        const statsAreaEl = document.getElementById('statsArea') as HTMLElement | null;
+        const docAreaEl = document.getElementById('docArea') as HTMLElement | null;
+        if (!statsAreaEl || !docAreaEl) return;
+        statsAreaEl.classList.add('is-active');
+        docAreaEl.classList.remove('is-active');
+        statsBtn.classList.add('is-active');
+        docBtn?.classList.remove('is-active');
+        // Leaving Documentation view – disable Element/Child/Sibling in toolbar
+        updateDocAddButtons();
+      });
+    }
+    if (docBtn && !docBtn.dataset.wired) {
+      docBtn.dataset.wired = 'true';
+      docBtn.addEventListener('click', () => {
+        if (docBtn?.disabled) return;
+        const statsAreaEl = document.getElementById('statsArea') as HTMLElement | null;
+        const docAreaEl = document.getElementById('docArea') as HTMLElement | null;
+        if (!statsAreaEl || !docAreaEl) return;
+        statsAreaEl.classList.remove('is-active');
+        docAreaEl.classList.add('is-active');
+        docBtn.classList.add('is-active');
+        statsBtn?.classList.remove('is-active');
+        if (statsState.currentVar && ensureDocLayout) {
+          ensureDocLayout();
+        } else if (renderDocPlaceholder) {
+          renderDocPlaceholder();
+        }
+        updateDocAddButtons();
+      });
+    }
 
     const fontControls = document.createElement('div');
     const makeFontButton = (text: string, title: string, delta: number) => {
@@ -2084,10 +2410,37 @@ function initTree() {
     if (addChildBtn && !addChildBtn.dataset.wired) {
       addChildBtn.dataset.wired = 'true';
       addChildBtn.addEventListener('click', () => {
+        const inVariables = datasetSelectionKindGlobal === 'variable' && !!datasetSelectedVariableGlobal;
+        if (inVariables && isDocTabActive()) {
+          // Documentation mode: show only valid children of the selected docTree element
+          const parentName = docSelectedElementName || 'var';
+          const childrenNames = allowedChildrenFor(parentName);
+          coms.sendTo('main', 'openPicker', {
+            mode: 'children',
+            parent: parentName,
+            parentPath: null,
+            children: childrenNames,
+            allowExisting: false,
+          });
+          return;
+        }
         flushActiveInput();
         const node = getSelectedNode();
         const children = allowedChildrenFor(node?.name);
-        coms.sendTo('main', 'openPicker', { mode: 'children', parent: node?.name ?? null, children, allowExisting: false });
+        let parentPath: string[] | null = null;
+        try {
+          if (state.treeRoot && state.selectedPath) {
+            const resolved = resolveNormPath(state.treeRoot, state.selectedPath.length ? state.selectedPath : []);
+            parentPath = Array.isArray(resolved?.namePath) ? resolved!.namePath as string[] : null;
+          }
+        } catch { /* noop */ }
+        coms.sendTo('main', 'openPicker', {
+          mode: 'children',
+          parent: node?.name ?? null,
+          parentPath,
+          children,
+          allowExisting: false,
+        });
       });
     }
     // Wire Add sibling button to duplicate selected node as sibling (handled in main)
@@ -2167,6 +2520,7 @@ function initTree() {
     mode: 'both' as LabelMode,
     elements: undefined as ElementsIndex,
     rawElements: undefined as RawElements,
+    monolang: false,
     globalAttributes: undefined as Record<string, any> | undefined,
     lastPayload: null as JsonValue | null,
     treeRoot: null as NormNode | null,
@@ -2223,6 +2577,332 @@ function initTree() {
     state.elements = titles;
   };
 
+  const formatElementLabel = (name: string): string => {
+    const title = state.elements?.[normalizeName(name)];
+    const mode = state.mode;
+    if (mode === 'name') return name;
+    if (mode === 'title') return title || name;
+    return title ? `${name}: ${title}` : name;
+  };
+
+  const renderDocMeta = (elementName: string) => {
+    const topEl = document.getElementById('docMetaTop') as HTMLElement | null;
+    const descEl = document.getElementById('docMetaDesc') as HTMLElement | null;
+    const rightEl = document.getElementById('docMetaBottomRight') as HTMLElement | null;
+    if (!topEl || !descEl || !rightEl) return;
+
+    topEl.innerHTML = '';
+    descEl.innerHTML = '';
+    rightEl.innerHTML = '';
+
+    const elementMeta = getElementMeta(elementName);
+    const docState: DocMetaState = docMetaStateByElement[elementName] || {
+      hasContent: false,
+      content: '',
+      attrs: {},
+    };
+
+    const controls = document.createElement('div');
+    controls.style.margin = '0 12px 12px 12px';
+    topEl.appendChild(controls);
+
+    // Container for value editor
+    const valueHost = document.createElement('div');
+    controls.appendChild(valueHost);
+    // Container for attribute editors
+    const attrHost = document.createElement('div');
+    controls.appendChild(attrHost);
+
+    let hasContent = docState.hasContent;
+    const renderTopContent = () => {
+      valueHost.innerHTML = '';
+      if (!hasContent) return;
+
+      const label = document.createElement('div');
+      label.className = 'form-label';
+      label.setAttribute('data-i18n', 'page.metadata.content');
+      label.textContent = i18n.t('page.metadata.content');
+      valueHost.appendChild(label);
+
+      const input = document.createElement('textarea');
+      input.rows = 1;
+      input.className = 'form-control';
+      input.style.marginBottom = '10px';
+      input.value = docState.content || '';
+      if (docState.contentHeight && docState.contentHeight > 0) {
+        input.style.height = `${docState.contentHeight}px`;
+      }
+      const persistContent = () => {
+        docState.content = input.value;
+        docMetaStateByElement[elementName] = docState;
+      };
+      const persistHeight = () => {
+        const h = input.offsetHeight;
+        if (h && Number.isFinite(h)) {
+          docState.contentHeight = h;
+          docMetaStateByElement[elementName] = docState;
+        }
+      };
+      input.addEventListener('change', () => {
+        persistContent();
+        persistHeight();
+      });
+      input.addEventListener('blur', () => {
+        persistContent();
+        persistHeight();
+      });
+      input.addEventListener('mouseup', () => {
+        // user may have resized the textarea
+        persistHeight();
+      });
+      valueHost.appendChild(input);
+    };
+
+    // Bottom-left: description (like meta-leaf-bottom-left)
+    const descBody = document.createElement('div');
+    descBody.className = 'meta-leaf-description';
+    const descText = elementMeta && typeof (elementMeta as any).description === 'string'
+      ? String((elementMeta as any).description)
+      : '';
+    descBody.textContent = descText || i18n.t('picker.noDescription', undefined, I18N_BASE);
+    descEl.appendChild(descBody);
+
+    // Bottom-right: attributes/specs (like meta-leaf-bottom-right)
+    const perElementSpecs = allowedAttributesFor(elementName);
+    let globalSpecs = (!elementName || normalizeName(elementName).toLowerCase() === 'codebook')
+      ? []
+      : getGlobalAttributeSpecs();
+
+    if (globalSpecs.length && perElementSpecs.length) {
+      const perElementNames = new Set(
+        perElementSpecs.map((s) => normalizeAttrName(s.name)),
+      );
+      globalSpecs = globalSpecs.filter(
+        (g) => !perElementNames.has(normalizeAttrName(g.name)),
+      );
+    }
+
+    const attrFields = new Map<string, { label: HTMLElement; input: HTMLElement }>();
+
+    const setAttrFieldVisible = (attrName: string, visible: boolean) => {
+      const existing = attrFields.get(attrName);
+      if (!visible) {
+        if (existing) {
+          existing.label.remove();
+          existing.input.remove();
+          attrFields.delete(attrName);
+          delete docState.attrs[attrName];
+          docMetaStateByElement[elementName] = docState;
+        }
+        return;
+      }
+      if (existing) return;
+      const label = document.createElement('div');
+      label.className = 'form-label';
+      label.textContent = attrName;
+      const input = document.createElement('textarea') as HTMLTextAreaElement;
+      input.rows = 1;
+      input.className = 'form-control';
+      input.style.marginBottom = '10px';
+      const saved = docState.attrs[attrName];
+      if (saved && saved.value) input.value = saved.value;
+      input.addEventListener('change', () => {
+        docState.attrs[attrName] = {
+          enabled: true,
+          value: input.value,
+        };
+        docMetaStateByElement[elementName] = docState;
+      });
+      attrHost.appendChild(label);
+      attrHost.appendChild(input);
+      attrFields.set(attrName, { label, input });
+    };
+
+    const renderSpecGroup = (group: Array<{ name: string; description: string }>, labelKey: string) => {
+      if (!group.length) return;
+      const groupTitle = document.createElement('div');
+      groupTitle.className = 'meta-leaf-section-title';
+      groupTitle.style.marginTop = '10px';
+      groupTitle.textContent = i18n.t(labelKey);
+      rightEl.appendChild(groupTitle);
+
+      group.forEach((attr) => {
+        const row = document.createElement('div');
+        row.className = 'meta-leaf-attr-row';
+
+        const label = document.createElement('label');
+        label.className = 'picker__checkbox picker__checkbox--inline';
+        const saved = docState.attrs[attr.name];
+        const initiallyOn = !!saved?.enabled;
+        const cb = renderutils.makeCheckbox(initiallyOn);
+        cb.classList.add('meta-leaf-attr-check');
+        cb.setAttribute('aria-checked', initiallyOn ? 'true' : 'false');
+        const nameEl = document.createElement('span');
+        nameEl.className = 'meta-leaf-attr-name';
+        nameEl.textContent = attr.name;
+        label.appendChild(cb);
+        label.appendChild(nameEl);
+        const descElRow = document.createElement('div');
+        descElRow.className = 'meta-leaf-attr-desc';
+        descElRow.textContent = attr.description || '';
+
+        const toggleAttr = () => {
+          const isOn = cb.getAttribute('aria-checked') === 'true';
+          const next = !isOn;
+          cb.setAttribute('aria-checked', next ? 'true' : 'false');
+          if (next) {
+            const saved = docState.attrs[attr.name];
+            setAttrFieldVisible(attr.name, true);
+            if (!saved) {
+              docState.attrs[attr.name] = { enabled: true, value: '' };
+            } else {
+              docState.attrs[attr.name].enabled = true;
+            }
+          } else {
+            setAttrFieldVisible(attr.name, false);
+          }
+          docMetaStateByElement[elementName] = docState;
+        };
+        cb.addEventListener('click', (ev) => {
+          ev.stopPropagation();
+          toggleAttr();
+        });
+        label.addEventListener('click', (ev) => {
+          ev.preventDefault();
+          toggleAttr();
+        });
+
+        row.appendChild(label);
+        row.appendChild(descElRow);
+        rightEl.appendChild(row);
+
+        // Ensure attribute editor is visible on initial render if previously enabled
+        if (initiallyOn) {
+          setAttrFieldVisible(attr.name, true);
+        }
+      });
+    };
+
+    // Content toggle (like meta-leaf-bottom-right – drives top editor)
+    const contentRow = document.createElement('label');
+    contentRow.className = 'picker__checkbox picker__checkbox--inline';
+    const contentCb = renderutils.makeCheckbox(hasContent);
+    contentCb.setAttribute('aria-checked', hasContent ? 'true' : 'false');
+    contentRow.appendChild(contentCb);
+    const contentLabel = document.createElement('span');
+    contentLabel.className = 'picker__checkbox-label';
+    contentLabel.textContent = i18n.t('picker.contentToggleLabel', undefined, I18N_BASE);
+    contentRow.appendChild(contentLabel);
+    rightEl.appendChild(contentRow);
+
+    const toggleContent = () => {
+      const isOn = contentCb.getAttribute('aria-checked') === 'true';
+      const next = !isOn;
+      contentCb.setAttribute('aria-checked', next ? 'true' : 'false');
+      hasContent = next;
+      docState.hasContent = next;
+      docMetaStateByElement[elementName] = docState;
+      renderTopContent();
+    };
+    contentCb.addEventListener('click', (ev) => {
+      ev.stopPropagation();
+      toggleContent();
+    });
+    contentLabel.addEventListener('click', (ev) => {
+      ev.preventDefault();
+      toggleContent();
+    });
+
+    renderSpecGroup(perElementSpecs, 'page.metadata.elementAttributes');
+    if (globalSpecs.length) {
+      renderSpecGroup(globalSpecs, 'page.metadata.globalAttributes');
+    }
+
+    // Examples (mirror meta-leaf-bottom-right)
+    const examplesTitle = document.createElement('div');
+    examplesTitle.className = 'meta-leaf-section-title';
+    examplesTitle.style.marginTop = '10px';
+    examplesTitle.textContent = i18n.t('picker.scope.examples', undefined, I18N_BASE);
+    rightEl.appendChild(examplesTitle);
+    const examples = elementMeta && Array.isArray((elementMeta as any).examples)
+      ? (elementMeta as any).examples as string[]
+      : [];
+    if (!examples.length) {
+      const none = document.createElement('div');
+      none.className = 'meta-leaf-description';
+      none.textContent = i18n.t('picker.noExamples', undefined, I18N_BASE);
+      rightEl.appendChild(none);
+    } else {
+      examples.forEach((ex) => {
+        const pre = document.createElement('pre');
+        pre.className = 'meta-leaf-spec-example';
+        pre.textContent = prettyXmlExample(ex);
+        rightEl.appendChild(pre);
+      });
+    }
+
+    // Initial render (no content editor until toggled on)
+    renderTopContent();
+  };
+
+  const renderDocTree = (root: HTMLElement) => {
+    root.innerHTML = '';
+    const tree = document.createElement('ul');
+    tree.className = 'tree';
+
+    let selectedItem: HTMLLIElement | null = null;
+    const selectItem = (li: HTMLLIElement, name: string) => {
+      if (selectedItem) selectedItem.classList.remove('is-selected');
+      selectedItem = li;
+      selectedItem.classList.add('is-selected');
+      docSelectedElementName = name;
+      updateDocAddButtons();
+      renderDocMeta(name);
+    };
+
+    const renderNode = (node: DocTreeNode): HTMLLIElement => {
+      const hasChildren = Array.isArray(node.children) && node.children.length > 0;
+      const li = document.createElement('li');
+      li.className = 'tree__item';
+      if (hasChildren) li.setAttribute('aria-expanded', 'true');
+
+      const row = document.createElement('div');
+      row.className = 'tree__row';
+      const disclosure = document.createElement('span');
+      disclosure.className = 'tree__disclosure' + (hasChildren ? '' : ' is-leaf');
+      const text = document.createElement('span');
+      text.className = 'tree__label';
+      text.textContent = formatElementLabel(node.name);
+      if (isRepeatable(normalizeName(node.name))) {
+        text.dataset.repeatable = 'true';
+      }
+      row.appendChild(disclosure);
+      row.appendChild(text);
+      row.addEventListener('click', () => selectItem(li, node.name));
+      li.appendChild(row);
+
+      if (hasChildren) {
+        const group = document.createElement('ul');
+        group.className = 'tree__group';
+        node.children!.forEach((child) => {
+          group.appendChild(renderNode(child));
+        });
+        li.appendChild(group);
+        disclosure.addEventListener('click', (e) => {
+          e.stopPropagation();
+          const expanded = li.getAttribute('aria-expanded') !== 'true';
+          li.setAttribute('aria-expanded', expanded ? 'true' : 'false');
+          group.style.display = expanded ? '' : 'none';
+        });
+      }
+      return li;
+    };
+
+    const rootNode = getCurrentDocTreeRoot();
+    tree.appendChild(renderNode(rootNode));
+    root.appendChild(tree);
+  };
+
   const rerenderTreeWithElements = (preserveTreeState = true) => {
     if (!state.treeRoot) return;
     const treeData = normToTree(state.treeRoot, state.elements, state.mode, 'root', []);
@@ -2245,9 +2925,45 @@ function initTree() {
     if (!meta || typeof meta !== 'object') return [];
     const rawChildren = (meta as any).children ?? (meta as any).subelements ?? (meta as any).elements;
     if (!rawChildren) return [];
-    if (Array.isArray(rawChildren)) return rawChildren.map((c) => String((c as any)?.name ?? c)).filter(Boolean);
-    if (typeof rawChildren === 'object') return Object.keys(rawChildren);
+    if (Array.isArray(rawChildren)) {
+      return rawChildren.map((c) => String((c as any)?.name ?? c)).filter(Boolean);
+    }
+    if (typeof rawChildren === 'object') {
+      const names: string[] = [];
+      Object.values(rawChildren).forEach((group: any) => {
+        if (Array.isArray(group)) {
+          group.forEach((c) => {
+            const nm = (c && typeof c === 'object' && 'name' in c) ? (c as any).name : c;
+            if (typeof nm === 'string' && nm) names.push(nm);
+          });
+        } else if (group && typeof group === 'object' && 'name' in group && typeof (group as any).name === 'string') {
+          names.push((group as any).name as string);
+        } else if (typeof group === 'string' && group) {
+          names.push(group);
+        }
+      });
+      return names;
+    }
     return [];
+  };
+
+  const allowedSubtreeFor = (rootName: string): string[] => {
+    if (!rootName || !state.rawElements) return [];
+    const seen = new Set<string>();
+    const queue: string[] = [rootName];
+    while (queue.length) {
+      const current = queue.shift() as string;
+      const norm = normalizeName(current);
+      if (seen.has(norm)) continue;
+      seen.add(norm);
+      const children = allowedChildrenFor(current);
+      children.forEach((child) => {
+        const childNorm = normalizeName(child);
+        if (!seen.has(childNorm)) queue.push(child);
+      });
+    }
+    seen.delete(normalizeName(rootName));
+    return Array.from(seen);
   };
 
   const getElementMeta = (name?: string | null): any | null => {
@@ -2271,6 +2987,10 @@ function initTree() {
         }
       }
       out.push({ name: k, description: desc });
+    }
+    // In monolingual mode, suppress global xml:lang – only root codeBook owns it
+    if (state.monolang) {
+      return out.filter((attr) => normalizeAttrName(attr.name) !== normalizeAttrName('xml:lang'));
     }
     return out;
   };
@@ -2350,6 +3070,11 @@ function initTree() {
     state.selectedId = nodeId;
     state.selectedPath = targetPath;
     updateToolbarButtons(true);
+    // When browsing the Codebook tree, bottom Stats/Doc toggle is not applicable
+    const statsBtn = document.getElementById('btnBottomStats') as HTMLButtonElement | null;
+    const docBtn = document.getElementById('btnBottomDoc') as HTMLButtonElement | null;
+    if (statsBtn) statsBtn.disabled = true;
+    if (docBtn) docBtn.disabled = true;
     // When a tree node is selected, ensure dataset view is hidden
     const contentArea = document.querySelector('.content') as HTMLElement | null;
     const wasDataset = !!contentArea?.classList.contains('dataset-view');
@@ -2586,11 +3311,12 @@ function initTree() {
     if (container) {
       const prevExpanded = prevSnap?.expanded ? new Set(prevSnap.expanded) : new Set<string>(['root']);
       expandIds.forEach((id) => prevExpanded.add(id));
+      // When loading a new codebook, do not keep old dataset/variable state
       treeUiState.set(container, {
         expanded: prevExpanded,
         focusedId: prevSnap?.focusedId ?? state.selectedId ?? 'root',
         selectedId: state.selectedId ?? 'root',
-        dataset: prevSnap?.dataset,
+        dataset: undefined,
       });
     }
     mountAriaTree(container, treeData, handleTreeSelect, state.selectedId || undefined, treeMountOptions());
@@ -2638,6 +3364,7 @@ function initTree() {
     for (const [k, v] of Object.entries(elements as Record<string, unknown>)) visitEntry(String(k), v);
 
     state.rawElements = rawFlat as RawElements;
+    rawElementsForRepeatable = rawFlat;
     rebuildElementTitles();
     if (DEBUG_LABELS && state.elements) {
       const sampleKeys = Object.keys(state.elements).slice(0, 12);
@@ -2653,6 +3380,11 @@ function initTree() {
       state.globalAttributes = globals as Record<string, any>;
     }
   }).catch(() => {});
+  // Fetch monolingual flag (xml:lang on root codeBook)
+  ipcRenderer.invoke('get-monolang').then((flag) => {
+    state.monolang = flag === true;
+    rerenderTreeWithElements();
+  }).catch(() => {});
   // Also react to a broadcast once main finishes boot and computes elements
   coms.on('ddi-elements', (elements: unknown) => applyElements(elements));
   // React to broadcast of global attribute specs
@@ -2661,6 +3393,12 @@ function initTree() {
       state.globalAttributes = globals as Record<string, any>;
       rerenderTreeWithElements();
     }
+  });
+
+  // React to monolang flag changes from main (root xml:lang toggled)
+  ipcRenderer.on('monolangChanged', (_e, flag: unknown) => {
+    state.monolang = flag === true;
+    rerenderTreeWithElements();
   });
 
   // 2) Also listen for a later broadcast
@@ -2687,7 +3425,15 @@ function initTree() {
       // Clear tree UI entirely (tree list + dataset indicator)
       const tw = document.querySelector('.tree-wrapper') as HTMLElement | null;
       if (tw) tw.innerHTML = '';
+      // Drop any preserved tree UI state so the next codebook starts clean
+      if (container) treeUiState.delete(container);
       updateToolbarButtons(false);
+      const statsBtn = document.getElementById('btnBottomStats') as HTMLButtonElement | null;
+      const docBtn = document.getElementById('btnBottomDoc') as HTMLButtonElement | null;
+      if (statsBtn) { statsBtn.disabled = true; statsBtn.classList.add('is-active'); }
+      if (docBtn) { docBtn.disabled = true; docBtn.classList.remove('is-active'); }
+      Object.keys(docMetaStateByElement).forEach((k) => { delete docMetaStateByElement[k]; });
+      Object.keys(metaUiStateByPath).forEach((k) => { delete metaUiStateByPath[k]; });
     } catch { /* noop */ }
   });
 
@@ -2698,7 +3444,68 @@ function initTree() {
       if (DEBUG_LABELS) console.log('[Labels] treeLabelModeChanged ->', m);
       state.mode = m;
       rerenderTreeWithElements(); // preserve expansion when switching label mode
+      if (docLayoutInitialized) {
+        const docTreeRoot = document.getElementById('docTreeArea') as HTMLElement | null;
+        if (docTreeRoot) renderDocTree(docTreeRoot);
+      }
     }
+  });
+
+  coms.on('docInsertVarElement', (payload: unknown) => {
+    try {
+      if (!payload || typeof payload !== 'object') return;
+      const obj = payload as any;
+      const name = typeof obj.name === 'string' ? obj.name : '';
+      if (!name) return;
+      if (datasetSelectionKindGlobal !== 'variable' || !datasetSelectedVariableGlobal) return;
+      const rootNode = getCurrentDocTreeRoot();
+      const path = Array.isArray(obj.path)
+        ? (obj.path as unknown[]).filter((s) => typeof s === 'string') as string[]
+        : null;
+      if (path && path.length >= 1) {
+        // Use the explicit lineage from the picker (e.g. ['var','qstn','backward'])
+        const leafName = String(path[path.length - 1]);
+        const parentPath = path.slice(0, path.length - 1);
+        if (parentPath.length === 0) {
+          insertIntoDocTree(rootNode, 'var', leafName);
+        } else {
+          // Ensure intermediate nodes exist along parentPath, then append leaf
+          const norm = (n: string) => normalizeName(n).toLowerCase();
+          let node = rootNode;
+          for (let i = 1; i < parentPath.length; i += 1) {
+            const seg = parentPath[i];
+            const segNorm = norm(seg);
+            if (!node.children) node.children = [];
+            let child = node.children.find((c) => norm(c.name) === segNorm);
+            if (!child) {
+              child = { name: seg, children: [] };
+              node.children.push(child);
+            }
+            node = child;
+          }
+          const existing = (node.children || []).find((c) => norm(c.name) === norm(leafName));
+          const repeatable = isRepeatable(norm(leafName));
+          if (!existing || repeatable) {
+            if (!node.children) node.children = [];
+            node.children.push({ name: leafName });
+          }
+        }
+      } else {
+        // Fallback: attach under the currently selected doc element
+        const parentName = docSelectedElementName || 'var';
+        insertIntoDocTree(rootNode, parentName, name);
+      }
+      const docTreeRoot = document.getElementById('docTreeArea') as HTMLElement | null;
+      if (docTreeRoot) renderDocTree(docTreeRoot);
+    } catch { /* noop */ }
+  });
+
+  coms.on('docVarChanged', () => {
+    try {
+      if (!docLayoutInitialized) return;
+      const docTreeRoot = document.getElementById('docTreeArea') as HTMLElement | null;
+      if (docTreeRoot) renderDocTree(docTreeRoot);
+    } catch { /* noop */ }
   });
 
   function renderMetadataImpl() {
@@ -2717,6 +3524,10 @@ function initTree() {
     const prevScroll = metaContent ? metaContent.scrollTop : 0;
     metaContent.innerHTML = '';
     controlsSlot.innerHTML = '';
+
+    const pathKey = namePath.join('/');
+    const uiState: MetaUiState = metaUiStateByPath[pathKey] || { contentHeight: undefined, attrs: {} };
+    metaUiStateByPath[pathKey] = uiState;
 
     const syncCodebook = () => {
       try { coms.sendTo('main', 'updateCodebook', state.treeRoot); } catch { /* noop */ }
@@ -2759,22 +3570,28 @@ function initTree() {
 
           const rawValue = target.value === null || target.value === undefined ? '' : String(target.value);
           const currentStr = rawValue.replace(/^\s+/, '').replace(/\s+$/, '');
-          const needsTextarea = currentStr.length > 60 || /\r|\n/.test(currentStr);
-          const input = document.createElement(needsTextarea ? 'textarea' : 'input');
-          if (input instanceof HTMLTextAreaElement) {
-            input.rows = 7;
-          } else {
-            (input as HTMLInputElement).type = 'text';
+          const input = document.createElement('textarea');
+          input.rows = 1;
+          (input as HTMLTextAreaElement).className = 'form-control';
+          (input as HTMLTextAreaElement).value = currentStr;
+          if (uiState.contentHeight && uiState.contentHeight > 0) {
+            input.style.height = `${uiState.contentHeight}px`;
           }
-          (input as HTMLInputElement | HTMLTextAreaElement).className = 'form-control';
-          (input as HTMLInputElement | HTMLTextAreaElement).value = currentStr;
           const apply = () => {
-            const newVal = (input as HTMLInputElement | HTMLTextAreaElement).value;
+            const newVal = (input as HTMLTextAreaElement).value;
             target.value = newVal.replace(/^\s+/, '').replace(/\s+$/, '');
             syncCodebook();
           };
-          input.addEventListener('change', apply);
-          input.addEventListener('blur', apply);
+          const persistHeight = () => {
+            const h = input.offsetHeight;
+            if (h && Number.isFinite(h)) {
+              uiState.contentHeight = h;
+              metaUiStateByPath[pathKey] = uiState;
+            }
+          };
+          input.addEventListener('change', () => { apply(); persistHeight(); });
+          input.addEventListener('blur', () => { apply(); persistHeight(); });
+          input.addEventListener('mouseup', () => { persistHeight(); });
           grid.appendChild(input);
           if (anchor && anchor.parentElement === container) {
             container.insertBefore(grid, anchor);
@@ -2854,12 +3671,30 @@ function initTree() {
             const lab = document.createElement('div');
             lab.textContent = displayAttr(String(ak));
             lab.className = 'form-label';
-            const inp = document.createElement('input'); (inp as HTMLInputElement).type = 'text';
-            (inp as HTMLInputElement).className = 'form-control';
-            (inp as HTMLInputElement).value = av === null || av === undefined ? '' : String(av);
-            (inp as HTMLInputElement).addEventListener('change', () => {
-              (target.attributes as any)[ak] = (inp as HTMLInputElement).value;
+            const inp = document.createElement('textarea') as HTMLTextAreaElement;
+            inp.rows = 1;
+            inp.className = 'form-control';
+            inp.value = av === null || av === undefined ? '' : String(av);
+            const fieldKey = String(ak);
+            const fieldState = uiState.attrs[fieldKey] || {};
+            if (fieldState.height && fieldState.height > 0) {
+              inp.style.height = `${fieldState.height}px`;
+            }
+            inp.addEventListener('change', () => {
+              (target.attributes as any)[ak] = inp.value;
               syncCodebook();
+              const h = inp.offsetHeight;
+              if (h && Number.isFinite(h)) {
+                uiState.attrs[fieldKey] = { height: h };
+                metaUiStateByPath[pathKey] = uiState;
+              }
+            });
+            inp.addEventListener('mouseup', () => {
+              const h = inp.offsetHeight;
+              if (h && Number.isFinite(h)) {
+                uiState.attrs[fieldKey] = { height: h };
+                metaUiStateByPath[pathKey] = uiState;
+              }
             });
             table.appendChild(lab); table.appendChild(inp);
           });
@@ -3222,21 +4057,6 @@ function initTree() {
 
   // Legacy key-path resolver removed; normalized model uses resolveNormPath
 
-  function isRepeatable(base: string, _ignore?: Record<string, unknown>): boolean {
-    const e = state.rawElements ? (state.rawElements[base] || state.rawElements[base + ''] || undefined) : undefined;
-    if (!e) return false;
-    // Heuristics: consider common fields that denote multiplicity
-    const v = (e.repeatable ?? e.isRepeatable ?? e.multiple ?? e.cardinality ?? e.occurs ?? e.maxOccurs) as any;
-    if (typeof v === 'boolean') return v;
-    if (typeof v === 'number') return v !== 1 && v !== 0;
-    if (typeof v === 'string') {
-      const s = v.toLowerCase();
-      if (s === 'true' || s === 'multiple' || s === 'many' || s === 'unbounded') return true;
-      const n = parseInt(s, 10); if (!Number.isNaN(n)) return n !== 1 && n !== 0;
-    }
-    return false;
-  }
-
   // Legacy sibling helpers removed; normalized model uses siblingOrder/swapChildren + createNormElement
 
   // Legacy sibling helpers removed; normalized model uses siblingOrder/swapChildren
@@ -3244,6 +4064,10 @@ function initTree() {
     try {
       rebuildElementTitles();
       rerenderTreeWithElements();
+      if (docLayoutInitialized) {
+        const docTreeRoot = document.getElementById('docTreeArea') as HTMLElement | null;
+        if (docTreeRoot) renderDocTree(docTreeRoot);
+      }
     } catch { /* noop */ }
   };
 }
@@ -3274,6 +4098,7 @@ let cachedVariableNamesGlobal: string[] | null = null;
 let cachedVariableMetadataGlobal: VariableMeta[] | null = null;
 let datasetSelectionKindGlobal: 'editor' | 'variable' | null = null;
 let datasetSelectedVariableGlobal: string | null = null;
+let lastDatasetSelectedVariableGlobal: string | null = null;
 let varsLoading = false;
 let varsPrefetchPromise: Promise<void> | null = null;
 let pendingMetaLeafScroll: number | null = null;
@@ -3281,11 +4106,40 @@ const metaLeafSplitState: { [id: string]: number } = {};
 const metaLeafBottomSplitState: { [id: string]: number } = {};
 let metaSplitSettingsLoaded = false;
 
+const updateDocAddButtons = () => {
+  const addElementBtn = document.getElementById('btnAddElement') as HTMLButtonElement | null;
+  const addChildBtn = document.getElementById('btnAddChild') as HTMLButtonElement | null;
+  const addSiblingBtn = document.getElementById('btnAddSibling') as HTMLButtonElement | null;
+  if (!addElementBtn || !addChildBtn || !addSiblingBtn) return;
+  // Enable Documentation add buttons only when:
+  // - the user is in the Variables view
+  // - a specific variable is selected (i.e. user clicked a variable row)
+  const hasVariableSelection = datasetSelectionKindGlobal === 'variable' && !!datasetSelectedVariableGlobal;
+  const inVariables = hasVariableSelection;
+  const docActive = isDocTabActive();
+  if (!inVariables || !docActive) {
+    addElementBtn.disabled = true;
+    addChildBtn.disabled = true;
+    addSiblingBtn.disabled = true;
+    return;
+  }
+  // Documentation for variables – allow Element and Child
+  addElementBtn.disabled = false;
+  addChildBtn.disabled = false;
+  let repeatable = false;
+  if (docSelectedElementName) {
+    const base = normalizeName(docSelectedElementName);
+    repeatable = isRepeatable(base);
+  }
+  addSiblingBtn.disabled = !repeatable;
+};
+
 const resetVariableCache = () => {
   cachedVariableNamesGlobal = null;
   cachedVariableMetadataGlobal = null;
   datasetSelectionKindGlobal = null;
   datasetSelectedVariableGlobal = null;
+  lastDatasetSelectedVariableGlobal = null;
   varsLoading = false;
   varsPrefetchPromise = null;
 };
@@ -3671,9 +4525,15 @@ function mountAriaTree(
           datasetSelectedVariable = v.name;
           datasetSelectionKindGlobal = datasetSelectionKind;
           datasetSelectedVariableGlobal = datasetSelectedVariable;
+          lastDatasetSelectedVariableGlobal = datasetSelectedVariable;
           persistTreeState();
           showDatasetView();
           void loadVariableDetails(v.name);
+          if (ensureDocLayout && isDocTabActive()) {
+            ensureDocLayout();
+            coms.send('docVarChanged');
+          }
+          updateDocAddButtons();
         };
 
         row.addEventListener('click', (event) => {
@@ -3789,6 +4649,8 @@ function mountAriaTree(
       datasetSelectionKindGlobal = null;
       datasetSelectedVariableGlobal = null;
       try { childrenHost.querySelectorAll('.tree__item.is-selected').forEach((el) => el.classList.remove('is-selected')); } catch {}
+      docSelectedElementName = null;
+      updateDocAddButtons();
     };
     clearDatasetSelectionDom = clearDatasetSelection;
 
@@ -3944,13 +4806,24 @@ function mountAriaTree(
       clearDatasetSelection();
       if (clearTreeSelectionDom) clearTreeSelectionDom();
       datasetSelectionKind = 'variable';
-      datasetSelectedVariable = null;
+      if (lastDatasetSelectedVariableGlobal) {
+        datasetSelectedVariable = lastDatasetSelectedVariableGlobal;
+        datasetSelectedVariableGlobal = lastDatasetSelectedVariableGlobal;
+      } else {
+        datasetSelectedVariable = null;
+        datasetSelectedVariableGlobal = null;
+      }
       datasetSelectionKindGlobal = datasetSelectionKind;
-      datasetSelectedVariableGlobal = datasetSelectedVariable;
       varsItem.classList.add('is-selected');
       showDatasetView();
       await setVarsExpanded(true);
       persistTreeState();
+      // Enable bottom segmented button once Variables is selected
+      const statsBtn = document.getElementById('btnBottomStats') as HTMLButtonElement | null;
+      const docBtn = document.getElementById('btnBottomDoc') as HTMLButtonElement | null;
+      if (statsBtn) statsBtn.disabled = false;
+      if (docBtn) docBtn.disabled = false;
+      updateDocAddButtons();
     });
 
     // No disclosure arrow handling for Variables; expansion managed via row click.
@@ -3959,6 +4832,10 @@ function mountAriaTree(
     if (varsExpanded) void setVarsExpanded(true, true);
     if (datasetSelectionKind === 'variable') {
       varsItem.classList.add('is-selected');
+      const statsBtn = document.getElementById('btnBottomStats') as HTMLButtonElement | null;
+      const docBtn = document.getElementById('btnBottomDoc') as HTMLButtonElement | null;
+      if (statsBtn) statsBtn.disabled = false;
+      if (docBtn) docBtn.disabled = false;
     }
     // Kick off background variable metadata load to avoid later cover flashes
     if (!varsLoaded && !varsPrefetchPromise) {
@@ -3987,6 +4864,7 @@ function mountAriaTree(
     const label = document.createElement('span');
     label.className = 'tree__label';
     label.textContent = node.label;
+    if (node.repeatable) label.dataset.repeatable = 'true';
     row.appendChild(disclosure);
     row.appendChild(label);
     li.appendChild(row);

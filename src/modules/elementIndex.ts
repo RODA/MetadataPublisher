@@ -119,9 +119,26 @@ export function buildElementIndex(tree: JsonValue | null, elements: unknown): {
         const parents: string[] = Array.isArray(parentsRaw)
             ? parentsRaw.filter((p) => typeof p === 'string')
             : (typeof parentsRaw === 'string' ? [parentsRaw] : []);
-        const children: string[] = Array.isArray(childrenRaw)
-            ? childrenRaw.filter((c) => typeof c === 'string')
-            : [];
+
+        let children: string[] = [];
+        if (Array.isArray(childrenRaw)) {
+            children = childrenRaw.filter((c) => typeof c === 'string') as string[];
+        } else if (childrenRaw && typeof childrenRaw === 'object') {
+            const collected: string[] = [];
+            Object.values(childrenRaw as any).forEach((group: any) => {
+                if (Array.isArray(group)) {
+                    group.forEach((c) => {
+                        const nm = (c && typeof c === 'object' && 'name' in c) ? (c as any).name : c;
+                        if (typeof nm === 'string' && nm) collected.push(nm);
+                    });
+                } else if (group && typeof group === 'object' && 'name' in group && typeof (group as any).name === 'string') {
+                    collected.push((group as any).name as string);
+                } else if (typeof group === 'string' && group) {
+                    collected.push(group);
+                }
+            });
+            children = collected;
+        }
 
         const allPaths = pathIndex.get(name) ?? [];
         const path = allPaths[0] ?? [];

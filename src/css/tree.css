@@ -113,5 +113,24 @@
   cursor: pointer;
   min-width: 0;
   flex: 1 1 auto; /* allow label text to shrink/ellipsis instead of shifting indentation */
-  font-size: 0.9rem
+  font-size: 0.9rem;
+}
+
+.tree__label[data-repeatable="true"]::after {
+  content: 'R';
+  margin-left: 1px;
+  font-size: 0.65em;
+  line-height: 1;
+  color: #943a4e;
+  font-weight: 700;
+  vertical-align: super;
+}
+
+.tree__badge--repeatable {
+  margin-left: 1px;
+  font-size: 0.65em;
+  line-height: 1;
+  color: #943a4e;
+  font-weight: 700;
+  vertical-align: super;
 }

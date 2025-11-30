@@ -93,7 +93,7 @@
   font-size: 0.85rem;
 }
 
-.picker--child-mode .picker__header {
+.picker--child-mode:not(.picker--doc-mode) .picker__header {
   display: none;
 }
 
@@ -171,6 +171,7 @@
   font-size: 0.7rem;
   color: #000;
   margin-top: 4px;
+  white-space: pre-line;
 }
 
 .picker__row-main {
@@ -212,10 +213,16 @@
   background: var(--active-color);
   color: #000;
   border: none;
-  border-radius: 8px;
+  border-radius: 5px;
   padding: 7px 12px;
   cursor: pointer;
   font-weight: 600;
+}
+
+.picker__primary:disabled {
+  background: #cccccc;
+  color: #666666;
+  cursor: not-allowed;
 }
 
 .picker__detail-header {
@@ -242,6 +249,7 @@
   font-size: 0.7rem;
   color: #000;
   margin-top: 4px;
+  white-space: pre-line;
 }
 
 .picker__badges {
@@ -258,7 +266,14 @@
   text-transform: uppercase;
   letter-spacing: 0.4px;
   color: #000;
-  margin-bottom: 6px;
+  margin-top: 6px;
+  font-weight: 600;
+}
+
+.picker__section-subtitle {
+  font-size: 0.9rem;
+  color: #000;
+  font-weight: 600;
 }
 
 .picker__body {
@@ -340,4 +355,35 @@
 .picker__toast.is-visible {
   opacity: 1;
   transform: translate(-50%, 0);
+}
+
+/* Tabs inside picker detail */
+.picker__tabs {
+  display: inline-flex;
+  border-bottom: 1px solid rgba(0, 0, 0, 0.2);
+  margin-bottom: 8px;
+  gap: 4px;
+}
+
+.picker__tab {
+  border: none;
+  background: transparent;
+  padding: 4px 10px;
+  cursor: pointer;
+  font-size: 0.8rem;
+  color: #000;
+}
+
+.picker__tab--active {
+  border-bottom: 2px solid var(--active-color);
+  font-weight: 600;
+}
+
+.picker__tab-panel {
+  margin-top: 8px;
+}
+
+/* Tree view for element lineages */
+.picker__tab-panel--tree {
+  overflow: auto;
 }

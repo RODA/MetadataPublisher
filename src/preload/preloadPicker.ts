@@ -37,8 +37,8 @@ const ddiApi = {
   searchElements: (query: string, opts?: SearchOptions): Promise<SearchResult[]> =>
     ipcRenderer.invoke('ddi-search-elements', query, opts),
   getElement: (name: string) => ipcRenderer.invoke('ddi-get-element', name),
-  insertElement: (name: string, attributes?: string[], includeValue?: boolean, allowExisting?: boolean) =>
-    ipcRenderer.invoke('ddi-insert-element', name, attributes, includeValue, allowExisting),
+  insertElement: (name: string, attributes?: string[], includeValue?: boolean, allowExisting?: boolean, explicitPath?: string[] | null) =>
+    ipcRenderer.invoke('ddi-insert-element', name, attributes, includeValue, allowExisting, explicitPath),
 };
 
 
@@ -53,6 +53,7 @@ type PickerElement = {
   recommended?: boolean;
   deprecated?: boolean;
   path?: string[];
+  allPaths?: string[][];
   score?: number;
 };
 
@@ -70,12 +71,98 @@ const escapeHTML = (text: string): string =>
     }
   });
 
-  const formatPath = (entry: PickerElement): string => {
-    if (entry?.path && Array.isArray(entry.path) && entry.path.length) {
-      return entry.path.join(' > ');
+const resolveAllPaths = (entry: PickerElement | null, parentContext?: string[] | null): string[][] => {
+  if (!entry) return [];
+  if (Array.isArray(entry.allPaths) && entry.allPaths.length) {
+    let paths = entry.allPaths.filter((p) => Array.isArray(p) && p.length) as string[][];
+    if (parentContext && parentContext.length) {
+      paths = paths.filter((p) => {
+        if (p.length < parentContext.length + 1) return false;
+        for (let i = 0; i < parentContext.length; i += 1) {
+          if (p[i] !== parentContext[i]) return false;
+        }
+        return true;
+      });
     }
-    return entry?.name ?? '';
+    return paths;
+  }
+  if (Array.isArray(entry.path) && entry.path.length) {
+    const base = [entry.path];
+    if (parentContext && parentContext.length) {
+      return base.filter((p) => {
+        if (p.length < parentContext.length + 1) return false;
+        for (let i = 0; i < parentContext.length; i += 1) {
+          if (p[i] !== parentContext[i]) return false;
+        }
+        return true;
+      });
+    }
+    return base;
+  }
+  return [];
+};
+
+const resolveDocTreePathForName = (elementName: string, rootNode: any, docRootName: string | null): string[] | null => {
+  if (!rootNode || !docRootName) return null;
+  const norm = (n: string) => normalizeName(n).toLowerCase();
+  const targetNorm = norm(elementName);
+  const findRoot = (node: any): any | null => {
+    if (!node || typeof node !== 'object') return null;
+    const nm = typeof node.name === 'string' ? node.name : '';
+    if (nm && norm(nm) === norm(docRootName)) return node;
+    const kids = Array.isArray(node.children) ? node.children : [];
+    for (const kid of kids) {
+      const found = findRoot(kid);
+      if (found) return found;
+    }
+    return null;
   };
+  const findWithPath = (node: any, path: string[]): string[] | null => {
+    if (!node || typeof node !== 'object') return null;
+    const nm = typeof node.name === 'string' ? node.name : '';
+    const nextPath = nm ? [...path, nm] : path;
+    if (nm && norm(nm) === targetNorm) return nextPath;
+    const kids = Array.isArray(node.children) ? node.children : [];
+    for (const kid of kids) {
+      const found = findWithPath(kid, nextPath);
+      if (found) return found;
+    }
+    return null;
+  };
+  const root = findRoot(rootNode);
+  if (!root) return null;
+  return findWithPath(root, []);
+};
+
+let pickerRawElements: Record<string, any> | null = null;
+const isRepeatableElement = (base: string): boolean => {
+  const normBase = normalizeName(base);
+  const e = pickerRawElements ? (pickerRawElements[normBase] || pickerRawElements[base] || undefined) : undefined;
+  if (!e) return false;
+  const v = (e.repeatable ?? e.isRepeatable ?? e.multiple ?? e.cardinality ?? e.occurs ?? e.maxOccurs) as any;
+  if (typeof v === 'boolean') return v;
+  if (typeof v === 'number') return v !== 1 && v !== 0;
+  if (typeof v === 'string') {
+    const s = v.toLowerCase();
+    if (s === 'true' || s === 'multiple' || s === 'many' || s === 'unbounded') return true;
+    const n = parseInt(s, 10); if (!Number.isNaN(n)) return n !== 1 && n !== 0;
+  }
+  return false;
+};
+
+const formatPathsForDisplay = (entry: PickerElement | null, selectedPath?: string[] | null, parentContext?: string[] | null): string => {
+  if (!entry) return '';
+  const allPaths = resolveAllPaths(entry, parentContext);
+  if (!allPaths.length) return entry.name ?? '';
+  if (allPaths.length === 1) return allPaths[0].join(' > ');
+  // Multiple possible lineages:
+  // - if a specific lineage is selected, show that one
+  // - otherwise, instruct user to pick from the tree
+  if (selectedPath && selectedPath.length) {
+    return selectedPath.join(' > ');
+  }
+  return i18n.t('picker.multipleLineagesHint', undefined, I18N_BASE);
+};
 
   const normalizeAttr = (name: string): string =>
     name.replace(/^xml:/i, 'xml').replace(/[^a-z0-9]+/gi, '').toLowerCase();
@@ -90,6 +177,16 @@ const escapeHTML = (text: string): string =>
     if (lower === 'xmlang' || lower === 'xml:lang') return 'xml:lang';
     if (lower === 'xsi:schemalocation' || lower === 'schemalocation') return 'schemalocation';
     return lower.replace(/[^a-z0-9]+/gi, '');
+  };
+
+  const localizedCodebookTitle = (elementName: string, fallback?: string): string => {
+    const normalized = normalizeName(elementName);
+    const key = `codebook.${normalized}`;
+    try {
+      const localized = i18n.t(key, undefined, I18N_BASE);
+      if (localized && localized !== key) return localized;
+    } catch { /* noop */ }
+    return fallback || elementName;
   };
 
 const loadEntriesByNames = async (names: string[]): Promise<PickerElement[]> => {
@@ -137,13 +234,6 @@ const prettyXml = (raw: string): string => {
 try {
   i18n.init(i18n.getLocale(), I18N_BASE);
 } catch { /* noop */ }
-
-ipcRenderer.on('i18nLanguageChanged', (_e, lang: unknown) => {
-  try {
-    i18n.setLocale(String(lang), I18N_BASE);
-    i18n.translateDocument(document, I18N_BASE);
-  } catch { /* noop */ }
-});
 
 window.addEventListener('DOMContentLoaded', () => {
   try { i18n.translateDocument(document, I18N_BASE); } catch { /* noop */ }
@@ -193,9 +283,18 @@ window.addEventListener('DOMContentLoaded', () => {
   let childMode = false;
   let attrMode = false;
   let allowExisting = false;
+  let allowedNames: Set<string> | null = null;
+  let allElements: PickerElement[] | null = null;
+  let ddiTreeRoot: any | null = null;
+  let selectedTreeItem: HTMLElement | null = null;
+  let docRootName: string | null = null;
+  let treeLabelMode: 'name' | 'title' | 'both' = 'both';
   let contentToggleEl: HTMLElement | null = null;
   let attrOrder: string[] = [];
   let globalAttributes: Record<string, any> | null = null;
+  let selectedTreePath: string[] | null = null;
+  let monolang = false;
+  let childParentPath: string[] | null = null;
 
   const syncRecommendedVisual = () => {
     if (recommendedChecked.value) {
@@ -285,7 +384,100 @@ window.addEventListener('DOMContentLoaded', () => {
     }
   }).catch(() => { /* noop */ });
 
-  const renderDetail = (entry: PickerElement | null) => {
+  // Fetch raw DDI elements to evaluate repeatable flags for badges
+  ipcRenderer.invoke('get-ddi-elements').then((elements) => {
+    if (elements && typeof elements === 'object') {
+      pickerRawElements = elements as Record<string, any>;
+    }
+  }).catch(() => { /* noop */ });
+
+  // Fetch tree label mode (names/titles/both) so picker tree matches main app setting
+  ipcRenderer.invoke('get-tree-label-mode').then((mode) => {
+    const m = String(mode);
+    if (m === 'name' || m === 'title' || m === 'both') {
+      treeLabelMode = m;
+    }
+  }).catch(() => { /* noop */ });
+
+  // Fetch full DDI tree once picker loads so we can show an initial tree
+  ipcRenderer.invoke('get-ddi-tree').then((tree) => {
+    try {
+      if (tree && typeof tree === 'object') {
+        ddiTreeRoot = tree;
+        const flat: PickerElement[] = [];
+        const visit = (node: any) => {
+          if (!node || typeof node !== 'object') return;
+          const name = typeof node.name === 'string' ? node.name : '';
+          if (name) {
+            const rawTitle = (node.meta && typeof node.meta === 'object')
+              ? ((node.meta as any).title ?? (node.meta as any).Title)
+              : undefined;
+            const title = typeof rawTitle === 'string' ? rawTitle : undefined;
+            flat.push({
+              name,
+              title,
+              description: undefined,
+              examples: undefined,
+              attributes: undefined,
+            });
+          }
+          const kids = Array.isArray(node.children) ? node.children : [];
+          kids.forEach(visit);
+        };
+        visit(tree);
+        allElements = flat;
+        if (!lastQuery && !attrMode) {
+          // Default view: render the tree, not the flat list
+          renderTreeView();
+        }
+      }
+    } catch { /* noop */ }
+  }).catch(() => { /* noop */ });
+
+  // Fetch monolingual flag once picker loads
+  ipcRenderer.invoke('get-monolang').then((flag) => {
+    monolang = flag === true;
+  }).catch(() => { /* noop */ });
+
+  // React to monolang changes while picker is open
+  ipcRenderer.on('monolangChanged', (_e, flag: unknown) => {
+    monolang = flag === true;
+  });
+
+  const updateSelectedPathDisplay = () => {
+    if (!selectedElement) return;
+    const context = childMode ? childParentPath : null;
+    const pathText = computeDisplayPath(selectedElement, selectedTreePath, context);
+    const headerPathEl = detailEl.querySelector('.picker__detail-path') as HTMLElement | null;
+    if (headerPathEl) headerPathEl.textContent = pathText;
+    if (selectedRow) {
+      const rowPathEl = selectedRow.querySelector('.picker__row-path') as HTMLElement | null;
+      if (rowPathEl) rowPathEl.textContent = pathText;
+    }
+  };
+
+  const computeDisplayPath = (entry: PickerElement | null, path: string[] | null, context: string[] | null): string => {
+    const pickerRoot = document.querySelector('.picker') as HTMLElement | null;
+    const inDocContext = !!pickerRoot && pickerRoot.classList.contains('picker--doc-mode');
+    if (inDocContext && entry && entry.name && docRootName) {
+      // In documentation context, force var-rooted paths and avoid global codeBook prefixes.
+      const norm = (n: string) => normalizeName(n).toLowerCase();
+      const rootNorm = norm(docRootName);
+      let effectivePath: string[] | null = path ? [...path] : null;
+      if (!effectivePath || !effectivePath.length || norm(effectivePath[0]) !== rootNorm) {
+        const fromDocTree = resolveDocTreePathForName(entry.name, ddiTreeRoot, docRootName);
+        if (fromDocTree && fromDocTree.length) {
+          effectivePath = fromDocTree;
+        } else {
+          effectivePath = [docRootName, entry.name];
+        }
+      }
+      return effectivePath.join(' > ');
+    }
+    return formatPathsForDisplay(entry, path, context);
+  };
+
+  const renderDetail = (entry: PickerElement | null, explicitPath?: string[] | null) => {
     selectedElement = entry;
     if (!attrMode) {
       selectedAttributes = new Set<string>();
@@ -293,6 +485,38 @@ window.addEventListener('DOMContentLoaded', () => {
       includeContent = Boolean(entry && (entry as any).value !== undefined && (entry as any).value !== null);
       attrOrder = entry?.attributes ? entry.attributes.map((a) => a.name).filter(Boolean) : [];
     }
+
+    // Determine initial tree path selection:
+    // - if an explicit path was provided (e.g. from the picker tree), use it
+    // - else, in documentation mode prefer a var-based path resolved from the Documentation subtree
+    // - else, if exactly one global DDI path exists, preselect it
+    // - if multiple exist, require explicit user choice (keep null)
+    const context = childMode ? childParentPath : null;
+    const pickerRoot = document.querySelector('.picker') as HTMLElement | null;
+    const inDocContext = !!pickerRoot && pickerRoot.classList.contains('picker--doc-mode');
+    if (explicitPath && explicitPath.length) {
+      selectedTreePath = [...explicitPath];
+    } else if (inDocContext && entry && entry.name) {
+      const docPath = resolveDocTreePathForName(entry.name, ddiTreeRoot, docRootName);
+      if (docPath && docPath.length) {
+        selectedTreePath = docPath;
+      } else {
+        const allPaths = resolveAllPaths(entry, context);
+        if (allPaths.length === 1) {
+          selectedTreePath = allPaths[0];
+        } else {
+          selectedTreePath = null;
+        }
+      }
+    } else {
+      const allPaths = resolveAllPaths(entry, context);
+      if (allPaths.length === 1) {
+        selectedTreePath = allPaths[0];
+      } else {
+        selectedTreePath = null;
+      }
+    }
+
     contentToggleEl = null;
     // try { console.log('[Picker] renderDetail includeContent init', includeContent, 'entry.value', (entry as any)?.value); } catch { /* noop */ }
     if (!entry) {
@@ -301,7 +525,16 @@ window.addEventListener('DOMContentLoaded', () => {
       insertBtn.disabled = true;
       return;
     }
-    insertBtn.disabled = false;
+    // In documentation mode, prevent inserting the root element itself (e.g. "var" into "var")
+    let blockInsert = false;
+    if (childMode && docRootName && entry.name) {
+      const normEntry = normalizeName(entry.name);
+      const normRoot = normalizeName(docRootName);
+      const isRootElement = normEntry.toLowerCase() === normRoot.toLowerCase();
+      const isRootPath = selectedTreePath && selectedTreePath.length === 1;
+      if (isRootElement && isRootPath) blockInsert = true;
+    }
+    insertBtn.disabled = blockInsert || !(selectedTreePath && selectedTreePath.length);
     detailEmptyEl.classList.add('hidden');
     const noAttrsText = i18n.t('picker.noAttributes', undefined, I18N_BASE);
     const isRootCodeBook = typeof entry.name === 'string'
@@ -331,6 +564,13 @@ window.addEventListener('DOMContentLoaded', () => {
       );
     }
 
+    // In monolingual mode, suppress global xml:lang everywhere (root uses element-level attribute)
+    if (monolang) {
+      globalSpecs = globalSpecs.filter(
+        (g) => normalizeAttrName(g.name) !== normalizeAttrName('xml:lang'),
+      );
+    }
+
     const renderAttrGroupHtml = (attrs: PickerAttribute[], heading: string): string => {
       if (!attrs.length) return '';
       const body = attrs.map((a) =>
@@ -341,7 +581,7 @@ window.addEventListener('DOMContentLoaded', () => {
         </label>`
       ).join('');
       return `
-        <div class="picker__section-subtitle">${escapeHTML(heading)}</div>
+        <div class="picker__section-title">${escapeHTML(heading)}</div>
         <div class="picker__body">${body}</div>
       `;
     };
@@ -365,42 +605,166 @@ window.addEventListener('DOMContentLoaded', () => {
     }).join('') || `<div class="picker__muted">${escapeHTML(noExamplesText)}</div>`;
 
     // Reuse scope labels for section headings to avoid duplicate translations
+    const displayTitle = localizedCodebookTitle(entry.name, entry.title || '');
     const descTitle = i18n.t('picker.scope.description', undefined, I18N_BASE);
     const attrsTitle = i18n.t('picker.scope.attributes', undefined, I18N_BASE);
     const examplesTitle = i18n.t('picker.scope.examples', undefined, I18N_BASE);
+    const tabDetailsTitle = i18n.t('picker.tab.details', undefined, I18N_BASE);
+    const tabTreeTitle = i18n.t('picker.tab.tree', undefined, I18N_BASE);
     const noDescText = i18n.t('picker.noDescription', undefined, I18N_BASE);
+
+    const displayPath = computeDisplayPath(entry, selectedTreePath, context);
 
     detailEl.innerHTML = `
       <div class="picker__detail-header">
         <div>
           <div class="picker__detail-name">${escapeHTML(entry.name)}</div>
-          <div class="picker__detail-title">${escapeHTML(entry.title || '')}</div>
-          <div class="picker__detail-path">${escapeHTML(formatPath(entry))}</div>
+          <div class="picker__detail-title">${escapeHTML(displayTitle)}</div>
+          <div class="picker__detail-path">${escapeHTML(displayPath)}</div>
         </div>
         <div class="picker__badges">
           ${entry.recommended ? '<span class="picker__badge picker__badge--ok">Recommended</span>' : ''}
           ${entry.deprecated ? '<span class="picker__badge picker__badge--warn">Deprecated</span>' : ''}
         </div>
       </div>
-      <div class="picker__section">
-        <label class="picker__checkbox">
-          <span id="contentToggle" class="picker__attr-check"></span>
-          <span class="picker__checkbox-label">${escapeHTML(i18n.t('picker.contentToggleLabel', undefined, I18N_BASE))}</span>
-        </label>
+      <div class="picker__tabs">
+        <button class="picker__tab picker__tab--active" data-tab="details" type="button">${escapeHTML(tabDetailsTitle)}</button>
+        <button class="picker__tab" data-tab="tree" type="button">${escapeHTML(tabTreeTitle)}</button>
       </div>
-      <div class="picker__section">
-        <div class="picker__section-title">${escapeHTML(descTitle)}</div>
-        <div class="picker__body">${escapeHTML(entry.description || noDescText)}</div>
+      <div class="picker__tab-panel picker__tab-panel--details">
+        <div class="picker__section">
+          <label class="picker__checkbox">
+            <span id="contentToggle" class="picker__attr-check"></span>
+            <span class="picker__checkbox-label">${escapeHTML(i18n.t('picker.contentToggleLabel', undefined, I18N_BASE))}</span>
+          </label>
+        </div>
+        <div class="picker__section">
+          <div class="picker__section-title">${escapeHTML(descTitle)}</div>
+          <div class="picker__body">${escapeHTML(entry.description || noDescText)}</div>
+        </div>
+        <div class="picker__section">
+          ${attrsHtml}
+        </div>
+        <div class="picker__section">
+          <div class="picker__section-title">${escapeHTML(examplesTitle)}</div>
+          <div class="picker__body">${examples}</div>
+        </div>
       </div>
-      <div class="picker__section">
-        <div class="picker__section-title">${escapeHTML(attrsTitle)}</div>
-        ${attrsHtml}
-      </div>
-      <div class="picker__section">
-        <div class="picker__section-title">${escapeHTML(examplesTitle)}</div>
-        <div class="picker__body">${examples}</div>
+      <div class="picker__tab-panel picker__tab-panel--tree hidden">
+        <div id="pickerTreePaths"></div>
       </div>
     `;
+
+    // Wire tab switching
+    const tabs = detailEl.querySelectorAll<HTMLButtonElement>('.picker__tab');
+    const detailsPanel = detailEl.querySelector<HTMLElement>('.picker__tab-panel--details');
+    const treePanel = detailEl.querySelector<HTMLElement>('.picker__tab-panel--tree');
+    tabs.forEach((tab) => {
+      tab.addEventListener('click', () => {
+        const tabId = tab.getAttribute('data-tab');
+        tabs.forEach((t) => t.classList.remove('picker__tab--active'));
+        tab.classList.add('picker__tab--active');
+        if (tabId === 'tree') {
+          detailsPanel?.classList.add('hidden');
+          treePanel?.classList.remove('hidden');
+        } else {
+          treePanel?.classList.add('hidden');
+          detailsPanel?.classList.remove('hidden');
+        }
+      });
+    });
+
+    // Build tree panel from all known paths
+    const treePaths = resolveAllPaths(entry, context);
+    const treeContainer = detailEl.querySelector<HTMLDivElement>('#pickerTreePaths');
+    if (treeContainer) {
+      treeContainer.innerHTML = '';
+      if (!treePaths.length) {
+        treeContainer.textContent = i18n.t('picker.noTreeInfo', undefined, I18N_BASE);
+      } else {
+        type PathNode = { name: string; children: Map<string, PathNode>; fullPath?: string[] };
+        const root: PathNode = { name: '(root)', children: new Map() };
+        const pathMap = new Map<string, string[]>();
+
+        const makeId = (path: string[]) => path.join(' / ');
+
+        treePaths.forEach((p) => {
+          let node = root;
+          p.forEach((seg, idx) => {
+            let child = node.children.get(seg);
+            if (!child) {
+              child = { name: seg, children: new Map() };
+              node.children.set(seg, child);
+            }
+            node = child;
+            if (idx === p.length - 1) {
+              node.fullPath = p;
+              pathMap.set(makeId(p), p);
+            }
+          });
+        });
+
+        const renderNode = (node: PathNode, parentEl: HTMLElement, isRoot = false) => {
+          const ul = document.createElement('ul');
+          ul.className = isRoot ? 'tree' : 'tree__group';
+          node.children.forEach((child) => {
+            const li = document.createElement('li');
+            li.className = 'tree__item';
+
+            const row = document.createElement('div');
+            row.className = 'tree__row';
+
+            const disclosure = document.createElement('span');
+            disclosure.className = 'tree__disclosure';
+            const hasChildren = child.children.size > 0;
+            if (!hasChildren) {
+              disclosure.classList.add('is-leaf');
+            } else {
+              li.setAttribute('aria-expanded', 'true');
+              disclosure.addEventListener('click', () => {
+                const expanded = li.getAttribute('aria-expanded') !== 'true';
+                li.setAttribute('aria-expanded', expanded ? 'true' : 'false');
+                const group = li.querySelector<HTMLElement>('.tree__group');
+                if (group) group.style.display = expanded ? '' : 'none';
+              });
+            }
+            row.appendChild(disclosure);
+
+            const label = document.createElement('span');
+            label.className = 'tree__label';
+            label.textContent = child.name;
+            if (child.fullPath && selectedTreePath && child.fullPath.join(' / ') === selectedTreePath.join(' / ')) {
+              li.classList.add('is-selected');
+            }
+            if (child.fullPath) {
+              const id = makeId(child.fullPath);
+              label.dataset.pathId = id;
+              label.addEventListener('click', () => {
+                selectedTreePath = pathMap.get(id) || null;
+                // update selection highlight
+                treeContainer.querySelectorAll('.tree__item.is-selected').forEach((n) => n.classList.remove('is-selected'));
+                li.classList.add('is-selected');
+                if (insertBtn) {
+                  insertBtn.disabled = !(selectedTreePath && selectedTreePath.length);
+                }
+                updateSelectedPathDisplay();
+              });
+            }
+            row.appendChild(label);
+
+            li.appendChild(row);
+
+            if (hasChildren) {
+              renderNode(child, li);
+            }
+            ul.appendChild(li);
+          });
+          parentEl.appendChild(ul);
+        };
+
+        renderNode(root, treeContainer, true);
+      }
+    }
 
     detailEl.querySelectorAll<HTMLElement>('.picker__attr-check[data-attr]').forEach((placeholder) => {
       const attr = placeholder.getAttribute('data-attr') || '';
@@ -470,6 +834,9 @@ window.addEventListener('DOMContentLoaded', () => {
     } else {
       // try { console.warn('[Picker] contentToggle placeholder not found'); } catch { /* noop */ }
     }
+
+    // Ensure path display reflects any default/selected tree path
+    updateSelectedPathDisplay();
   };
 
   let selectedRow: HTMLElement | null = null;
@@ -484,7 +851,152 @@ window.addEventListener('DOMContentLoaded', () => {
       selectedRow.classList.add('is-selected');
       selectedRow.setAttribute('aria-selected', 'true');
     }
-    renderDetail(item);
+    // When using the flat list (search results), clear any tree selection
+    if (selectedTreeItem) {
+      selectedTreeItem.classList.remove('is-selected');
+      selectedTreeItem.removeAttribute('aria-selected');
+      selectedTreeItem = null;
+    }
+    renderDetail(item, null);
+  };
+
+  const renderTreeView = () => {
+    resultsEl.innerHTML = '';
+    if (!ddiTreeRoot) {
+      resultsEl.innerHTML = '<div class="picker__empty" data-i18n="picker.noResults"></div>';
+      try { i18n.translateDocument(resultsEl as unknown as Document, I18N_BASE); } catch { /* noop */ }
+      selectedTreeItem = null;
+      renderDetail(null);
+      return;
+    }
+
+    const rootUl = document.createElement('ul');
+    rootUl.className = 'tree';
+    rootUl.setAttribute('role', 'tree');
+
+    const findNodeByName = (node: any, targetName: string): any | null => {
+      if (!node || typeof node !== 'object') return null;
+      const nm = typeof node.name === 'string' ? normalizeName(node.name) : '';
+      if (nm && normalizeName(targetName) === nm) return node;
+      const kids = Array.isArray(node.children) ? node.children : [];
+      for (const kid of kids) {
+        const found = findNodeByName(kid, targetName);
+        if (found) return found;
+      }
+      return null;
+    };
+
+    const baseRoot = ddiTreeRoot;
+    let treeRootForRender: any = baseRoot;
+    if (childMode && docRootName && baseRoot) {
+      const found = findNodeByName(baseRoot, docRootName);
+      if (found) treeRootForRender = found;
+    }
+
+  const buildNode = (node: any, pathSoFar: string[]): HTMLLIElement | null => {
+    if (!node || typeof node !== 'object') return null;
+    const name = typeof node.name === 'string' ? node.name : '';
+    if (!name) return null;
+    const currentPath = [...pathSoFar, name];
+      const children = Array.isArray(node.children) ? node.children : [];
+      const hasChildren = children.length > 0;
+
+      const li = document.createElement('li');
+      li.className = 'tree__item';
+      li.setAttribute('role', 'treeitem');
+      if (hasChildren) li.setAttribute('aria-expanded', 'false');
+
+      const row = document.createElement('div');
+      row.className = 'tree__row';
+      const disc = document.createElement('span');
+      disc.className = 'tree__disclosure' + (hasChildren ? '' : ' is-leaf');
+      const label = document.createElement('span');
+      label.className = 'tree__label';
+      // Picker tree: follow global label mode (names / titles / both)
+      const title = localizedCodebookTitle(name, undefined);
+      const repeatableFlag = isRepeatableElement(normalizeName(name));
+      if (treeLabelMode === 'name') {
+        label.textContent = name;
+      } else if (treeLabelMode === 'title') {
+        label.textContent = title || name;
+      } else {
+        label.textContent = title ? `${name}: ${title}` : name;
+      }
+      if (repeatableFlag) label.dataset.repeatable = 'true';
+
+      row.appendChild(disc);
+      row.appendChild(label);
+      li.appendChild(row);
+
+      let group: HTMLUListElement | null = null;
+      if (hasChildren) {
+        group = document.createElement('ul');
+        group.className = 'tree__group';
+        group.setAttribute('role', 'group');
+        // Fully expanded by default, except for "notes" and "txt" branches
+        const norm = normalizeName(name).toLowerCase();
+        const collapseByDefault = norm === 'notes' || norm === 'txt' || norm === 'key';
+        li.setAttribute('aria-expanded', collapseByDefault ? 'false' : 'true');
+        group.style.display = collapseByDefault ? 'none' : 'block';
+        children.forEach((childNode: any) => {
+          const childLi = buildNode(childNode, currentPath);
+          if (childLi) group!.appendChild(childLi);
+        });
+        li.appendChild(group);
+      }
+
+      disc.addEventListener('click', (ev) => {
+        ev.stopPropagation();
+        if (!hasChildren || !group) return;
+        const expanded = li.getAttribute('aria-expanded') === 'true';
+        li.setAttribute('aria-expanded', expanded ? 'false' : 'true');
+        group.style.display = expanded ? 'none' : 'block';
+      });
+
+      label.addEventListener('click', async (ev) => {
+        ev.stopPropagation();
+        if (selectedTreeItem) {
+          selectedTreeItem.classList.remove('is-selected');
+          selectedTreeItem.removeAttribute('aria-selected');
+        }
+        selectedTreeItem = li;
+        li.classList.add('is-selected');
+        li.setAttribute('aria-selected', 'true');
+
+        let entry: PickerElement | null = null;
+        try { entry = await api.getElement(name) as PickerElement; } catch { entry = null; }
+        if (!entry) entry = { name };
+        // Clear any flat-list selection when using the tree
+        if (selectedRow) {
+          selectedRow.classList.remove('is-selected');
+          selectedRow.removeAttribute('aria-selected');
+          selectedRow = null;
+        }
+        renderDetail(entry, currentPath);
+      });
+
+      return li;
+    };
+
+    // When in documentation mode with a docRootName (e.g. "var"),
+    // render that element itself as the root node; otherwise, render
+    // the children of the global root to skip any synthetic wrapper.
+    if (childMode && docRootName) {
+      const li = buildNode(treeRootForRender, []);
+      if (li) rootUl.appendChild(li);
+    } else {
+      const rootChildren: any[] = Array.isArray((treeRootForRender as any)?.children)
+        ? (treeRootForRender as any).children as any[]
+        : [];
+      rootChildren.forEach((childNode) => {
+        const li = buildNode(childNode, []);
+        if (li) rootUl.appendChild(li);
+      });
+    }
+
+    resultsEl.appendChild(rootUl);
+    // Reset detail when showing tree initially
+    if (!selectedTreeItem) renderDetail(null, null);
   };
 
   const renderResults = (list: PickerElement[]) => {
@@ -512,11 +1024,12 @@ window.addEventListener('DOMContentLoaded', () => {
     ordered.forEach((item) => {
       const row = document.createElement('div');
       row.className = 'picker__row';
+      const rowTitle = localizedCodebookTitle(item.name, item.title || '');
       row.innerHTML = `
         <div class="picker__row-main">
           <div class="picker__row-name">${escapeHTML(item.name)}</div>
-          <div class="picker__row-title">${escapeHTML(item.title || '')}</div>
-          <div class="picker__row-path">${escapeHTML(formatPath(item))}</div>
+          <div class="picker__row-title">${escapeHTML(rowTitle)}</div>
+          <div class="picker__row-path">${escapeHTML(formatPathsForDisplay(item, null, childMode ? childParentPath : null))}</div>
         </div>
         <div class="picker__row-meta">
           ${item.recommended ? '<span class="picker__badge picker__badge--ok">Recommended</span>' : ''}
@@ -534,8 +1047,15 @@ window.addEventListener('DOMContentLoaded', () => {
     const query = searchInput.value.trim();
     lastQuery = query;
     if (!query) {
-      resultsEl.innerHTML = '<div class="picker__empty"></div>';
-      renderDetail(null);
+      // No query:
+      // - if we are in full/tree or doc-children mode (docRootName set), show the tree
+      // - otherwise (plain children/attributes modes), clear results
+      if ((!childMode || docRootName) && !attrMode) {
+        renderTreeView();
+      } else {
+        resultsEl.innerHTML = '<div class="picker__empty"></div>';
+        renderDetail(null);
+      }
       return;
     }
     resultsEl.innerHTML = '<div class="picker__empty" data-i18n="picker.searching"></div>';
@@ -552,7 +1072,10 @@ window.addEventListener('DOMContentLoaded', () => {
       };
       const res = await api.searchElements(query, opts);
       if (query !== lastQuery) return; // stale
-      renderResults(res);
+      const filtered = allowedNames && allowedNames.size
+        ? (res as PickerElement[]).filter((item) => item && typeof item.name === 'string' && allowedNames!.has(item.name))
+        : res;
+      renderResults(filtered);
     } catch (err) {
       console.error(err);
       resultsEl.innerHTML = '<div class="picker__empty" data-i18n="picker.searchFailed"></div>';
@@ -589,6 +1112,9 @@ window.addEventListener('DOMContentLoaded', () => {
   insertBtn.addEventListener('click', async () => {
     if (!selectedElement) return;
     try {
+      const pickerRoot = document.querySelector('.picker') as HTMLElement | null;
+      const isDocContext = !!pickerRoot && pickerRoot.classList.contains('picker--doc-mode');
+
       if (!contentToggleEl) contentToggleEl = document.getElementById('contentToggle');
       const aria = contentToggleEl?.getAttribute('aria-checked');
       includeContent = aria === 'true';
@@ -600,7 +1126,21 @@ window.addEventListener('DOMContentLoaded', () => {
         orderedAttrs = ordered.concat(leftovers);
       }
       try { console.log('[Picker] insert click includeContent', includeContent, 'aria', aria, 'ordered attrs', orderedAttrs, 'allowExisting', allowExisting); } catch { /* noop */ }
-      const res = await api.insertElement(selectedElement.name, orderedAttrs, includeContent, allowExisting);
+
+      if (isDocContext) {
+        // Documentation mode: mutate per-variable documentation tree in main window, not the global codebook
+        const payload = {
+          name: selectedElement.name,
+          path: selectedTreePath && selectedTreePath.length ? selectedTreePath : null,
+        };
+        try { ipcRenderer.send('send-to', 'all', 'docInsertVarElement', payload); } catch { /* noop */ }
+        showToast(i18n.t('picker.toast.inserted', undefined, I18N_BASE));
+        try { ipcRenderer.send('send-to', 'main', 'closePicker'); } catch { /* noop */ }
+        return;
+      }
+
+      const explicitPath = selectedTreePath && selectedTreePath.length ? selectedTreePath : null;
+      const res = await api.insertElement(selectedElement.name, orderedAttrs, includeContent, allowExisting, explicitPath);
 
       if (res && res.ok) {
         showToast(i18n.t('picker.toast.inserted', undefined, I18N_BASE));
@@ -615,8 +1155,36 @@ window.addEventListener('DOMContentLoaded', () => {
     }
   });
 
+  // Re-translate dynamic content when the UI language changes
+  ipcRenderer.on('i18nLanguageChanged', (_e, lang: unknown) => {
+    try {
+      i18n.setLocale(String(lang), I18N_BASE);
+      i18n.translateDocument(document, I18N_BASE);
+      if (selectedElement) {
+        renderDetail(selectedElement);
+      }
+      if (lastQuery && lastQuery.trim()) {
+        void doSearch();
+      }
+    } catch { /* noop */ }
+  });
+
+  // React to tree label mode changes from main (names/titles/both)
+  ipcRenderer.on('treeLabelModeChanged', (_e, mode: unknown) => {
+    const m = String(mode);
+    if (m === 'name' || m === 'title' || m === 'both') {
+      treeLabelMode = m;
+      // Rerender tree if we are currently showing it and not in list-only mode
+      if (!lastQuery && !attrMode) {
+        renderTreeView();
+      }
+    }
+  });
+
   ipcRenderer.on('pickerOptions', async (_e, payload: any) => {
     const mode = payload?.mode;
+    allowedNames = null;
+    docRootName = null;
     if (mode === 'children') {
       attrMode = false;
       childMode = true;
@@ -624,10 +1192,30 @@ window.addEventListener('DOMContentLoaded', () => {
       attrOrder = [];
       pickerRoot?.classList.add('picker--child-mode');
       pickerRoot?.classList.remove('picker--attr-mode');
+      pickerRoot?.classList.remove('picker--doc-mode');
+       childParentPath = Array.isArray(payload?.parentPath)
+        ? (payload.parentPath as any[]).filter((n) => typeof n === 'string') as string[]
+        : null;
       const names = Array.isArray(payload?.children) ? payload.children.filter((n: any) => typeof n === 'string') as string[] : [];
       const entries = await loadEntriesByNames(names);
       renderResults(entries);
       includeContent = false;
+    } else if (mode === 'docChildren') {
+      attrMode = false;
+      childMode = true;
+      allowExisting = false;
+      attrOrder = [];
+      pickerRoot?.classList.add('picker--child-mode');
+      pickerRoot?.classList.add('picker--doc-mode');
+      pickerRoot?.classList.remove('picker--attr-mode');
+      childParentPath = null;
+      const names = Array.isArray(payload?.children) ? payload.children.filter((n: any) => typeof n === 'string') as string[] : [];
+      allowedNames = new Set(names);
+      const rootName = typeof payload?.root === 'string' ? payload.root : 'var';
+      docRootName = rootName;
+      includeContent = false;
+      // In documentation mode, show the restricted subtree as a tree instead of a flat list
+      renderTreeView();
     } else if (mode === 'attributes') {
       attrMode = true;
       childMode = false;
@@ -635,6 +1223,7 @@ window.addEventListener('DOMContentLoaded', () => {
       attrOrder = [];
       pickerRoot?.classList.add('picker--attr-mode');
       pickerRoot?.classList.remove('picker--child-mode');
+      pickerRoot?.classList.remove('picker--doc-mode');
       const elementName = typeof payload?.element === 'string' ? payload.element : '';
       const available = Array.isArray(payload?.available)
         ? (payload.available as any[])

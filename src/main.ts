@@ -55,6 +55,78 @@ let ddiChildOrder: Map<string, string[]> = new Map();
 // Mutable currently loaded codebook (from user XML or dataset)
 let loadedCodebook: JsonValue | null = null;
 
+// Whether the current codebook is monolingual (xml:lang set on root codeBook)
+let monolang = false;
+
+const normalizeAttrNameMain = (name: string): string => {
+    const lower = name.toLowerCase();
+    if (lower === 'xmlang' || lower === 'xml:lang') return 'xml:lang';
+    if (lower === 'xsi:schemalocation' || lower === 'schemalocation') return 'schemalocation';
+    return lower.replace(/[^a-z0-9]+/gi, '');
+};
+
+function detectMonolangFromCodebook(root: JsonValue | null): boolean {
+    try {
+        if (!root || typeof root !== 'object') return false;
+        const obj = root as any;
+        const name = String(obj.name || '').toLowerCase();
+        if (name !== 'codebook') return false;
+        const attrs = obj.attributes as Record<string, unknown> | undefined;
+        if (!attrs || typeof attrs !== 'object') return false;
+        const keys = Object.keys(attrs);
+        return keys.some((key) => normalizeAttrNameMain(key) === 'xml:lang');
+    } catch {
+        return false;
+    }
+}
+
+function hasChildXmlLang(root: JsonValue | null): boolean {
+    const visit = (node: any, isRoot: boolean): boolean => {
+        if (!node || typeof node !== 'object') return false;
+        if (!isRoot && node.attributes && typeof node.attributes === 'object') {
+            const attrs = node.attributes as Record<string, unknown>;
+            for (const key of Object.keys(attrs)) {
+                if (normalizeAttrNameMain(key) === 'xml:lang') return true;
+            }
+        }
+        if (Array.isArray(node.children)) {
+            for (const child of node.children) {
+                if (visit(child, false)) return true;
+            }
+        }
+        return false;
+    };
+    return visit(root, true);
+}
+
+function stripChildXmlLang(root: JsonValue | null): void {
+    const visit = (node: any, isRoot: boolean): void => {
+        if (!node || typeof node !== 'object') return;
+        if (!isRoot && node.attributes && typeof node.attributes === 'object') {
+            const attrs = node.attributes as Record<string, unknown>;
+            Object.keys(attrs).forEach((key) => {
+                if (normalizeAttrNameMain(key) === 'xml:lang') {
+                    delete attrs[key];
+                }
+            });
+        }
+        if (Array.isArray(node.children)) {
+            node.children.forEach((child: any) => visit(child, false));
+        }
+    };
+    visit(root, true);
+}
+
+function broadcastMonolang() {
+    try {
+        BrowserWindow.getAllWindows().forEach((win) => {
+            if (!win.isDestroyed()) {
+                win.webContents.send('monolangChanged', monolang);
+            }
+        });
+    } catch { /* noop */ }
+}
+
 let mainWindow: BrowserWindow;
 let pickerWindow: BrowserWindow | null = null;
 const webR = new WebR({ interactive: false });
@@ -309,6 +381,8 @@ async function loadCodebookFile(hostFilePath: string) {
                 // } catch { /* noop */ }
 
                 loadedCodebook = JSON.parse(response) as JsonValue;
+                monolang = detectMonolangFromCodebook(loadedCodebook);
+                broadcastMonolang();
 
                 // console.log('[Main] native codebook loaded, tree root', (loadedCodebook as any)?.name);
 
@@ -343,6 +417,8 @@ async function loadCodebookFile(hostFilePath: string) {
                 // } catch { /* noop */ }
 
                 loadedCodebook = JSON.parse(response) as JsonValue;
+                monolang = detectMonolangFromCodebook(loadedCodebook);
+                broadcastMonolang();
             }
         } else { // using WebR
             if (backendMode === 'native') {
@@ -375,6 +451,8 @@ async function loadCodebookFile(hostFilePath: string) {
             // } catch { /* noop */ }
 
             loadedCodebook = JSON.parse(response) as JsonValue;
+            monolang = detectMonolangFromCodebook(loadedCodebook);
+            broadcastMonolang();
         }
 
         if (mainWindow && !mainWindow.isDestroyed()) {
@@ -773,7 +851,47 @@ function setupIPC() {
             if (channel === 'updateCodebook') {
                 const payload = args[0];
                 if (payload && typeof payload === 'object') {
-                    loadedCodebook = payload as JsonValue;
+                    const nextCodebook = payload as JsonValue;
+                    const prevMonolang = monolang;
+                    const nextMonolang = detectMonolangFromCodebook(nextCodebook);
+
+                    // If we are switching from multi-language to monolingual and there are
+                    // xml:lang attributes on children, warn the user before stripping them.
+                    if (!prevMonolang && nextMonolang && hasChildXmlLang(nextCodebook)) {
+                        const message = i18n.t(
+                            'messages.monolang.switch',
+                            undefined
+                        ) || 'This attribute will change the document to mono language. All elements will lose their language attribute.';
+                        const result = dialog.showMessageBoxSync(mainWindow ?? undefined, {
+                            type: 'warning',
+                            buttons: ['Cancel', 'Continue'],
+                            defaultId: 1,
+                            cancelId: 0,
+                            message,
+                            normalizeAccessKeys: true,
+                        });
+                        if (result === 0) {
+                            // User cancelled – revert renderer back to previous codebook
+                            try {
+                                if (mainWindow && !mainWindow.isDestroyed()) {
+                                    mainWindow.webContents.send('xmlcodebook', loadedCodebook);
+                                }
+                            } catch { /* noop */ }
+                            return;
+                        }
+                        // User accepted – strip child xml:lang attributes
+                        stripChildXmlLang(nextCodebook);
+                    }
+
+                    loadedCodebook = nextCodebook;
+                    monolang = detectMonolangFromCodebook(loadedCodebook);
+                    broadcastMonolang();
+                    // Push the normalized codebook back to the renderer so local state matches
+                    try {
+                        if (mainWindow && !mainWindow.isDestroyed()) {
+                            mainWindow.webContents.send('xmlcodebook', loadedCodebook);
+                        }
+                    } catch { /* noop */ }
                 }
                 return;
             }
@@ -797,6 +915,7 @@ function setupIPC() {
     // Provide fetch endpoint for late windows to retrieve current loaded codebook
     try {
         ipcMain.handle('get-xmlcodebook', () => loadedCodebook);
+        ipcMain.handle('get-monolang', () => monolang);
         ipcMain.handle('get-font-scale', () => {
             const raw = settings.get('fontScale');
             const n = typeof raw === 'number' ? raw : Number(raw);
@@ -818,6 +937,7 @@ function setupIPC() {
             return clamped;
         });
         ipcMain.handle('get-ddi-elements', () => ddielements);
+        ipcMain.handle('get-ddi-tree', () => dditree);
         ipcMain.handle('get-ddi-global-attributes', () => ddiglobalAttributes);
         ipcMain.handle('ddi-search-elements', (_event, query: unknown, opts: unknown) => {
             const q = typeof query === 'string' ? query : '';
@@ -829,7 +949,7 @@ function setupIPC() {
             if (!key) return null;
             return getDDIElement(key);
         });
-        ipcMain.handle('ddi-insert-element', (_event, name: unknown, attrs: unknown, includeValue: unknown, allowExisting: unknown) => {
+        ipcMain.handle('ddi-insert-element', (_event, name: unknown, attrs: unknown, includeValue: unknown, allowExisting: unknown, explicitPath: unknown) => {
             const targetName = typeof name === 'string' ? name : '';
             if (!targetName) return { ok: false, reason: 'invalid-name' };
             if (!loadedCodebook) return { ok: false, reason: 'no-codebook' };
@@ -840,7 +960,14 @@ function setupIPC() {
             const allowExistingFlag = Boolean(allowExisting);
             // console.log('[Main] ddi-insert-element', { targetName, wantValue, selectedAttrs, allowExisting: allowExistingFlag });
 
-            const path = entry.path && entry.path.length ? entry.path : [targetName];
+            const chosenPath = Array.isArray(explicitPath)
+                ? (explicitPath as unknown[]).filter((s) => typeof s === 'string') as string[]
+                : [];
+            const path = chosenPath.length
+                ? chosenPath
+                : (entry.allPaths && entry.allPaths.length
+                    ? entry.allPaths[0]
+                    : (entry.path && entry.path.length ? entry.path : [targetName]));
             let cursor: any = loadedCodebook;
             let existed = false;
             const idxPath: number[] = [];
@@ -1078,6 +1205,26 @@ function setupIPC() {
                 const round3 = (v: number) => Math.round(v * 1000) / 1000;
                 top = round3(top); left = round3(left);
                 try { settings.set('metaSplit', { top, left }); } catch { /* noop */ }
+            }
+        });
+        // Documentation splitter (bottom doc tree vs metadata): left as fraction
+        ipcMain.handle('get-doc-split', () => {
+            let left = 0.5;
+            try {
+                const v = settings.get('docSplit') as any;
+                if (v && typeof v === 'object') {
+                    const l = Number(v.left);
+                    if (!Number.isNaN(l) && l > 0 && l < 1) left = l;
+                }
+            } catch { /* noop */ }
+            return { left };
+        });
+        ipcMain.on('set-doc-split', (_event, leftFrac: unknown) => {
+            let left = Number(leftFrac);
+            if (Number.isFinite(left) && left > 0 && left < 1) {
+                const round3 = (v: number) => Math.round(v * 1000) / 1000;
+                left = round3(left);
+                try { settings.set('docSplit', { left }); } catch { /* noop */ }
             }
         });
         // Settings fetchers
