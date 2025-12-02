@@ -79,6 +79,7 @@
   left: 4px;
 }
 
+/* The positioning of the label "Dataset connection" */
 .tree-indicator__label {
   font-size: inherit;
   font-weight: inherit;
@@ -90,7 +91,7 @@
   text-overflow: ellipsis;
   margin-bottom: 0;
   position: relative;
-  top: 2px; /* nudge label down to align with icon center */
+  top: -2px;
 }
 
 .metadata-area {

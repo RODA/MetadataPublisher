@@ -36,8 +36,8 @@
   left: 12px;
   right: 0;
   /* shared vertical extent for hover/selection highlights */
-  top: -3px;
-  bottom: -2px;
+  top: -4px;
+  bottom: 1px;
   background: transparent;
 }
 
@@ -58,7 +58,7 @@
 
 .tree__group > .tree__item:first-child,
 .tree > .tree__item:first-child {
-  margin-top: 4px;
+  margin-top: 3px;
 }
 
 /* Connector lines (dashed) to visualize tree hierarchy */
@@ -82,7 +82,7 @@
   content: '';
   position: absolute;
   top: -13px;
-  bottom: 13px;
+  bottom: 14px;
   left: -10px;
   border-left: 1.5px dashed rgba(0, 0, 0, 0.35);
 }

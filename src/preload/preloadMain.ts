@@ -4974,7 +4974,10 @@ function mountAriaTree(
     const editorLabel = document.createElement('span');
     editorLabel.className = 'tree__label';
     editorLabel.setAttribute('data-i18n', 'page.main.dataEditor');
-    editorLabel.textContent = i18n.t('page.main.dataEditor');
+    const editorLabelText = document.createElement('span');
+    editorLabelText.className = 'tree__label-text';
+    editorLabelText.textContent = i18n.t('page.main.dataEditor');
+    editorLabel.appendChild(editorLabelText);
     editorRow.appendChild(editorDisc); editorRow.appendChild(editorLabel);
     editorItem.appendChild(editorRow);
     editorRow.addEventListener('click', (e) => {
@@ -5001,7 +5004,10 @@ function mountAriaTree(
     const varsLabel = document.createElement('span');
     varsLabel.className = 'tree__label';
     varsLabel.setAttribute('data-i18n', 'page.main.variables');
-    varsLabel.textContent = i18n.t('page.main.variables');
+    const varsLabelText = document.createElement('span');
+    varsLabelText.className = 'tree__label-text';
+    varsLabelText.textContent = i18n.t('page.main.variables');
+    varsLabel.appendChild(varsLabelText);
     varsRow.appendChild(varsDisc); varsRow.appendChild(varsLabel);
     varsItem.appendChild(varsRow);
     varsItem.setAttribute('aria-expanded', 'false');
