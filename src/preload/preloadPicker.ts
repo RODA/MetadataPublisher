@@ -893,13 +893,42 @@ window.addEventListener('DOMContentLoaded', () => {
       if (found) treeRootForRender = found;
     }
 
-  const buildNode = (node: any, pathSoFar: string[]): HTMLLIElement | null => {
-    if (!node || typeof node !== 'object') return null;
-    const name = typeof node.name === 'string' ? node.name : '';
-    if (!name) return null;
-    const currentPath = [...pathSoFar, name];
+    const shouldFilterTree = !!(childMode && docRootName && allowedNames && allowedNames.size);
+
+    const isNameAllowed = (name: string): boolean => {
+      if (!shouldFilterTree || !allowedNames || !allowedNames.size) return true;
+      const normName = normalizeName(name);
+      for (const candidate of allowedNames) {
+        if (normalizeName(candidate) === normName) return true;
+      }
+      return false;
+    };
+
+    const hasAllowedInSubtree = (node: any): boolean => {
+      if (!shouldFilterTree || !allowedNames || !allowedNames.size) return true;
+      if (!node || typeof node !== 'object') return false;
+      const nm = typeof node.name === 'string' ? node.name : '';
+      if (nm && isNameAllowed(nm)) return true;
+      const kids = Array.isArray(node.children) ? node.children : [];
+      for (const kid of kids) {
+        if (hasAllowedInSubtree(kid)) return true;
+      }
+      return false;
+    };
+
+    const buildNode = (node: any, pathSoFar: string[]): HTMLLIElement | null => {
+      if (!node || typeof node !== 'object') return null;
+      const name = typeof node.name === 'string' ? node.name : '';
+      if (!name) return null;
+      if (!hasAllowedInSubtree(node)) return null;
+      const currentPath = [...pathSoFar, name];
       const children = Array.isArray(node.children) ? node.children : [];
-      const hasChildren = children.length > 0;
+      const childLis: HTMLLIElement[] = [];
+      children.forEach((childNode: any) => {
+        const childLi = buildNode(childNode, currentPath);
+        if (childLi) childLis.push(childLi);
+      });
+      const hasChildren = childLis.length > 0;
 
       const li = document.createElement('li');
       li.className = 'tree__item';
@@ -941,9 +970,8 @@ window.addEventListener('DOMContentLoaded', () => {
         const collapseByDefault = norm === 'notes' || norm === 'txt' || norm === 'key';
         li.setAttribute('aria-expanded', collapseByDefault ? 'false' : 'true');
         group.style.display = collapseByDefault ? 'none' : 'block';
-        children.forEach((childNode: any) => {
-          const childLi = buildNode(childNode, currentPath);
-          if (childLi) group!.appendChild(childLi);
+        childLis.forEach((childLi) => {
+          group!.appendChild(childLi);
         });
         li.appendChild(group);
       }
@@ -958,6 +986,11 @@ window.addEventListener('DOMContentLoaded', () => {
 
       label.addEventListener('click', async (ev) => {
         ev.stopPropagation();
+        // In documentation child mode with a restricted allowed set,
+        // prevent selecting nodes that are not valid targets.
+        if (shouldFilterTree && allowedNames && allowedNames.size && !isNameAllowed(name)) {
+          return;
+        }
         if (selectedTreeItem) {
           selectedTreeItem.classList.remove('is-selected');
           selectedTreeItem.removeAttribute('aria-selected');

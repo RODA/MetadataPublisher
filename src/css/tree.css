@@ -22,10 +22,30 @@
 
 /* Hover and selection visuals (consistent with inline variable list) */
 /* Apply visuals to the row only, so parents don't highlight when hovering children */
-.tree__row:hover {
+.tree__row {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  position: relative;
+}
+
+.tree__row::before {
+  content: '';
+  position: absolute;
+  /* start highlight to the right of the disclosure arrow */
+  left: 12px;
+  right: 0;
+  /* shared vertical extent for hover/selection highlights */
+  top: -3px;
+  bottom: -2pxpx;
+  background: transparent;
+}
+
+.tree__row:hover::before {
   background: var(--hover-color, #afd5bf);
 }
-.tree__item.is-selected > .tree__row {
+
+.tree__item.is-selected > .tree__row::before {
   background: var(--active-color, #7ab094);
 }
 
@@ -41,13 +61,6 @@
   margin-top: 4px;
 }
 
-.tree__row {
-  display: flex;
-  align-items: center;
-  gap: 6px;
-  position: relative;
-}
-
 /* Connector lines (dashed) to visualize tree hierarchy */
 .tree__group > .tree__item {
   position: relative;
@@ -58,7 +71,7 @@
   /* horizontal connector from parent to this node */
   content: '';
   position: absolute;
-  top: 1em;
+  top: 11px;
   left: -8px;
   width: 30px;
   border-top: 1.5px dashed rgba(0, 0, 0, 0.35);
@@ -68,15 +81,15 @@
   /* vertical connector continuing to children/siblings */
   content: '';
   position: absolute;
-  top: -9px;
-  bottom: 11px;
+  top: -13px;
+  bottom: 13px;
   left: -10px;
   border-left: 1.5px dashed rgba(0, 0, 0, 0.35);
 }
 
 .tree__group > .tree__item:last-child::after {
   /* stop at this row for the last sibling */
-  height: calc(1.1em + 5px);
+  height: calc(1.1em + 8px);
 }
 
 .tree__disclosure {
@@ -89,6 +102,8 @@
   color: #555;
   cursor: pointer;
   flex: 0 0 14px; /* keep indentation width stable even when tree shrinks */
+  position: relative;
+  top: -2px; /* visually center with text */
 }
 
 .tree__disclosure::before {
@@ -127,9 +142,9 @@
   position: absolute;
   left: -0.6em;
   top: -0.25em;
-  font-size: 0.7em;
+  font-size: 0.75em;
   line-height: 1;
-  color: #943a4e;
+  color: #e0615c;
   font-weight: 700;
   pointer-events: none;
 }

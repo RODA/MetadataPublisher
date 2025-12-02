@@ -49,6 +49,7 @@ type MetaUiFieldState = { height?: number };
 type MetaUiState = { contentHeight?: number; attrs: Record<string, MetaUiFieldState> };
 const metaUiStateByPath: Record<string, MetaUiState> = {};
 let docSelectedElementName: string | null = null;
+let docSelectedPath: number[] | null = null;
 let rawElementsForRepeatable: { [k: string]: any } | undefined;
 
 type DocTreeNode = { name: string; children?: DocTreeNode[] };
@@ -110,6 +111,50 @@ const insertIntoDocTree = (root: DocTreeNode, parentName: string, childName: str
   }
 };
 
+const addSiblingInDocTree = (root: DocTreeNode, targetName: string) => {
+  const norm = (n: string) => normalizeName(n).toLowerCase();
+  const targetNorm = norm(targetName);
+  const repeatable = isRepeatable(targetNorm);
+  if (!repeatable) return;
+  const visit = (node: DocTreeNode): boolean => {
+    if (!node.children) return false;
+    for (let i = 0; i < node.children.length; i += 1) {
+      const child = node.children[i];
+      if (norm(child.name) === targetNorm) {
+        const clone: DocTreeNode = {
+          name: child.name,
+          children: child.children ? child.children.map((c) => ({ ...c })) : undefined,
+        };
+        node.children.splice(i + 1, 0, clone);
+        return true;
+      }
+      if (visit(child)) return true;
+    }
+    return false;
+  };
+  visit(root);
+};
+
+const getDocLocationByPath = (root: DocTreeNode, path: number[] | null): { parent: DocTreeNode; index: number } | null => {
+  if (!path || path.length === 0) return null;
+  let parent: DocTreeNode = root;
+  for (let i = 0; i < path.length - 1; i += 1) {
+    const idx = path[i];
+    if (!parent.children || idx < 0 || idx >= parent.children.length) return null;
+    parent = parent.children[idx];
+  }
+  const index = path[path.length - 1];
+  if (!parent.children || index < 0 || index >= parent.children.length) return null;
+  return { parent, index };
+};
+
+const deleteFromDocTreeByPath = (root: DocTreeNode, path: number[] | null) => {
+  if (!path || path.length === 0) return;
+  const loc = getDocLocationByPath(root, path);
+  if (!loc || !loc.parent.children) return;
+  loc.parent.children.splice(loc.index, 1);
+};
+
 function isRepeatable(base: string, _ignore?: Record<string, unknown>): boolean {
   const e = rawElementsForRepeatable ? (rawElementsForRepeatable[base] || rawElementsForRepeatable[base + ''] || undefined) : undefined;
   if (!e) return false;
@@ -123,6 +168,25 @@ function isRepeatable(base: string, _ignore?: Record<string, unknown>): boolean 
     const n = parseInt(s, 10); if (!Number.isNaN(n)) return n !== 1 && n !== 0;
   }
   return false;
+}
+
+function hasDocAllowedChildren(name: string | null): boolean {
+  if (!name || !rawElementsForRepeatable) return false;
+  const norm = normalizeName(name);
+  const meta = rawElementsForRepeatable[norm] ?? rawElementsForRepeatable[name];
+  if (!meta || typeof meta !== 'object') return false;
+  const rawChildren = (meta as any).children ?? (meta as any).subelements ?? (meta as any).elements;
+  if (!rawChildren) return false;
+  if (Array.isArray(rawChildren)) return rawChildren.length > 0;
+  if (typeof rawChildren === 'object') {
+    return Object.values(rawChildren).some((group: any) => {
+      if (Array.isArray(group)) return group.length > 0;
+      if (group && typeof group === 'object' && 'name' in group) return true;
+      if (typeof group === 'string' && group) return true;
+      return false;
+    });
+  }
+  return true;
 }
 const isDocTabActive = (): boolean => {
   const docBtn = document.getElementById('btnBottomDoc') as HTMLButtonElement | null;
@@ -2416,11 +2480,9 @@ function initTree() {
           const parentName = docSelectedElementName || 'var';
           const childrenNames = allowedChildrenFor(parentName);
           coms.sendTo('main', 'openPicker', {
-            mode: 'children',
-            parent: parentName,
-            parentPath: null,
+            mode: 'docChildren',
+            root: 'var',
             children: childrenNames,
-            allowExisting: false,
           });
           return;
         }
@@ -2447,6 +2509,15 @@ function initTree() {
     const addSiblingBtn = topToolbar.querySelector('#btnAddSibling') as HTMLButtonElement | null;
     if (addSiblingBtn) {
       addSiblingBtn.addEventListener('click', async () => {
+        const inVariables = datasetSelectionKindGlobal === 'variable' && !!datasetSelectedVariableGlobal;
+        if (inVariables && isDocTabActive()) {
+          if (!docSelectedElementName) return;
+          const rootNode = getCurrentDocTreeRoot();
+          addSiblingInDocTree(rootNode, docSelectedElementName);
+          const docTreeArea = document.getElementById('docTreeArea') as HTMLElement | null;
+          if (docTreeArea) renderDocTree(docTreeArea);
+          return;
+        }
         const path = idToPath(state.selectedId);
         if (!path || path.length === 0) return;
         try {
@@ -2851,16 +2922,17 @@ function initTree() {
     tree.className = 'tree';
 
     let selectedItem: HTMLLIElement | null = null;
-    const selectItem = (li: HTMLLIElement, name: string) => {
+    const selectItem = (li: HTMLLIElement, name: string, path: number[]) => {
       if (selectedItem) selectedItem.classList.remove('is-selected');
       selectedItem = li;
       selectedItem.classList.add('is-selected');
       docSelectedElementName = name;
+      docSelectedPath = [...path];
       updateDocAddButtons();
       renderDocMeta(name);
     };
 
-    const renderNode = (node: DocTreeNode): HTMLLIElement => {
+    const renderNode = (node: DocTreeNode, path: number[]): HTMLLIElement => {
       const hasChildren = Array.isArray(node.children) && node.children.length > 0;
       const li = document.createElement('li');
       li.className = 'tree__item';
@@ -2881,14 +2953,14 @@ function initTree() {
       }
       row.appendChild(disclosure);
       row.appendChild(text);
-      row.addEventListener('click', () => selectItem(li, node.name));
+      row.addEventListener('click', () => selectItem(li, node.name, path));
       li.appendChild(row);
 
       if (hasChildren) {
         const group = document.createElement('ul');
         group.className = 'tree__group';
-        node.children!.forEach((child) => {
-          group.appendChild(renderNode(child));
+        node.children!.forEach((child, idx) => {
+          group.appendChild(renderNode(child, path.concat(idx)));
         });
         li.appendChild(group);
         disclosure.addEventListener('click', (e) => {
@@ -2898,11 +2970,22 @@ function initTree() {
           group.style.display = expanded ? '' : 'none';
         });
       }
+      // Auto-select node if it matches current docSelectedPath/docSelectedElementName
+      if (
+        docSelectedElementName
+        && docSelectedPath
+        && docSelectedPath.length === path.length
+        && docSelectedPath.every((v, i) => v === path[i])
+        && normalizeName(node.name).toLowerCase() === normalizeName(docSelectedElementName).toLowerCase()
+        && !selectedItem
+      ) {
+        selectItem(li, node.name, path);
+      }
       return li;
     };
 
     const rootNode = getCurrentDocTreeRoot();
-    tree.appendChild(renderNode(rootNode));
+    tree.appendChild(renderNode(rootNode, []));
     root.appendChild(tree);
   };
 
@@ -3465,43 +3548,130 @@ function initTree() {
       const path = Array.isArray(obj.path)
         ? (obj.path as unknown[]).filter((s) => typeof s === 'string') as string[]
         : null;
+      let insertedPath: number[] | null = null;
       if (path && path.length >= 1) {
         // Use the explicit lineage from the picker (e.g. ['var','qstn','backward'])
-        const leafName = String(path[path.length - 1]);
-        const parentPath = path.slice(0, path.length - 1);
-        if (parentPath.length === 0) {
-          insertIntoDocTree(rootNode, 'var', leafName);
-        } else {
-          // Ensure intermediate nodes exist along parentPath, then append leaf
-          const norm = (n: string) => normalizeName(n).toLowerCase();
-          let node = rootNode;
-          for (let i = 1; i < parentPath.length; i += 1) {
-            const seg = parentPath[i];
-            const segNorm = norm(seg);
-            if (!node.children) node.children = [];
-            let child = node.children.find((c) => norm(c.name) === segNorm);
-            if (!child) {
-              child = { name: seg, children: [] };
-              node.children.push(child);
-            }
-            node = child;
+        const lineage = [...path];
+        let node = rootNode;
+        const idxPath: number[] = [];
+        // Skip first segment (local root, e.g. "var")
+        for (let i = 1; i < lineage.length; i += 1) {
+          const seg = lineage[i];
+          const isLeaf = i === lineage.length - 1;
+          const normSeg = normalizeName(seg);
+          if (!node.children) node.children = [];
+          const kids = node.children;
+          const existingIdx = kids.findIndex((c) => normalizeName(c.name).toLowerCase() === normSeg.toLowerCase());
+          if (existingIdx >= 0 && !isLeaf) {
+            node = kids[existingIdx];
+            idxPath.push(existingIdx);
+            continue;
           }
-          const existing = (node.children || []).find((c) => norm(c.name) === norm(leafName));
-          const repeatable = isRepeatable(norm(leafName));
-          if (!existing || repeatable) {
-            if (!node.children) node.children = [];
-            node.children.push({ name: leafName });
+          // Determine insertion index based on allowed DDI child order
+          const allowed = allowedChildrenFor(node.name);
+          let insertAt = kids.length;
+          if (Array.isArray(allowed) && allowed.length) {
+            const normAllowed = allowed.map((n) => normalizeName(n).toLowerCase());
+            const targetIdx = normAllowed.indexOf(normSeg.toLowerCase());
+            if (targetIdx >= 0) {
+              for (let j = 0; j < kids.length; j += 1) {
+                const existingName = kids[j].name;
+                const existingIdx = normAllowed.indexOf(normalizeName(existingName).toLowerCase());
+                if (existingIdx >= 0 && existingIdx > targetIdx) {
+                  insertAt = j;
+                  break;
+                }
+              }
+            }
+          }
+          const repeatable = isRepeatable(normSeg);
+          if (existingIdx >= 0 && !repeatable) {
+            node = kids[existingIdx];
+            idxPath.push(existingIdx);
+          } else {
+            const newNode: DocTreeNode = isLeaf ? { name: seg } : { name: seg, children: [] };
+            kids.splice(isLeaf || existingIdx === -1 ? insertAt : existingIdx + 1, 0, newNode);
+            const idx = isLeaf || existingIdx === -1 ? insertAt : existingIdx + 1;
+            node = newNode;
+            idxPath.push(idx);
           }
         }
+        insertedPath = idxPath;
       } else {
-        // Fallback: attach under the currently selected doc element
-        const parentName = docSelectedElementName || 'var';
-        insertIntoDocTree(rootNode, parentName, name);
-      }
-      const docTreeRoot = document.getElementById('docTreeArea') as HTMLElement | null;
-      if (docTreeRoot) renderDocTree(docTreeRoot);
-    } catch { /* noop */ }
-  });
+        // Fallback: attach under the currently selected doc element or root "var"
+        const normName = normalizeName(name);
+        const repeatable = isRepeatable(normName);
+        if (docSelectedPath && docSelectedPath.length) {
+          const loc = getDocLocationByPath(rootNode, docSelectedPath);
+          if (loc && loc.parent.children) {
+            const parent = loc.parent;
+            const kids = parent.children as DocTreeNode[];
+            const normChild = normName.toLowerCase();
+            const allowed = allowedChildrenFor(parent.name);
+            const normAllowed = Array.isArray(allowed) ? allowed.map((n) => normalizeName(n).toLowerCase()) : [];
+            let insertAt = kids.length;
+            if (normAllowed.length) {
+              const targetIdx = normAllowed.indexOf(normChild);
+              if (targetIdx >= 0) {
+                for (let j = 0; j < kids.length; j += 1) {
+                  const existingName = kids[j].name;
+                  const existingIdx = normAllowed.indexOf(normalizeName(existingName).toLowerCase());
+                  if (existingIdx >= 0 && existingIdx > targetIdx) {
+                    insertAt = j;
+                    break;
+                  }
+                }
+              }
+            }
+            const existingIdx = kids.findIndex((c) => normalizeName(c.name).toLowerCase() === normChild);
+            if (existingIdx >= 0 && !repeatable) {
+              insertedPath = [...docSelectedPath, existingIdx];
+            } else {
+              const newNode: DocTreeNode = { name };
+              kids.splice(insertAt, 0, newNode);
+              insertedPath = [...docSelectedPath, insertAt];
+            }
+          }
+        }
+        if (!insertedPath) {
+          const parent = rootNode;
+          if (!parent.children) parent.children = [];
+          const kids = parent.children as DocTreeNode[];
+          const normChild = normName.toLowerCase();
+          const allowed = allowedChildrenFor(parent.name);
+          const normAllowed = Array.isArray(allowed) ? allowed.map((n) => normalizeName(n).toLowerCase()) : [];
+          let insertAt = kids.length;
+          if (normAllowed.length) {
+            const targetIdx = normAllowed.indexOf(normChild);
+            if (targetIdx >= 0) {
+              for (let j = 0; j < kids.length; j += 1) {
+                const existingName = kids[j].name;
+                const existingIdx = normAllowed.indexOf(normalizeName(existingName).toLowerCase());
+                if (existingIdx >= 0 && existingIdx > targetIdx) {
+                  insertAt = j;
+                  break;
+                }
+              }
+            }
+          }
+          const existingIdx = kids.findIndex((c) => normalizeName(c.name).toLowerCase() === normChild);
+          if (existingIdx >= 0 && !repeatable) {
+            insertedPath = [existingIdx];
+          } else {
+            const newNode: DocTreeNode = { name };
+            kids.splice(insertAt, 0, newNode);
+            insertedPath = [insertAt];
+          }
+        }
+	      }
+	      if (insertedPath) {
+	        docSelectedElementName = name;
+	        docSelectedPath = insertedPath;
+	      }
+	      const docTreeRoot = document.getElementById('docTreeArea') as HTMLElement | null;
+	      if (docTreeRoot) renderDocTree(docTreeRoot);
+	    } catch { /* noop */ }
+	  });
 
   coms.on('docVarChanged', () => {
     try {
@@ -3951,6 +4121,26 @@ function initTree() {
       const isRootSelected = state.selectedId === 'root' || (state.selectedPath.length === 0);
       if (isRootSelected) delBtn.disabled = true;
       delBtn.addEventListener('click', () => {
+        const inVariables = datasetSelectionKindGlobal === 'variable' && !!datasetSelectedVariableGlobal;
+        if (inVariables && isDocTabActive()) {
+          if (!docSelectedElementName) return;
+          const normName = normalizeName(docSelectedElementName).toLowerCase();
+          if (normName === 'var') return;
+          const rootNode = getCurrentDocTreeRoot();
+          deleteFromDocTreeByPath(rootNode, docSelectedPath);
+          const docTreeArea = document.getElementById('docTreeArea') as HTMLElement | null;
+          if (docTreeArea) renderDocTree(docTreeArea);
+          docSelectedElementName = null;
+          docSelectedPath = null;
+          updateDocAddButtons();
+          const topEl = document.getElementById('docMetaTop') as HTMLElement | null;
+          const descEl = document.getElementById('docMetaDesc') as HTMLElement | null;
+          const rightEl = document.getElementById('docMetaBottomRight') as HTMLElement | null;
+          if (topEl) topEl.innerHTML = '';
+          if (descEl) descEl.innerHTML = '';
+          if (rightEl) rightEl.innerHTML = '';
+          return;
+        }
         if (isRootSelected) return;
         if (!parent || typeof index !== 'number') return;
         const snapshot = container ? treeUiState.get(container) : null;
@@ -3979,11 +4169,13 @@ function initTree() {
       controlsSlot.appendChild(delBtn);
 
       const upBtn = document.createElement('button');
+      upBtn.id = 'btnMoveUp';
       const moveUpLabel = i18n.t('toolbar.moveUp');
       upBtn.title = moveUpLabel;
       upBtn.setAttribute('aria-label', moveUpLabel);
       upBtn.textContent = '↑';
       const dnBtn = document.createElement('button');
+      dnBtn.id = 'btnMoveDown';
       const moveDownLabel = i18n.t('toolbar.moveDown');
       dnBtn.title = moveDownLabel;
       dnBtn.setAttribute('aria-label', moveDownLabel);
@@ -3993,6 +4185,35 @@ function initTree() {
       upBtn.disabled = !repeatable || idxNow <= 0;
       dnBtn.disabled = !repeatable || idxNow === -1 || idxNow >= order.length - 1;
       upBtn.addEventListener('click', () => {
+        const inVariables = datasetSelectionKindGlobal === 'variable' && !!datasetSelectedVariableGlobal;
+        if (inVariables && isDocTabActive()) {
+          if (!docSelectedElementName) return;
+          if (!docSelectedPath || !docSelectedPath.length) return;
+          const base = normalizeName(docSelectedElementName);
+          if (base.toLowerCase() === 'var') return;
+          if (!isRepeatable(base)) return;
+          const rootNode = getCurrentDocTreeRoot();
+          const loc = getDocLocationByPath(rootNode, docSelectedPath);
+          if (!loc || !loc.parent.children) return;
+          const siblings = loc.parent.children;
+          const normBase = base.toLowerCase();
+          const positions: number[] = [];
+          for (let i = 0; i < siblings.length; i += 1) {
+            const nm = typeof siblings[i].name === 'string' ? siblings[i].name : '';
+            if (nm && normalizeName(nm).toLowerCase() === normBase) positions.push(i);
+          }
+          const posIdx = positions.indexOf(loc.index);
+          if (posIdx > 0) {
+            const a = positions[posIdx - 1];
+            const b = positions[posIdx];
+            swapChildren(loc.parent as any, a, b);
+            docSelectedPath = [...docSelectedPath.slice(0, -1), a];
+            const docTreeArea = document.getElementById('docTreeArea') as HTMLElement | null;
+            if (docTreeArea) renderDocTree(docTreeArea);
+            updateDocAddButtons();
+          }
+          return;
+        }
         const order = siblingOrder(parent, baseName); const i = order.indexOf(index);
         if (i > 0) { const a = order[i - 1], b = order[i]; swapChildren(parent, a, b);
           const treeData = normToTree(state.treeRoot as NormNode, state.elements, state.mode, 'root', []);
@@ -4000,6 +4221,35 @@ function initTree() {
           mountAriaTree(container!, treeData, handleTreeSelect, state.selectedId || undefined, treeMountOptions()); renderMetadata(); }
       });
       dnBtn.addEventListener('click', () => {
+        const inVariables = datasetSelectionKindGlobal === 'variable' && !!datasetSelectedVariableGlobal;
+        if (inVariables && isDocTabActive()) {
+          if (!docSelectedElementName) return;
+          if (!docSelectedPath || !docSelectedPath.length) return;
+          const base = normalizeName(docSelectedElementName);
+          if (base.toLowerCase() === 'var') return;
+          if (!isRepeatable(base)) return;
+          const rootNode = getCurrentDocTreeRoot();
+          const loc = getDocLocationByPath(rootNode, docSelectedPath);
+          if (!loc || !loc.parent.children) return;
+          const siblings = loc.parent.children;
+          const normBase = base.toLowerCase();
+          const positions: number[] = [];
+          for (let i = 0; i < siblings.length; i += 1) {
+            const nm = typeof siblings[i].name === 'string' ? siblings[i].name : '';
+            if (nm && normalizeName(nm).toLowerCase() === normBase) positions.push(i);
+          }
+          const posIdx = positions.indexOf(loc.index);
+          if (posIdx !== -1 && posIdx < positions.length - 1) {
+            const a = positions[posIdx];
+            const b = positions[posIdx + 1];
+            swapChildren(loc.parent as any, a, b);
+            docSelectedPath = [...docSelectedPath.slice(0, -1), b];
+            const docTreeArea = document.getElementById('docTreeArea') as HTMLElement | null;
+            if (docTreeArea) renderDocTree(docTreeArea);
+            updateDocAddButtons();
+          }
+          return;
+        }
         const order = siblingOrder(parent, baseName); const i = order.indexOf(index);
         if (i !== -1 && i < order.length - 1) { const a = order[i], b = order[i + 1]; swapChildren(parent, a, b);
           const treeData = normToTree(state.treeRoot as NormNode, state.elements, state.mode, 'root', []);
@@ -4113,6 +4363,9 @@ const updateDocAddButtons = () => {
   const addElementBtn = document.getElementById('btnAddElement') as HTMLButtonElement | null;
   const addChildBtn = document.getElementById('btnAddChild') as HTMLButtonElement | null;
   const addSiblingBtn = document.getElementById('btnAddSibling') as HTMLButtonElement | null;
+  const deleteBtn = document.getElementById('btnDeleteNode') as HTMLButtonElement | null;
+  const moveUpBtn = document.getElementById('btnMoveUp') as HTMLButtonElement | null;
+  const moveDownBtn = document.getElementById('btnMoveDown') as HTMLButtonElement | null;
   if (!addElementBtn || !addChildBtn || !addSiblingBtn) return;
   // Enable Documentation add buttons only when:
   // - the user is in the Variables view
@@ -4124,17 +4377,57 @@ const updateDocAddButtons = () => {
     addElementBtn.disabled = true;
     addChildBtn.disabled = true;
     addSiblingBtn.disabled = true;
+    if (deleteBtn) deleteBtn.disabled = true;
+    if (moveUpBtn) moveUpBtn.disabled = true;
+    if (moveDownBtn) moveDownBtn.disabled = true;
     return;
   }
   // Documentation for variables – allow Element and Child
   addElementBtn.disabled = false;
-  addChildBtn.disabled = false;
+  const hasSelection = !!docSelectedElementName;
+  let base: string | null = null;
   let repeatable = false;
-  if (docSelectedElementName) {
-    const base = normalizeName(docSelectedElementName);
-    repeatable = isRepeatable(base);
+  let hasAllowedChildren = false;
+  if (hasSelection) {
+    base = normalizeName(docSelectedElementName as string);
+    hasAllowedChildren = hasDocAllowedChildren(docSelectedElementName);
+    // Sibling makes sense only for repeatable elements other than the local root "var"
+    if (base.toLowerCase() !== 'var') {
+      repeatable = isRepeatable(base);
+    } else {
+      repeatable = false;
+    }
+  } else {
+    hasAllowedChildren = hasDocAllowedChildren('var');
   }
+  addChildBtn.disabled = !hasAllowedChildren;
   addSiblingBtn.disabled = !repeatable;
+  if (deleteBtn) {
+    const isRootVar = !hasSelection || (!!base && base.toLowerCase() === 'var');
+    deleteBtn.disabled = isRootVar;
+  }
+  if (moveUpBtn || moveDownBtn) {
+    let canMoveUp = false;
+    let canMoveDown = false;
+    if (hasSelection && base && base.toLowerCase() !== 'var' && repeatable && docSelectedPath && docSelectedPath.length) {
+      const rootNode = getCurrentDocTreeRoot();
+      const loc = getDocLocationByPath(rootNode, docSelectedPath);
+      if (loc && loc.parent.children) {
+        const siblings = loc.parent.children;
+        const normBase = base.toLowerCase();
+        const positions: number[] = [];
+        for (let i = 0; i < siblings.length; i += 1) {
+          const nm = typeof siblings[i].name === 'string' ? siblings[i].name : '';
+          if (nm && normalizeName(nm).toLowerCase() === normBase) positions.push(i);
+        }
+        const posIdx = positions.indexOf(loc.index);
+        if (posIdx > 0) canMoveUp = true;
+        if (posIdx !== -1 && posIdx < positions.length - 1) canMoveDown = true;
+      }
+    }
+    if (moveUpBtn) moveUpBtn.disabled = !canMoveUp;
+    if (moveDownBtn) moveDownBtn.disabled = !canMoveDown;
+  }
 };
 
 const resetVariableCache = () => {
