@@ -44,7 +44,8 @@ let ensureDocLayout: (() => void) | null = null;
 let renderDocPlaceholder: (() => void) | null = null;
 type DocMetaAttrState = { enabled: boolean; value: string };
 type DocMetaState = { hasContent: boolean; content: string; contentHeight?: number; attrs: Record<string, DocMetaAttrState> };
-const docMetaStateByElement: Record<string, DocMetaState> = {};
+// Persist documentation state per variable and per element in its local doc tree
+const docMetaStateByVariable: Record<string, Record<string, DocMetaState>> = {};
 type MetaUiFieldState = { height?: number };
 type MetaUiState = { contentHeight?: number; attrs: Record<string, MetaUiFieldState> };
 const metaUiStateByPath: Record<string, MetaUiState> = {};
@@ -111,28 +112,22 @@ const insertIntoDocTree = (root: DocTreeNode, parentName: string, childName: str
   }
 };
 
-const addSiblingInDocTree = (root: DocTreeNode, targetName: string) => {
-  const norm = (n: string) => normalizeName(n).toLowerCase();
-  const targetNorm = norm(targetName);
-  const repeatable = isRepeatable(targetNorm);
-  if (!repeatable) return;
-  const visit = (node: DocTreeNode): boolean => {
-    if (!node.children) return false;
-    for (let i = 0; i < node.children.length; i += 1) {
-      const child = node.children[i];
-      if (norm(child.name) === targetNorm) {
-        const clone: DocTreeNode = {
-          name: child.name,
-          children: child.children ? child.children.map((c) => ({ ...c })) : undefined,
-        };
-        node.children.splice(i + 1, 0, clone);
-        return true;
-      }
-      if (visit(child)) return true;
-    }
-    return false;
+const addSiblingInDocTree = (root: DocTreeNode, path: number[] | null, targetName: string) => {
+  if (!path || !path.length) return;
+  const base = normalizeName(targetName);
+  if (base.toLowerCase() === 'var') return;
+  if (!isRepeatable(base)) return;
+  const loc = getDocLocationByPath(root, path);
+  if (!loc || !loc.parent.children) return;
+  const siblings = loc.parent.children;
+  const original = siblings[loc.index];
+  const clone: DocTreeNode = {
+    name: original.name,
+    children: original.children ? original.children.map((c) => ({ ...c })) : undefined,
   };
-  visit(root);
+  const insertAt = loc.index + 1;
+  siblings.splice(insertAt, 0, clone);
+  docSelectedPath = [...path.slice(0, -1), insertAt];
 };
 
 const getDocLocationByPath = (root: DocTreeNode, path: number[] | null): { parent: DocTreeNode; index: number } | null => {
@@ -2360,6 +2355,9 @@ function initTree() {
         } else if (renderDocPlaceholder) {
           renderDocPlaceholder();
         }
+        if (datasetSelectionKindGlobal === 'variable' && datasetSelectedVariableGlobal) {
+          try { coms.send('docVarChanged'); } catch { /* noop */ }
+        }
         updateDocAddButtons();
       });
     }
@@ -2511,11 +2509,15 @@ function initTree() {
       addSiblingBtn.addEventListener('click', async () => {
         const inVariables = datasetSelectionKindGlobal === 'variable' && !!datasetSelectedVariableGlobal;
         if (inVariables && isDocTabActive()) {
-          if (!docSelectedElementName) return;
+          if (!docSelectedElementName || !docSelectedPath || !docSelectedPath.length) return;
           const rootNode = getCurrentDocTreeRoot();
-          addSiblingInDocTree(rootNode, docSelectedElementName);
+          addSiblingInDocTree(rootNode, docSelectedPath, docSelectedElementName);
           const docTreeArea = document.getElementById('docTreeArea') as HTMLElement | null;
           if (docTreeArea) renderDocTree(docTreeArea);
+          if (docSelectedElementName) {
+            renderDocMeta(docSelectedElementName);
+            updateDocAddButtons();
+          }
           return;
         }
         const path = idToPath(state.selectedId);
@@ -2667,7 +2669,15 @@ function initTree() {
     rightEl.innerHTML = '';
 
     const elementMeta = getElementMeta(elementName);
-    const docState: DocMetaState = docMetaStateByElement[elementName] || {
+    const varKey = (datasetSelectionKindGlobal === 'variable' && datasetSelectedVariableGlobal)
+      ? String(datasetSelectedVariableGlobal)
+      : '__default__';
+    const varBucket = (docMetaStateByVariable[varKey] ||= {});
+    const pathKey = (docSelectedPath && docSelectedPath.length)
+      ? docSelectedPath.join('/')
+      : '';
+    const metaKey = `${elementName}|${pathKey}`;
+    const docState: DocMetaState = varBucket[metaKey] || {
       hasContent: false,
       content: '',
       attrs: {},
@@ -2705,13 +2715,13 @@ function initTree() {
       }
       const persistContent = () => {
         docState.content = input.value;
-        docMetaStateByElement[elementName] = docState;
+        varBucket[metaKey] = docState;
       };
       const persistHeight = () => {
         const h = input.offsetHeight;
         if (h && Number.isFinite(h)) {
           docState.contentHeight = h;
-          docMetaStateByElement[elementName] = docState;
+          varBucket[metaKey] = docState;
         }
       };
       input.addEventListener('change', () => {
@@ -2763,7 +2773,7 @@ function initTree() {
           existing.input.remove();
           attrFields.delete(attrName);
           delete docState.attrs[attrName];
-          docMetaStateByElement[elementName] = docState;
+          varBucket[metaKey] = docState;
         }
         return;
       }
@@ -2782,7 +2792,7 @@ function initTree() {
           enabled: true,
           value: input.value,
         };
-        docMetaStateByElement[elementName] = docState;
+        varBucket[metaKey] = docState;
       });
       attrHost.appendChild(label);
       attrHost.appendChild(input);
@@ -2832,7 +2842,7 @@ function initTree() {
           } else {
             setAttrFieldVisible(attr.name, false);
           }
-          docMetaStateByElement[elementName] = docState;
+          varBucket[metaKey] = docState;
         };
         cb.addEventListener('click', (ev) => {
           ev.stopPropagation();
@@ -2872,7 +2882,7 @@ function initTree() {
       contentCb.setAttribute('aria-checked', next ? 'true' : 'false');
       hasContent = next;
       docState.hasContent = next;
-      docMetaStateByElement[elementName] = docState;
+      varBucket[metaKey] = docState;
       renderTopContent();
     };
     contentCb.addEventListener('click', (ev) => {
@@ -3315,10 +3325,12 @@ function initTree() {
     let expandIdxPath: number[] | null = null;
     state.lastPayload = rootJson as JsonValue;
     let treeRoot: NormNode | null = null;
+    let incrementalUpdate = false;
     // Payload may be wrapped { book, expandPath }
     if (state.lastPayload && typeof state.lastPayload === 'object') {
       const obj = state.lastPayload as any;
       if (obj.book) {
+        incrementalUpdate = true;
         treeRoot = (obj.book.codeBook || obj.book.Codebook || obj.book) as NormNode;
         if (Array.isArray(obj.expandPath)) {
           expandNamePath = obj.expandPath.filter((n: any) => typeof n === 'string') as string[];
@@ -3345,8 +3357,12 @@ function initTree() {
       const flag = (treeRoot as any)?.dataset_missing;
       state.datasetMissing = flag === true;
     } catch { state.datasetMissing = false; }
-    resetVariableCache();
-    hideDatasetView();
+    // For full loads (initial or new codebook), reset dataset/variable state.
+    // For incremental codebook updates (e.g., inserting elements), preserve it.
+    if (!incrementalUpdate) {
+      resetVariableCache();
+      hideDatasetView();
+    }
     const prevSnap = container ? treeUiState.get(container) : null;
     state.treeRoot = treeRoot;
     // Preserve previous selection; if we have an expand path, select the leaf
@@ -3397,12 +3413,11 @@ function initTree() {
     if (container) {
       const prevExpanded = prevSnap?.expanded ? new Set(prevSnap.expanded) : new Set<string>(['root']);
       expandIds.forEach((id) => prevExpanded.add(id));
-      // When loading a new codebook, do not keep old dataset/variable state
       treeUiState.set(container, {
         expanded: prevExpanded,
         focusedId: prevSnap?.focusedId ?? state.selectedId ?? 'root',
         selectedId: state.selectedId ?? 'root',
-        dataset: undefined,
+        dataset: incrementalUpdate ? prevSnap?.dataset : undefined,
       });
     }
     mountAriaTree(container, treeData, handleTreeSelect, state.selectedId || undefined, treeMountOptions());
@@ -3518,7 +3533,7 @@ function initTree() {
       const docBtn = document.getElementById('btnBottomDoc') as HTMLButtonElement | null;
       if (statsBtn) { statsBtn.disabled = true; statsBtn.classList.add('is-active'); }
       if (docBtn) { docBtn.disabled = true; docBtn.classList.remove('is-active'); }
-      Object.keys(docMetaStateByElement).forEach((k) => { delete docMetaStateByElement[k]; });
+      Object.keys(docMetaStateByVariable).forEach((k) => { delete docMetaStateByVariable[k]; });
       Object.keys(metaUiStateByPath).forEach((k) => { delete metaUiStateByPath[k]; });
     } catch { /* noop */ }
   });
@@ -3676,8 +3691,14 @@ function initTree() {
   coms.on('docVarChanged', () => {
     try {
       if (!docLayoutInitialized) return;
+      // When switching to a different variable, default selection
+      // in the documentation tree to the local root "var".
+      docSelectedElementName = 'var';
+      docSelectedPath = [];
       const docTreeRoot = document.getElementById('docTreeArea') as HTMLElement | null;
       if (docTreeRoot) renderDocTree(docTreeRoot);
+      renderDocMeta('var');
+      updateDocAddButtons();
     } catch { /* noop */ }
   });
 
@@ -4724,10 +4745,16 @@ function mountAriaTree(
           cell.dataset.column = key;
           const input = document.createElement('input');
           input.type = 'text';
-            input.value = value;
-            input.className = 'vars-table__input';
-            cell.appendChild(input);
-            return cell;
+          input.value = value;
+          input.className = 'vars-table__input';
+          if (key === 'label') {
+            input.title = value || '';
+            input.addEventListener('input', () => {
+              input.title = input.value || '';
+            });
+          }
+          cell.appendChild(input);
+          return cell;
         };
 
         const makeNumberCell = (key: string, value: string) => {
@@ -5119,6 +5146,15 @@ function mountAriaTree(
       varsItem.classList.add('is-selected');
       showDatasetView();
       await setVarsExpanded(true);
+      if (datasetSelectionKind === 'variable' && datasetSelectedVariable) {
+        const bodyEl = document.querySelector('.vars-table__body') as HTMLElement | null;
+        if (bodyEl) {
+          const rows = Array.from(bodyEl.querySelectorAll<HTMLElement>('.vars-table__row'));
+          rows.forEach((r) => r.classList.remove('is-selected'));
+          const rowMatch = rows.find((r) => r.dataset.varName === datasetSelectedVariable);
+          if (rowMatch) rowMatch.classList.add('is-selected');
+        }
+      }
       persistTreeState();
       // Enable bottom segmented button once Variables is selected
       const statsBtn = document.getElementById('btnBottomStats') as HTMLButtonElement | null;

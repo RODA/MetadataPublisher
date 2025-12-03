@@ -55,7 +55,7 @@
   min-height: 0;
   display: flex;
   flex-direction: column;
-  --tree-disclosure-half: 10px;
+  --tree-disclosure-half: 12px;
   padding-right: 0px;
 }
 
@@ -67,13 +67,15 @@
   margin-bottom: 0; /* no extra gap above children */
 }
 
-.tree-indicator.is-clickable { cursor: pointer; }
+.tree-indicator.is-clickable {
+  cursor: pointer;
+}
 
 .tree-indicator__icon {
   width: var(--tree-dataset-icon-width, 27px);
   height: 23px;
   flex-shrink: 0;
-  transform: translateX(calc(var(--tree-disclosure-half, 10px) - 50%));
+  transform: translate(calc(var(--tree-disclosure-half, 12px) - 50%), -5px);
   margin-bottom: 0;
   position: relative;
   left: 4px;
@@ -117,8 +119,13 @@
   z-index: 2;
 }
 
-.drop-area.hidden { display: none; }
-.metadata-area.has-metadata .drop-area { display: none; }
+.drop-area.hidden {
+  display: none;
+}
+
+.metadata-area.has-metadata .drop-area {
+  display: none;
+}
 
 .metadata-area::after {
   content: '';
@@ -164,7 +171,9 @@
 /* .drop-area .metadata-pulse .circle:nth-child(1) { animation-delay: 0s; }
 .drop-area .metadata-pulse .circle:nth-child(2) { animation-delay: 0.9s; }
 .drop-area .metadata-pulse .circle:nth-child(3) { animation-delay: 1.8s; } */
-.drop-area .metadata-pulse .circle:nth-child(4) { animation-delay: 2.7s; }
+.drop-area .metadata-pulse .circle:nth-child(4) {
+  animation-delay: 2.7s;
+}
 
 .metadata-area.has-metadata .drop-area .metadata-pulse {
   opacity: 0;
@@ -607,8 +616,16 @@
 }
 
 /* Variables list styling */
-.variables-area .var-list { list-style: none; padding: 0; margin: 0; }
-.variables-area .var-item { margin: 0; }
+.variables-area .var-list {
+  list-style: none;
+  padding: 0;
+  margin: 0;
+}
+
+.variables-area .var-item {
+  margin: 0;
+}
+
 .variables-area .var-btn {
   display: block;
   width: 100%;
@@ -625,6 +642,7 @@
   overflow: hidden;
   text-overflow: ellipsis;
 }
+
 .variables-area .var-btn:hover {
   background: var(--hover-color, #afd5bf);
 }
@@ -634,8 +652,17 @@
 }
 
 /* Variables list under dataset indicator in the tree */
-.tree-ds-vars { margin: 0; display: none; }
-.tree-ds-children { margin: 0; display: none; }
+.tree-ds-vars {
+  margin: 0;
+  display: none;
+}
+
+.tree-ds-children {
+  margin: 0;
+  display: none;
+}
+
+/* Extra indent for dataset children to account for dataset icon */
 .tree__group.tree-ds-children {
   padding-left: calc(var(--tree-group-indent, 16px) + var(--tree-dataset-icon-width, 27px) + var(--tree-indicator-gap, 8px));
 }
@@ -672,6 +699,7 @@ Now their labels begin exactly where the label "Variables" begins
   padding: 0;
   margin: 0;
 }
+
 .tree-ds-vars .var-item {
   margin: 0;
 }
@@ -696,6 +724,7 @@ Now their labels begin exactly where the label "Variables" begins
 .tree-ds-vars .var-btn {
   position: relative;
 }
+
 .tree-ds-vars .var-btn::before {
   content: '';
   position: absolute;
@@ -705,9 +734,11 @@ Now their labels begin exactly where the label "Variables" begins
   bottom: -1px;
   background: transparent;
 }
+
 .tree-ds-vars .var-btn:hover::before {
   background: var(--hover-color, #afd5bf);
 }
+
 .tree-ds-vars .var-btn.is-selected::before {
   background: var(--active-color, #7ab094);
 }
@@ -944,9 +975,13 @@ Now their labels begin exactly where the label "Variables" begins
 }
 
 /* Dataset splitters styling */
-.ds-splitter-h { cursor: row-resize; }
-.ds-splitter-v { cursor: col-resize; }
+.ds-splitter-h {
+  cursor: row-resize;
+}
 
+.ds-splitter-v {
+  cursor: col-resize;
+}
 
 .splitter {
   background-color: var(--splitter-color, #b5b5b5);
@@ -958,6 +993,7 @@ Now their labels begin exactly where the label "Variables" begins
   background: var(--splitter-color, #b5b5b5);
   cursor: col-resize;
 }
+
 .splitter[aria-orientation="horizontal"] {
   background: var(--splitter-color, #b5b5b5);
   cursor: row-resize;
@@ -1115,6 +1151,7 @@ Now their labels begin exactly where the label "Variables" begins
   display: inline-block;
   white-space: nowrap;
 }
+
 .ds-labels-add {
   width: 26px;
   height: 26px;
@@ -1223,10 +1260,12 @@ Now their labels begin exactly where the label "Variables" begins
   padding-left: 3px;
   padding-right: 5px;
 }
+
 .ds-labels-weight-checkbox {
   position: relative;
   top: 7px;
 }
+
 .ds-labels-weight-container--disabled {
   opacity: 0.4;
   pointer-events: none;
@@ -1344,6 +1383,7 @@ Now their labels begin exactly where the label "Variables" begins
   color: #4c5b6f;
   margin-top: 0;
 }
+
 .ds-stats-summary__label--mean {
   position: relative;
   display: inline-block;
@@ -1351,6 +1391,7 @@ Now their labels begin exactly where the label "Variables" begins
   padding-right: 1px;
   width: 0.5em;
 }
+
 .ds-stats-summary__label--mean::before {
   content: '';
   position: absolute;
@@ -1438,6 +1479,7 @@ Now their labels begin exactly where the label "Variables" begins
   gap: 8px;
   min-width: 0;
 }
+
 .ds-stats-bar-area {
   flex: 1;
   display: flex;
@@ -1466,6 +1508,7 @@ Now their labels begin exactly where the label "Variables" begins
   display: block;
   min-width: 2px;
 }
+
 .ds-stats-bar__percent {
   font-weight: 400;
   font-size: 0.8rem;
@@ -1474,7 +1517,6 @@ Now their labels begin exactly where the label "Variables" begins
   text-align: left;
   margin-left: 8px;
 }
-
 
 .ds-labels-table__input {
   width: 100%;
@@ -1515,11 +1557,36 @@ Now their labels begin exactly where the label "Variables" begins
   font-size: 1.6rem; /* top level largest */
   font-weight: 600;
 }
-.metadata-area h2 { font-size: 1.1rem; font-weight: 600; margin: 18px 12px 8px 12px; }
-.metadata-area h3 { font-size: 1.1rem; font-weight: 600; margin: 18px 12px 8px 12px; }
-.metadata-area h4 { font-size: 1.0rem; font-weight: 600; margin: 16px 12px 6px 12px; }
-.metadata-area h5 { font-size: 0.9rem; font-weight: 600; margin: 16px 12px 6px 12px; }
-.metadata-area h6 { font-size: 0.8rem; font-weight: 600; margin: 14px 12px 6px 12px; }
+
+.metadata-area h2 {
+  font-size: 1.1rem;
+  font-weight: 600;
+  margin: 18px 12px 8px 12px;
+}
+
+.metadata-area h3 {
+  font-size: 1.1rem;
+  font-weight: 600;
+  margin: 18px 12px 8px 12px;
+}
+
+.metadata-area h4 {
+  font-size: 1.0rem;
+  font-weight: 600;
+  margin: 16px 12px 6px 12px;
+}
+
+.metadata-area h5 {
+  font-size: 0.9rem;
+  font-weight: 600;
+  margin: 16px 12px 6px 12px;
+}
+
+.metadata-area h6 {
+  font-size: 0.8rem;
+  font-weight: 600;
+  margin: 14px 12px 6px 12px;
+}
 
 .metadata-area p {
   margin: 0 12px 12px 12px;
@@ -1549,7 +1616,6 @@ Now their labels begin exactly where the label "Variables" begins
   background-color: rgba(0, 0, 0, 0.7);
   z-index: 1040;
 }
-
 
 /* Inline controls on top toolbar */
 .tree-controls button,

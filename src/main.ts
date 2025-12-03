@@ -874,7 +874,8 @@ function setupIPC() {
                             // User cancelled – revert renderer back to previous codebook
                             try {
                                 if (mainWindow && !mainWindow.isDestroyed()) {
-                                    mainWindow.webContents.send('xmlcodebook', loadedCodebook);
+                                    // Treat revert as an incremental update so dataset view state is preserved.
+                                    mainWindow.webContents.send('xmlcodebook', { book: loadedCodebook });
                                 }
                             } catch { /* noop */ }
                             return;
@@ -886,10 +887,11 @@ function setupIPC() {
                     loadedCodebook = nextCodebook;
                     monolang = detectMonolangFromCodebook(loadedCodebook);
                     broadcastMonolang();
-                    // Push the normalized codebook back to the renderer so local state matches
+                    // Push the normalized codebook back to the renderer so local state matches.
+                    // Wrap in { book } so the renderer can treat this as an incremental update.
                     try {
                         if (mainWindow && !mainWindow.isDestroyed()) {
-                            mainWindow.webContents.send('xmlcodebook', loadedCodebook);
+                            mainWindow.webContents.send('xmlcodebook', { book: loadedCodebook });
                         }
                     } catch { /* noop */ }
                 }
