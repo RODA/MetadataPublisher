@@ -880,8 +880,7 @@ Now their labels begin exactly where the label "Variables" begins
   border-bottom: 0;
 }
 
-.vars-table__row:hover,
-.vars-table__row:focus {
+.vars-table__row:hover {
   background: var(--hover-row-color, #c3dccf);
 }
 
@@ -900,20 +899,20 @@ Now their labels begin exactly where the label "Variables" begins
   z-index: 4;
 }
 
-.vars-table__row.is-selected .vars-table__cell,
-.vars-table__row:hover .vars-table__cell,
-.vars-table__row:focus .vars-table__cell {
+.vars-table__row.is-selected .vars-table__cell:not(.vars-table__cell--readonly),
+.vars-table__row:hover .vars-table__cell:not(.vars-table__cell--readonly),
+.vars-table__row:focus .vars-table__cell:not(.vars-table__cell--readonly) {
   background: transparent;
 }
 
-.vars-table__row.is-selected .vars-table__input,
+.vars-table__row.is-selected .vars-table__input:not(.vars-table__input--readonly),
 .vars-table__row.is-selected .vars-table__select {
   background: transparent !important;
 }
 
-.vars-table__row:hover .vars-table__input,
+.vars-table__row:hover .vars-table__input:not(.vars-table__input--readonly),
 .vars-table__row:hover .vars-table__select,
-.vars-table__row:focus .vars-table__input,
+.vars-table__row:focus .vars-table__input:not(.vars-table__input--readonly),
 .vars-table__row:focus .vars-table__select {
   background: transparent;
 }
@@ -967,6 +966,25 @@ Now their labels begin exactly where the label "Variables" begins
 
 .vars-table__input--number {
   text-align: right;
+}
+
+.vars-table__cell--readonly,
+.vars-table__input--readonly[readonly] {
+  background-color: #f1f1f1;
+  cursor: default;
+}
+
+/* Slightly tinted variants for readonly cells when row is hovered/selected */
+.vars-table__row:hover .vars-table__cell--readonly,
+.vars-table__row:focus .vars-table__cell--readonly,
+.vars-table__row:hover .vars-table__input--readonly[readonly],
+.vars-table__row:focus .vars-table__input--readonly[readonly] {
+  background-color: #dfe9e4; /* grayish hover variant */
+}
+
+.vars-table__row.is-selected .vars-table__cell--readonly,
+.vars-table__row.is-selected .vars-table__input--readonly[readonly] {
+  background-color: #9cc2aa; /* grayish selected variant */
 }
 
 .vars-table__empty {

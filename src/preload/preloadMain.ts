@@ -4806,15 +4806,35 @@ function mountAriaTree(
 
         row.appendChild(makeInputCell('name', v.name ?? ''));
         row.appendChild(makeInputCell('label', v.label ?? ''));
-        row.appendChild(makeSelectCell('type', v.type ?? '', typeOptions));
-        row.appendChild(makeNumberCell('width', v.width !== undefined && v.width !== null ? String(v.width) : ''));
-        row.appendChild(makeNumberCell('decimals', v.decimals !== undefined && v.decimals !== null ? String(v.decimals) : ''));
+        const typeCell = makeSelectCell('type', v.type ?? '', typeOptions);
+        row.appendChild(typeCell);
+        const widthCell = makeNumberCell('width', v.width !== undefined && v.width !== null ? String(v.width) : '');
+        row.appendChild(widthCell);
+        const decimalsCell = makeNumberCell('decimals', v.decimals !== undefined && v.decimals !== null ? String(v.decimals) : '');
+        row.appendChild(decimalsCell);
         row.appendChild(makeSelectCell('measure', v.measure ?? '', measureOptions));
+
+        const typeSelect = typeCell.querySelector('select') as HTMLSelectElement | null;
+        const decimalsInput = decimalsCell.querySelector('input') as HTMLInputElement | null;
+        const syncDecimalsDisabled = () => {
+          if (!typeSelect || !decimalsInput) return;
+          const t = (typeSelect.value || '').toLowerCase();
+          const isString = t === 'string';
+          decimalsInput.readOnly = isString;
+          decimalsInput.classList.toggle('vars-table__input--readonly', isString);
+        };
+        syncDecimalsDisabled();
+        if (typeSelect) {
+          typeSelect.addEventListener('change', syncDecimalsDisabled);
+        }
 
         const weightCell = document.createElement('div');
         weightCell.className = 'vars-table__cell vars-table__cell--weight';
         const weightCheckbox = renderutils.makeCheckbox(weightVariableName === v.name);
         const weightAllowed = v.possible_weight === true;
+        if (!weightAllowed) {
+          weightCell.classList.add('vars-table__cell--readonly');
+        }
         weightCheckbox.classList.toggle('custom-checkbox--disabled', !weightAllowed);
         weightCheckbox.setAttribute('aria-disabled', weightAllowed ? 'false' : 'true');
         weightCheckbox.tabIndex = weightAllowed ? 0 : -1;
@@ -4828,7 +4848,14 @@ function mountAriaTree(
             void loadVariableDetails(statsState.currentVar, { statsOnly: true });
           }
         };
-        weightCheckbox.addEventListener('click', (event) => { event.stopPropagation(); toggleWeight(); });
+        weightCheckbox.addEventListener('click', (event) => {
+          if (!weightAllowed) {
+            // Let the row click handler treat this as a normal variable selection.
+            return;
+          }
+          event.stopPropagation();
+          toggleWeight();
+        });
         weightCheckbox.addEventListener('keydown', (event) => {
           if (event.key === ' ' || event.key === 'Enter') {
             event.preventDefault();
@@ -4859,9 +4886,12 @@ function mountAriaTree(
           updateDocAddButtons();
         };
 
+        // No special click handler needed for the Dec. cell:
+        // clicks on a readonly input still bubble to the row and trigger selectRow().
+
         row.addEventListener('click', (event) => {
           const target = event.target as HTMLElement | null;
-          if (target && target.closest('.vars-table__cell--weight')) return;
+          if (weightAllowed && target && target.closest('.vars-table__cell--weight')) return;
           selectRow();
         });
         row.addEventListener('keydown', (event) => {
