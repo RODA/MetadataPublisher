@@ -934,6 +934,7 @@ Now their labels begin exactly where the label "Variables" begins
 .vars-table__cell--input {
   display: flex;
   align-items: center;
+  position: relative; /* anchor for custom select arrow */
 }
 
 .vars-table__input,
@@ -954,9 +955,29 @@ Now their labels begin exactly where the label "Variables" begins
 }
 
 .vars-table__select {
-  padding-left: 2px;
+  padding-left: 6px;
   padding-right: 4px;
   text-indent: 0;
+}
+
+/* Shared custom select arrow (used via renderutils.makeSelect) */
+.custom-select {
+  -webkit-appearance: none;
+  -moz-appearance: none;
+  appearance: none;
+  padding-right: 16px; /* room for overlay arrow */
+}
+
+/* Overlay arrow using Unicode ▼, matching tree disclosure styling */
+.vars-select-arrow {
+  position: absolute;
+  right: 6px;
+  top: 50%;
+  transform: translateY(-50%);
+  pointer-events: none;
+  font-size: 0.55rem;
+  line-height: 1;
+  color: #555; /* match tree disclosure color */
 }
 
 /* .vars-table__input:focus,

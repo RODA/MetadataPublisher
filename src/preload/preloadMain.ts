@@ -4779,8 +4779,9 @@ function mountAriaTree(
           const cell = document.createElement('div');
           cell.className = 'vars-table__cell vars-table__cell--input';
           cell.dataset.column = key;
-          const select = document.createElement('select');
-          select.className = 'vars-table__select';
+          const select = document.createElement('select') as HTMLSelectElement;
+          select.className = 'custom-select';
+          select.classList.add('vars-table__select');
           if (key === 'measure') {
             const placeholder = document.createElement('option');
             placeholder.value = '';
@@ -4796,6 +4797,10 @@ function mountAriaTree(
             select.appendChild(option);
           });
           cell.appendChild(select);
+          const arrow = document.createElement('span');
+          arrow.className = 'vars-select-arrow';
+          arrow.textContent = '\u25BC';
+          cell.appendChild(arrow);
           return cell;
         };
 
