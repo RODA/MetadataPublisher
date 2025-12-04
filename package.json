@@ -79,7 +79,7 @@
     "@types/lodash": "^4.17.20",
     "@types/pako": "^2.0.4",
     "@types/sortablejs": "^1.15.9",
-    "@types/uuid": "^10.0.0",
+    "@types/uuid": "^11.0.0",
     "@typescript-eslint/eslint-plugin": "^8.46.3",
     "@typescript-eslint/parser": "^8.46.3",
     "cross-env": "^10.1.0",
