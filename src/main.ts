@@ -129,6 +129,7 @@ function broadcastMonolang() {
 
 let mainWindow: BrowserWindow;
 let pickerWindow: BrowserWindow | null = null;
+let aboutWindow: BrowserWindow | null = null;
 const webR = new WebR({ interactive: false });
 let pendingPickerOptions: any = null;
 
@@ -799,6 +800,42 @@ function createPickerWindow() {
     windowid.pickerWindow = pickerWindow.id;
 }
 
+function createAboutWindow() {
+    if (aboutWindow && !aboutWindow.isDestroyed()) {
+        aboutWindow.focus();
+        return;
+    }
+
+    aboutWindow = new BrowserWindow({
+        width: 610,
+        height: 400,
+        resizable: false,
+        minimizable: false,
+        maximizable: false,
+        title: i18n.t('menu.help.about'),
+        parent: mainWindow,
+        modal: false,
+        center: true,
+        webPreferences: {
+            contextIsolation: true,
+            nodeIntegration: false,
+            preload: path.join(__dirname, 'preload/preloadAbout.js'),
+            sandbox: false,
+        },
+    });
+
+    aboutWindow.on('closed', () => {
+        aboutWindow = null;
+    });
+
+    aboutWindow.loadFile(path.join(__dirname, '../src/pages/about.html'));
+    aboutWindow.webContents.once('did-finish-load', () => {
+        try {
+            aboutWindow?.webContents.send('i18nLanguageChanged', i18n.getLocale());
+        } catch { /* noop */ }
+    });
+}
+
 function setupIPC() {
     ipcMain.on('send-to', (_event, window, channel, ...args) => {
         if (window === 'main') {
@@ -1323,15 +1360,15 @@ function buildMainMenuTemplate(): MenuItemConstructorOptions[] {
     // Disable the whole Edit menu while booting to avoid accelerators
     template.push({ ...editMenu, enabled: !booting });
 
-    const toolsSubmenu: MenuItemConstructorOptions[] = [
-        {
-            label: 'Add DDI element…',
-            accelerator: 'CommandOrControl+Shift+A',
-            enabled: !booting,
-            click: () => createPickerWindow(),
-        },
-    ];
-    template.push({ label: 'DDI', submenu: toolsSubmenu, enabled: !booting });
+    // const toolsSubmenu: MenuItemConstructorOptions[] = [
+    //     {
+    //         label: 'Add DDI element…',
+    //         accelerator: 'CommandOrControl+Shift+A',
+    //         enabled: !booting,
+    //         click: () => createPickerWindow(),
+    //     },
+    // ];
+    // template.push({ label: 'DDI', submenu: toolsSubmenu, enabled: !booting });
 
     // Language submenu (simple demo, lists available locales)
     const langs = i18n.availableLocales(__dirname);
@@ -1437,6 +1474,18 @@ function buildMainMenuTemplate(): MenuItemConstructorOptions[] {
         label: i18n.t('menu.settings'),
         submenu: settingsSubmenu,
         enabled: !booting
+    });
+
+    const helpSubmenu: MenuItemConstructorOptions[] = [
+        {
+            label: i18n.t('menu.help.about'),
+            click: () => createAboutWindow()
+        },
+    ];
+
+    template.push({
+        label: i18n.t('menu.help'),
+        submenu: helpSubmenu
     });
 
     return template;

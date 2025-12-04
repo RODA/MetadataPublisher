@@ -1,0 +1,88 @@
+<!DOCTYPE html>
+<html lang="en">
+
+<head>
+  <meta charset="UTF-8" />
+  <title data-i18n="page.about.title">About</title>
+  <meta http-equiv="Content-Security-Policy" content="default-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data:;">
+  <link rel="stylesheet" href="../css/global.css" />
+  <style>
+    :root { color-scheme: light dark; }
+    body {
+      margin: 0;
+      font-family: 'Inter', ui-sans-serif, system-ui, -apple-system, 'Segoe UI', Roboto, Helvetica, Arial, 'Noto Sans', 'Liberation Sans', sans-serif;
+      line-height: 1.4;
+      color: #1b1f23;
+      background: #ffffff;
+      overflow: hidden;
+    }
+    .about {
+      padding: 20px 24px;
+      max-width: 560px;
+    }
+    h1 {
+      margin: 0 0 4px 0;
+      font-size: 18px;
+      font-weight: 600;
+    }
+    .version {
+      color: #586069;
+      font-size: 12px;
+      margin-bottom: 12px;
+    }
+    p {
+      margin: 8px 0;
+      font-size: 13px;
+    }
+    .links {
+      margin-top: 12px;
+    }
+    .links a {
+      color: #0366d6;
+      text-decoration: none;
+    }
+    .links a:hover {
+      text-decoration: underline;
+    }
+    hr {
+      border: none;
+      border-top: 1px solid #e1e4e8;
+      margin: 12px 0;
+    }
+    .meta {
+      color: #6a737d;
+      font-size: 12px;
+    }
+  </style>
+</head>
+
+<body>
+  <div class="about">
+    <h1 data-i18n="page.about.appName">Metadata Publisher</h1>
+    <div class="version" data-i18n="page.about.version">Version 1.0.0</div>
+    <p data-i18n="page.about.body">Metadata Publisher is an interactive editor for DDI Codebook metadata used with survey and statistical datasets. It combines a tree view of the codebook with a spreadsheet‑like variable view, making it easy to document studies, questions, variables and value labels. It produces a standards‑compliant, validated DDI XML package containing both data and metadata, that can be published into a local or public repository.</p>
+
+    <hr />
+
+    <p><span data-i18n="page.about.authorLabel">Author:</span> Adrian Dusa</p>
+
+    <hr />
+
+    <div class="links">
+      <p>
+        <span data-i18n="page.about.homepageLabel">Homepage:</span>
+        <a href="https://github.com/RODA/MetadataPublisher" target="_blank" rel="noreferrer noopener">github.com/RODA/MetadataPublisher</a>
+      </p>
+      <p>
+        <span data-i18n="page.about.issuesLabel">Issues:</span>
+        <a href="https://github.com/RODA/MetadataPublisher/issues" target="_blank" rel="noreferrer noopener" data-i18n="page.about.issuesLink">Report a bug</a>
+      </p>
+    </div>
+
+    <hr />
+
+    <p class="meta" data-i18n="page.about.copyright">Copyright © 2025, Adrian Dusa</p>
+  </div>
+</body>
+
+</html>
