@@ -52,6 +52,7 @@ const metaUiStateByPath: Record<string, MetaUiState> = {};
 let docSelectedElementName: string | null = null;
 let docSelectedPath: number[] | null = null;
 let rawElementsForRepeatable: { [k: string]: any } | undefined;
+let renderDocMetaFn: ((elementName: string) => void) | null = null;
 
 type DocTreeNode = { name: string; children?: DocTreeNode[] };
 const docTreesByVariable: Record<string, DocTreeNode> = {};
@@ -2658,7 +2659,7 @@ function initTree() {
     return title ? `${name}: ${title}` : name;
   };
 
-  const renderDocMeta = (elementName: string) => {
+  function renderDocMeta(elementName: string) {
     const topEl = document.getElementById('docMetaTop') as HTMLElement | null;
     const descEl = document.getElementById('docMetaDesc') as HTMLElement | null;
     const rightEl = document.getElementById('docMetaBottomRight') as HTMLElement | null;
@@ -2750,9 +2751,11 @@ function initTree() {
 
     // Bottom-right: attributes/specs (like meta-leaf-bottom-right)
     const perElementSpecs = allowedAttributesFor(elementName);
+    // For documentation metadata, use doc-specific global attributes so
+    // xml:lang is always available when desired.
     let globalSpecs = (!elementName || normalizeName(elementName).toLowerCase() === 'codebook')
       ? []
-      : getGlobalAttributeSpecs();
+      : getDocGlobalAttributeSpecs();
 
     if (globalSpecs.length && perElementSpecs.length) {
       const perElementNames = new Set(
@@ -2924,7 +2927,8 @@ function initTree() {
 
     // Initial render (no content editor until toggled on)
     renderTopContent();
-  };
+  }
+  renderDocMetaFn = renderDocMeta;
 
   const renderDocTree = (root: HTMLElement) => {
     root.innerHTML = '';
@@ -2932,6 +2936,14 @@ function initTree() {
     tree.className = 'tree';
 
     let selectedItem: HTMLLIElement | null = null;
+    const resetDocScroll = () => {
+      try {
+        document.getElementById('docMetaTop')?.scrollTo({ top: 0, behavior: 'auto' });
+        document.getElementById('docMetaBottomRight')?.scrollTo({ top: 0, behavior: 'auto' });
+        document.getElementById('docMetaDesc')?.scrollTo({ top: 0, behavior: 'auto' });
+      } catch { /* noop */ }
+    };
+
     const selectItem = (li: HTMLLIElement, name: string, path: number[]) => {
       if (selectedItem) selectedItem.classList.remove('is-selected');
       selectedItem = li;
@@ -2940,6 +2952,7 @@ function initTree() {
       docSelectedPath = [...path];
       updateDocAddButtons();
       renderDocMeta(name);
+      resetDocScroll();
     };
 
     const renderNode = (node: DocTreeNode, path: number[]): HTMLLIElement => {
@@ -3068,7 +3081,7 @@ function initTree() {
     return (state.rawElements as any)[norm] ?? (state.rawElements as any)[name] ?? null;
   };
 
-  const getGlobalAttributeSpecs = (): Array<{ name: string; description: string }> => {
+  const getGlobalAttributeSpecsBase = (): Array<{ name: string; description: string }> => {
     const meta = state.globalAttributes;
     if (!meta || typeof meta !== 'object') return [];
     const out: Array<{ name: string; description: string }> = [];
@@ -3084,11 +3097,23 @@ function initTree() {
       }
       out.push({ name: k, description: desc });
     }
+    return out;
+  };
+
+  const getGlobalAttributeSpecs = (): Array<{ name: string; description: string }> => {
+    const out = getGlobalAttributeSpecsBase();
     // In monolingual mode, suppress global xml:lang – only root codeBook owns it
     if (state.monolang) {
       return out.filter((attr) => normalizeAttrName(attr.name) !== normalizeAttrName('xml:lang'));
     }
     return out;
+  };
+
+  const getDocGlobalAttributeSpecs = (): Array<{ name: string; description: string }> => {
+    // Use the same monolingual-aware logic as the main tree,
+    // so xml:lang is only available when the document is truly
+    // multi-language (root codeBook has no xml:lang).
+    return getGlobalAttributeSpecs();
   };
 
   const getElementLabel = (name?: string | null): string => {
@@ -3110,6 +3135,30 @@ function initTree() {
     if (lower === 'xmlang' || lower === 'xml:lang') return 'xml:lang';
     if (lower === 'xsi:schemalocation' || lower === 'schemalocation') return 'schemalocation';
     return lower.replace(/[^a-z0-9]+/gi, '');
+  };
+
+  const docHasXmlLangAttr = (): boolean => {
+    const isXmlLang = (k: string) => normalizeAttrName(k) === normalizeAttrName('xml:lang');
+    return Object.values(docMetaStateByVariable).some((bucket) =>
+      Object.values(bucket).some((state) =>
+        Object.entries(state.attrs || {}).some(
+          ([name, val]) => isXmlLang(name) && val?.enabled && !!val?.value?.trim()
+        )
+      )
+    );
+  };
+
+  const clearDocXmlLangAttrs = () => {
+    const isXmlLang = (k: string) => normalizeAttrName(k) === normalizeAttrName('xml:lang');
+    Object.values(docMetaStateByVariable).forEach((bucket) => {
+      Object.values(bucket).forEach((state) => {
+        Object.keys(state.attrs || {}).forEach((name) => {
+          if (isXmlLang(name)) {
+            delete state.attrs[name];
+          }
+        });
+      });
+    });
   };
 
   const findExistingAttrKey = (attrs: Record<string, unknown>, specName: string): string | null => {
@@ -3479,6 +3528,12 @@ function initTree() {
   ipcRenderer.invoke('get-ddi-global-attributes').then((globals) => {
     if (globals && typeof globals === 'object') {
       state.globalAttributes = globals as Record<string, any>;
+      try {
+        if (docLayoutInitialized && isDocTabActive()) {
+          ensureDocLayout?.();
+          renderDocMeta(docSelectedElementName || 'var');
+        }
+      } catch { /* noop */ }
     }
   }).catch(() => {});
   // Fetch monolingual flag (xml:lang on root codeBook)
@@ -3493,6 +3548,12 @@ function initTree() {
     if (globals && typeof globals === 'object') {
       state.globalAttributes = globals as Record<string, any>;
       rerenderTreeWithElements();
+      try {
+        if (docLayoutInitialized && isDocTabActive()) {
+          ensureDocLayout?.();
+          renderDocMeta(docSelectedElementName || 'var');
+        }
+      } catch { /* noop */ }
     }
   });
 
@@ -3500,6 +3561,16 @@ function initTree() {
   ipcRenderer.on('monolangChanged', (_e, flag: unknown) => {
     state.monolang = flag === true;
     rerenderTreeWithElements();
+    // Also refresh variable-level documentation metadata so global attributes
+    // (including xml:lang) appear/disappear consistently with the main tree.
+    try {
+      if (ensureDocLayout && isDocTabActive()) {
+        ensureDocLayout();
+        if (docSelectedElementName) {
+          renderDocMeta(docSelectedElementName);
+        }
+      }
+    } catch { /* noop */ }
   });
 
   // 2) Also listen for a later broadcast
@@ -4064,9 +4135,28 @@ function initTree() {
                 const pane = document.querySelector('.meta-leaf-bottom-right') as HTMLElement | null;
                 if (pane) pendingMetaLeafScroll = pane.scrollTop;
               } catch { /* noop */ }
+              const on = cb.getAttribute('aria-checked') === 'true';
+              const enablingRootXmlLang =
+                on &&
+                normalizeName(String(node.name || '')).toLowerCase() === 'codebook' &&
+                normalizeAttrName(attr.name) === normalizeAttrName('xml:lang');
+              if (enablingRootXmlLang && docHasXmlLangAttr()) {
+                const msg = i18n.t('messages.monolang.switch') || 'This attribute will change the document to mono language. All elements will lose their language attribute.';
+                const proceed = window.confirm(msg);
+                if (!proceed) {
+                  cb.setAttribute('aria-checked', 'false');
+                  return;
+                }
+                clearDocXmlLangAttrs();
+                try {
+                  if (docLayoutInitialized && isDocTabActive()) {
+                    ensureDocLayout?.();
+                    renderDocMetaFn?.(docSelectedElementName || 'var');
+                  }
+                } catch { /* noop */ }
+              }
               if (!node.attributes || typeof node.attributes !== 'object') node.attributes = {};
               const targetAttrs = node.attributes as Record<string, unknown>;
-              const on = cb.getAttribute('aria-checked') === 'true';
               if (on) {
                 // When turning on, normalize to the spec name so future lookups are consistent
                 const key = findExistingAttrKey(targetAttrs, attr.name) ?? attr.name;
@@ -5007,7 +5097,6 @@ function mountAriaTree(
       datasetSelectionKindGlobal = null;
       datasetSelectedVariableGlobal = null;
       try { childrenHost.querySelectorAll('.tree__item.is-selected').forEach((el) => el.classList.remove('is-selected')); } catch {}
-      docSelectedElementName = null;
       updateDocAddButtons();
     };
     clearDatasetSelectionDom = clearDatasetSelection;
@@ -5197,6 +5286,11 @@ function mountAriaTree(
       if (statsBtn) statsBtn.disabled = false;
       if (docBtn) docBtn.disabled = false;
       updateDocAddButtons();
+      // Refresh documentation UI for the currently selected doc node so global attributes (e.g., xml:lang) reflect current state
+      if (isDocTabActive() && ensureDocLayout) {
+        ensureDocLayout();
+        if (renderDocMetaFn) renderDocMetaFn(docSelectedElementName || 'var');
+      }
     });
 
     // No disclosure arrow handling for Variables; expansion managed via row click.
