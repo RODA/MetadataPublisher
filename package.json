@@ -76,7 +76,7 @@
   },
   "devDependencies": {
     "@types/emscripten": "^1.41.5",
-    "@types/lodash": "^4.17.20",
+    "@types/lodash": "^4.17.21",
     "@types/pako": "^2.0.4",
     "@types/sortablejs": "^1.15.9",
     "@types/uuid": "^10.0.0",
