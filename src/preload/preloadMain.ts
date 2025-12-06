@@ -3594,6 +3594,16 @@ function initTree() {
       hideDatasetView();
       renderLabelsArea(null, undefined);
       renderStatsArea(null, undefined);
+      // Reset doc layout so we don't show stale documentation from previous file
+      docLayoutInitialized = false;
+      docSelectedElementName = null;
+      docSelectedPath = null;
+      if (docArea) {
+        docArea.innerHTML = '';
+        docArea.classList.remove('is-active');
+        try { renderDocPlaceholder && renderDocPlaceholder(); } catch { /* noop */ }
+      }
+      if (statsArea) statsArea.classList.add('is-active');
       // Clear tree UI entirely (tree list + dataset indicator)
       const tw = document.querySelector('.tree-wrapper') as HTMLElement | null;
       if (tw) tw.innerHTML = '';
