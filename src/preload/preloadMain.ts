@@ -3759,15 +3759,15 @@ function initTree() {
             insertedPath = [insertAt];
           }
         }
-	      }
-	      if (insertedPath) {
-	        docSelectedElementName = name;
-	        docSelectedPath = insertedPath;
-	      }
-	      const docTreeRoot = document.getElementById('docTreeArea') as HTMLElement | null;
-	      if (docTreeRoot) renderDocTree(docTreeRoot);
-	    } catch { /* noop */ }
-	  });
+      }
+      if (insertedPath) {
+        docSelectedElementName = name;
+        docSelectedPath = insertedPath;
+      }
+      const docTreeRoot = document.getElementById('docTreeArea') as HTMLElement | null;
+      if (docTreeRoot) renderDocTree(docTreeRoot);
+    } catch { /* noop */ }
+  });
 
   coms.on('docVarChanged', () => {
     try {

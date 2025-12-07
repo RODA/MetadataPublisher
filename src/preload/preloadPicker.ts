@@ -1154,11 +1154,20 @@ window.addEventListener('DOMContentLoaded', () => {
       if (!contentToggleEl) contentToggleEl = document.getElementById('contentToggle');
       const aria = contentToggleEl?.getAttribute('aria-checked');
       includeContent = aria === 'true';
-      let orderedAttrs = Array.from(selectedAttributes);
+      // Collect selected attributes from state and the visible checkboxes (covers both element and global attrs)
+      const domSelectedAttrs = Array.from(
+        detailEl.querySelectorAll<HTMLElement>('.picker__attr-check[aria-checked="true"][data-attr]')
+      )
+        .map((el) => el.getAttribute('data-attr') || '')
+        .filter(Boolean);
+      const selectedAll = new Set<string>([...selectedAttributes, ...domSelectedAttrs]);
+
+      let orderedAttrs = Array.from(selectedAll);
       if (attrOrder.length) {
-        const selectedSet = new Set(selectedAttributes);
+        const selectedSet = new Set(selectedAll);
         const ordered = attrOrder.filter((a) => selectedSet.has(a));
-        const leftovers = orderedAttrs.filter((a) => !selectedSet.has(a));
+        const orderedSet = new Set(ordered);
+        const leftovers = orderedAttrs.filter((a) => !orderedSet.has(a));
         orderedAttrs = ordered.concat(leftovers);
       }
       try { console.log('[Picker] insert click includeContent', includeContent, 'aria', aria, 'ordered attrs', orderedAttrs, 'allowExisting', allowExisting); } catch { /* noop */ }
@@ -1229,7 +1238,7 @@ window.addEventListener('DOMContentLoaded', () => {
       pickerRoot?.classList.add('picker--child-mode');
       pickerRoot?.classList.remove('picker--attr-mode');
       pickerRoot?.classList.remove('picker--doc-mode');
-       childParentPath = Array.isArray(payload?.parentPath)
+      childParentPath = Array.isArray(payload?.parentPath)
         ? (payload.parentPath as any[]).filter((n) => typeof n === 'string') as string[]
         : null;
       const names = Array.isArray(payload?.children) ? payload.children.filter((n: any) => typeof n === 'string') as string[] : [];
