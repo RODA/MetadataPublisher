@@ -2,6 +2,7 @@ import { app } from 'electron';
 import * as fs from 'fs';
 import * as path from 'path';
 import * as crypto from 'crypto';
+import { resolveBundledRDir } from './appPaths';
 
 export type JsonPrimitive = string | number | boolean | null;
 export type JsonValue = JsonPrimitive | JsonValue[] | { [k: string]: JsonValue };
@@ -41,7 +42,10 @@ export function computeSignature(): string {
 
     // Rebuild tree only when the DDI codebook builder changes
     try {
-        const libraryDir = path.join(__dirname, '../src/library/R');
+        const libraryDir = app.isPackaged
+            ? resolveBundledRDir({ fromDir: __dirname, allowAsar: true })
+            : path.join(__dirname, '../src/library/R');
+        // const libraryDir = path.join(__dirname, '../src/library/R');
         const pkgData = fs.readFileSync(path.join(libraryDir, 'library.data.gz'));
         hash.update(pkgData);
         const pkgMeta = fs.readFileSync(path.join(libraryDir, 'library.js.metadata'));

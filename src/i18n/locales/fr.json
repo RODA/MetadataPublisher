@@ -28,6 +28,8 @@
   "settings.backend.webr": "WebR intégré",
   "messages.load.failed": "Échec du chargement",
   "messages.load.unsupported": "Format de fichier non pris en charge. Déposez un fichier DDI XML (.xml), SPSS (.sav), Stata (.dta), R (.rds), SAS (.sas7bdat) ou Excel (.xls, .xlsx).",
+  "messages.app.booting": "Démarrage...",
+  "messages.app.locatingR": "Recherche de R...",
   "messages.app.initializing": "Initialisation...",
   "messages.app.initializing.webr": "Initialisation de WebR...",
   "messages.native.notfound": "R (Rscript) n'a pas été trouvé sur ce système. L'application utilisera le WebR intégré.",

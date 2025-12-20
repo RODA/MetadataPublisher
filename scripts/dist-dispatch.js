@@ -2,7 +2,8 @@
 // Cross-platform build dispatcher that picks the right build + rename flow per OS.
 
 const path = require('path');
-const { spawn } = require('child_process');
+const fs = require('fs');
+const { spawn, spawnSync } = require('child_process');
 
 const root = path.resolve(__dirname, '..');
 const isWin = process.platform === 'win32';
@@ -46,6 +47,38 @@ function run(cmd, args, opts = {}) {
     await run(process.execPath, ['scripts/build-linux.js']);
     await run.npm('rename:linux');
     return;
+  }
+
+  if (isMac) {
+    // find Python for DMG creation
+    // (more recently required by electron-builder on MacOS)
+    let pythonPath = null;
+    const envPath = (process.env.PYTHON_PATH || '').trim();
+    if (envPath && fs.existsSync(envPath)) {
+      pythonPath = envPath;
+    } else {
+      const locator = isWin ? 'where' : 'which';
+      const candidates = ['python3', 'python'];
+      for (const candidate of candidates) {
+        const res = spawnSync(locator, [candidate], { encoding: 'utf8' });
+        if (res.status === 0 && res.stdout) {
+          const line = res.stdout.toString().split(/\r?\n/)[0].trim();
+          if (line && fs.existsSync(line)) {
+            pythonPath = line;
+          }
+        }
+      }
+    }
+
+    if (!pythonPath) {
+      console.error(
+        'Python was not found on PATH. DMG packaging requires Python. ' +
+        'Install Python 3 or set PYTHON_PATH (e.g. PYTHON_PATH=/opt/homebrew/bin/python3).'
+      );
+      process.exit(1);
+    }
+    process.env.PYTHON_PATH = pythonPath;
+    console.log(`[dist] Using Python at ${pythonPath} for DMG build.`);
   }
 
   // macOS and Windows: run electron-builder via its JS CLI to avoid .cmd spawn issues on Windows

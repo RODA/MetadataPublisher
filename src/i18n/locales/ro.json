@@ -28,6 +28,8 @@
   "settings.backend.webr": "WebR încorporat",
   "messages.load.failed": "Încărcare eșuată",
   "messages.load.unsupported": "Fișier invalid. Plasați un DDI XML (.xml), SPSS (.sav), Stata (.dta), R (.rds), SAS (.sas7bdat) sau Excel (.xls, .xlsx).",
+  "messages.app.booting": "Pornire...",
+  "messages.app.locatingR": "Caut R...",
   "messages.app.initializing": "Inițializare...",
   "messages.app.initializing.webr": "Inițializare WebR...",
   "messages.native.notfound": "R (Rscript) nu a fost găsit pe acest sistem. Aplicația va folosi WebR încorporat.",

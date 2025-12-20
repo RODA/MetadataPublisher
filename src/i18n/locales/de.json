@@ -28,6 +28,8 @@
   "settings.backend.webr": "Eingebettetes WebR",
   "messages.load.failed": "Laden fehlgeschlagen",
   "messages.load.unsupported": "Nicht unterstütztes Dateiformat. Ziehen Sie eine DDI-XML-Datei (.xml), SPSS (.sav), Stata (.dta), R (.rds), SAS (.sas7bdat) oder Excel (.xls, .xlsx).",
+  "messages.app.booting": "Starten...",
+  "messages.app.locatingR": "R wird gesucht...",
   "messages.app.initializing": "Initialisiere...",
   "messages.app.initializing.webr": "Initialisiere WebR...",
   "messages.native.notfound": "System-R (Rscript) wurde nicht gefunden. Die Anwendung verwendet stattdessen das eingebettete WebR.",

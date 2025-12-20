@@ -5,7 +5,11 @@ export const cover = {
         document.body.classList.add('stop-scrolling');
         const loaderEl = document.getElementById('loader') as HTMLDivElement | null;
         if (loaderEl) {
-            if (typeof text === 'string') loaderEl.textContent = text;
+            if (typeof text === 'string') {
+                loaderEl.textContent = text;
+                // Prevent later auto-translate from overwriting the live status text.
+                if (loaderEl.hasAttribute('data-i18n')) loaderEl.removeAttribute('data-i18n');
+            }
             loaderEl.classList.remove('hidden');
         }
         const coverEl = document.getElementById('cover') as HTMLDivElement | null;
@@ -24,4 +28,3 @@ export const cover = {
     }
 
 }
-

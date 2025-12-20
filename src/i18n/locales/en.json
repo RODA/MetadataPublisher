@@ -28,6 +28,8 @@
   "settings.backend.webr": "Embedded WebR",
   "messages.load.failed": "Load failed",
   "messages.load.unsupported": "Unsupported file format. Drop a DDI XML (.xml), SPSS (.sav), Stata (.dta), R (.rds), SAS (.sas7bdat), or Excel (.xls, .xlsx) file.",
+  "messages.app.booting": "Booting...",
+  "messages.app.locatingR": "Determining R location...",
   "messages.app.initializing": "Initializing...",
   "messages.app.initializing.webr": "Initializing WebR...",
   "messages.native.notfound": "System R (Rscript) was not found. The application will use the embedded WebR.",

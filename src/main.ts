@@ -14,6 +14,7 @@ import { utils } from './library/utils';
 import { settings } from './modules/settings';
 import { MountArgs } from './interfaces/main';
 import { getOrBuildDDITree, JsonValue, DDIBundle } from './modules/dditree';
+import { resolveBundledRDir } from './modules/appPaths';
 import { NativeRWorker, NativeWorkerInitError } from './modules/nativeWorker';
 import { buildElementIndex, ElementIndexEntry, SearchOptions } from './modules/elementIndex';
 
@@ -130,16 +131,23 @@ function broadcastMonolang() {
 let mainWindow: BrowserWindow;
 let pickerWindow: BrowserWindow | null = null;
 let aboutWindow: BrowserWindow | null = null;
-const webR = new WebR({ interactive: false });
+let webR: WebR | null = null;
+const getWebR = (): WebR => {
+    if (!webR) webR = new WebR({ interactive: false });
+    return webR;
+};
 let pendingPickerOptions: any = null;
 
 let booting = true; // Block UI until R is ready and initial data loaded
 let nativeRscriptPath: string | null = null;
-const nativeRLibraryDir = path.join(__dirname, '../src/library/R');
 const nativeRWorker = new NativeRWorker();
 let nativeRInitialized = false;
 let webRInitPromise: Promise<void> | null = null;
 let webRInitialized = false;
+let uiReady = false;
+let pendingBootComplete = false;
+let mainWindowShown = false;
+let backendInitStarted = false;
 
 // temp dir for (copying) dropped files
 const DROP_TEMP_DIR = path.join(os.tmpdir(), 'metadata-publisher-drops');
@@ -284,9 +292,18 @@ async function promptNativePackageFallback(
     return res.response === 1 ? 'default' : 'once';
 }
 
-async function ensureNativeRInitialized(): Promise<NativeInitResult> {
+async function ensureNativeRInitialized(showCover = false): Promise<NativeInitResult> {
     if (nativeRInitialized) {
         return 'ready';
+    }
+
+    if (!nativeRscriptPath) {
+        if (showCover) {
+            try { mainWindow?.webContents.send('addCover', i18n.t('messages.app.locatingR')); } catch { /* noop */ }
+        }
+        try {
+            nativeRscriptPath = await findNativeRscript();
+        } catch { /* noop */ }
     }
 
     if (!nativeRscriptPath) {
@@ -295,6 +312,12 @@ async function ensureNativeRInitialized(): Promise<NativeInitResult> {
     }
 
     try {
+        if (showCover) {
+            try { mainWindow?.webContents.send('addCover', i18n.t('messages.app.initializing')); } catch { /* noop */ }
+        }
+        const nativeRLibraryDir = app.isPackaged
+            ? resolveBundledRDir({ fromDir: __dirname, allowAsar: false })
+            : path.join(__dirname, '../src/library/R');
         await nativeRWorker.start(nativeRscriptPath, '', nativeRLibraryDir);
         nativeRInitialized = true;
         return 'ready';
@@ -399,6 +422,7 @@ async function loadCodebookFile(hostFilePath: string) {
                 }
 
                 await ensureWebRInitialized();
+                const webR = getWebR();
                 console.log('[Main] loading codebook via WebR fallback', hostFilePath);
 
                 const dirname = path.dirname(hostFilePath);
@@ -430,6 +454,7 @@ async function loadCodebookFile(hostFilePath: string) {
             }
 
             await ensureWebRInitialized();
+            const webR = getWebR();
             console.log('[Main] loading codebook via WebR', hostFilePath);
 
             const dirname = path.dirname(hostFilePath);
@@ -470,7 +495,7 @@ async function loadCodebookFile(hostFilePath: string) {
 
 
 async function mount(obj: MountArgs) {
-
+    const webR = getWebR();
     try {
         await webR.FS.unmount(obj.where);
     } catch (error) {
@@ -499,9 +524,14 @@ async function mount(obj: MountArgs) {
 
 async function initWebR() {
     try {
+        const webR = getWebR();
+        if (development) console.log('[Main] WebR init start');
         await webR.init();
+        if (development) console.log('[Main] WebR core initialized');
 
-        const appRDir = path.join(__dirname, '../src/library/R');
+        const appRDir = app.isPackaged
+            ? resolveBundledRDir({ fromDir: __dirname, allowAsar: false })
+            : path.join(__dirname, '../src/library/R');
 
         // mount a virtual filesystem containing contributed R packages
         const buffer = Buffer.from(ungzip(fs.readFileSync(
@@ -535,6 +565,7 @@ async function initWebR() {
 
         await webR.evalRVoid(`.libPaths(c(.libPaths(), "/my-library"))`);
         await webR.evalRVoid(`library(DDIwR)`);
+        if (development) console.log('[Main] WebR library ready');
 
         // Source local R helper(s) after R initializes
         try {
@@ -610,7 +641,11 @@ function finalizeBoot() {
     const mainMenu = Menu.buildFromTemplate(buildMainMenuTemplate());
     Menu.setApplicationMenu(mainMenu);
     if (mainWindow && !mainWindow.isDestroyed()) {
-        mainWindow.webContents.send('removeCover');
+        if (uiReady) {
+            mainWindow.webContents.send('removeCover');
+        } else {
+            pendingBootComplete = true;
+        }
     }
 }
 
@@ -630,7 +665,7 @@ async function ensureWebRInitialized() {
 
 async function initializeRBackend() {
     const backendMode = settings.get('backendMode');
-    const nativeInitResult = backendMode === 'native' ? await ensureNativeRInitialized() : 'fallback';
+    const nativeInitResult = backendMode === 'native' ? await ensureNativeRInitialized(true) : 'fallback';
     if (nativeInitResult === 'refused') return;
 
     if (nativeInitResult === 'ready' && nativeRscriptPath) {
@@ -667,6 +702,14 @@ async function initializeRBackend() {
     await ensureWebRInitialized();
 }
 
+function startBackendInit() {
+    if (backendInitStarted) return;
+    backendInitStarted = true;
+    initializeRBackend().catch((error) => {
+        const errorMessage = error instanceof Error ? error.message : String(error);
+        dialog.showErrorBox("Failed to initialize system R", errorMessage);
+    });
+}
 
 function createMainWindow() {
     mainWindow = new BrowserWindow({
@@ -675,6 +718,8 @@ function createMainWindow() {
         minWidth: 1200,
         minHeight: 860,
         center: true,
+        backgroundColor: '#cfe6d9',
+        show: true,
         webPreferences: {
         contextIsolation: true,
         nodeIntegration: true,
@@ -682,6 +727,8 @@ function createMainWindow() {
         sandbox: false,
         },
     });
+    mainWindowShown = true;
+    if (development) setTimeout(() => { try { mainWindow.focus(); } catch { /* noop */ } }, 0);
 
     mainWindow.loadFile(path.join(__dirname, '../src/pages/main.html'));
 
@@ -690,25 +737,31 @@ function createMainWindow() {
 
     // Ensure renderer picks up current language on first load
     try {
-        mainWindow.webContents.on('did-finish-load', () => {
+        mainWindow.webContents.on('dom-ready', () => {
             try {
+                uiReady = true;
                 mainWindow.webContents.send('i18nLanguageChanged', i18n.getLocale());
-                // Add a startup cover while booting to block interaction
-                if (booting) {
-                    try {
-                        const bm = settings.get('backendMode');
-                        const useWebR = (bm === 'webr');
-                        const key = useWebR ? 'messages.app.initializing.webr' : 'messages.app.initializing';
-                        mainWindow.webContents.send('addCover', i18n.t(key));
-                    } catch { /* noop */ }
-                }
+                // Always show the startup cover once the DOM is ready to avoid a white flash.
+                try {
+                    const bm = settings.get('backendMode');
+                    const useWebR = (bm === 'webr');
+                    let key = useWebR ? 'messages.app.initializing.webr' : 'messages.app.initializing';
+                    if (!useWebR && !nativeRscriptPath) key = 'messages.app.locatingR';
+                    mainWindow.webContents.send('addCover', i18n.t(key));
+                    startBackendInit();
+                    if (pendingBootComplete || !booting) {
+                        pendingBootComplete = false;
+                        setTimeout(() => {
+                            try { mainWindow.webContents.send('removeCover'); } catch { /* noop */ }
+                        }, 200);
+                    }
+                } catch { /* noop */ }
             } catch { /* noop */ }
         });
     } catch { /* noop */ }
 
     if (development) {
         mainWindow.webContents.openDevTools();
-        setTimeout(() => mainWindow.focus(), 300);
     }
 
     windowid.mainWindow = mainWindow.id;
@@ -1139,6 +1192,7 @@ function setupIPC() {
                     }
                 }
                 await ensureWebRInitialized();
+                const webR = getWebR();
                 const payloadWB = await webR.evalRString('variable_names()');
                 const arrWB = JSON.parse(payloadWB) as unknown;
                 return Array.isArray(arrWB) ? (arrWB as string[]) : [];
@@ -1160,6 +1214,7 @@ function setupIPC() {
                     }
                 }
                 await ensureWebRInitialized();
+                const webR = getWebR();
                 const payloadWB = await webR.evalRString(command);
                 const parsedWB = utils.parseJSON(payloadWB);
                 if (Array.isArray(parsedWB)) return parsedWB;
@@ -1187,6 +1242,7 @@ function setupIPC() {
                     }
                 }
                 await ensureWebRInitialized();
+                const webR = getWebR();
                 const payloadWB = await webR.evalRString(command);
                 return utils.parseJSON(payloadWB);
             } catch {
@@ -1440,6 +1496,10 @@ function buildMainMenuTemplate(): MenuItemConstructorOptions[] {
             ensureWebRInitialized()
                 .catch(() => { /* ignore; UI will surface on next action if needed */ })
                 .finally(() => { try { mainWindow?.webContents.send('removeCover'); } catch { /* noop */ } });
+        } else if (mode === 'native') {
+            ensureNativeRInitialized(true)
+                .catch(() => { /* ignore; UI will surface on next action if needed */ })
+                .finally(() => { try { mainWindow?.webContents.send('removeCover'); } catch { /* noop */ } });
         }
     };
 
@@ -1492,9 +1552,20 @@ function buildMainMenuTemplate(): MenuItemConstructorOptions[] {
 }
 
 async function findNativeRscript(): Promise<string | null> {
-    // console.log('[Main] searching for native Rscript executable...');
+    const exe = Windows_OS ? 'Rscript.exe' : 'Rscript';
+
+    const envCandidates: string[] = [];
+    const envRscript = (process.env.RSCRIPT_PATH || process.env.RSCRIPT || '').trim();
+    if (envRscript) envCandidates.push(envRscript);
+    const envRHome = (process.env.R_HOME || '').trim();
+    if (envRHome) envCandidates.push(path.join(envRHome, 'bin', exe));
+
+    for (const candidate of envCandidates) {
+        if (candidate && fs.existsSync(candidate)) return candidate;
+    }
+
     const finder = Windows_OS ? 'where' : 'which';
-    return new Promise((resolve) => {
+    const fromPath = await new Promise<string | null>((resolve) => {
         execFile(finder, ['Rscript'], (error, stdout) => {
             if (error || !stdout) {
                 resolve(null);
@@ -1502,13 +1573,54 @@ async function findNativeRscript(): Promise<string | null> {
             }
             const lines = stdout.toString().split(/\r?\n/);
             const candidate = (lines[0] || '').trim();
-            if (!candidate) {
-                resolve(null);
-                return;
-            }
-            resolve(candidate);
+            resolve(candidate || null);
         });
     });
+    if (fromPath) return fromPath;
+
+    if (Windows_OS) {
+        const windowsDirs = [
+            process.env.ProgramFiles ? path.join(process.env.ProgramFiles, 'R') : '',
+            process.env['ProgramFiles(x86)'] ? path.join(process.env['ProgramFiles(x86)'] as string, 'R') : '',
+            process.env.LOCALAPPDATA ? path.join(process.env.LOCALAPPDATA, 'Programs', 'R') : '',
+        ].filter(Boolean) as string[];
+        for (const baseDir of windowsDirs) {
+            try {
+                const entries = fs.readdirSync(baseDir, { withFileTypes: true });
+                const versions = entries
+                    .filter((entry) => entry.isDirectory() && /^R-/i.test(entry.name))
+                    .map((entry) => entry.name)
+                    .sort((a, b) => b.localeCompare(a, undefined, { numeric: true }));
+                for (const name of versions) {
+                    const candidate = path.join(baseDir, name, 'bin', exe);
+                    if (fs.existsSync(candidate)) return candidate;
+                }
+            } catch {
+                // ignore missing or inaccessible base dirs
+            }
+        }
+        return null;
+    }
+
+    const unixCandidates = process.platform === 'darwin'
+        ? [
+            '/opt/homebrew/bin/Rscript',
+            '/usr/local/bin/Rscript',
+            '/Library/Frameworks/R.framework/Resources/bin/Rscript',
+            '/Applications/R.app/Contents/Resources/bin/Rscript',
+        ]
+        : [
+            '/usr/bin/Rscript',
+            '/usr/local/bin/Rscript',
+            '/opt/local/bin/Rscript',
+            '/snap/bin/Rscript',
+        ];
+
+    for (const candidate of unixCandidates) {
+        if (fs.existsSync(candidate)) return candidate;
+    }
+
+    return null;
 }
 
 // Persist and restore window size
@@ -1548,13 +1660,6 @@ app.whenReady().then(async () => {
         i18n.init('en', __dirname);
     }
 
-    nativeRscriptPath = await findNativeRscript();
-    // if (nativeRscriptPath) {
-        // console.log(`[Main] Native Rscript available at ${nativeRscriptPath}`);
-    // } else {
-        // console.log('[Main] Native Rscript not found; falling back to WebR for codebook loading');
-    // }
-
     const saved = readWindowBounds();
     createMainWindow();
     if (saved) {
@@ -1564,11 +1669,6 @@ app.whenReady().then(async () => {
         mainWindow.on('resize', () => saveWindowBounds(mainWindow));
     } catch { /* noop */ }
     setupIPC();
-
-    initializeRBackend().catch((error) => {
-        const errorMessage = error instanceof Error ? error.message : String(error);
-        dialog.showErrorBox("Failed to initialize system R", errorMessage);
-    });
 
     // Ensure a default label mode exists
     try {

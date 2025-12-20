@@ -368,20 +368,27 @@ coms.on('i18nLanguageChanged', (langUnknown: unknown) => {
   } catch { /* noop */ }
 });
 
-// Auto-translate once DOM is ready
+// Auto-translate once DOM is ready, but defer heavy init until after first paint.
   try {
-    if (document.readyState === 'loading') {
-      document.addEventListener('DOMContentLoaded', () => {
-        i18n.translateDocument(document, I18N_BASE);
+    const scheduleInitialUi = () => {
+      const run = () => {
+        try { i18n.translateDocument(document, I18N_BASE); } catch { /* noop */ }
         try { initSplitter(); } catch { /* noop */ }
         try { initTree(); } catch { /* noop */ }
         try { initDatasetSplitters(); } catch { /* noop */ }
-      });
+      };
+      const ric = (window as any).requestIdleCallback as ((cb: () => void, opts?: { timeout?: number }) => void) | undefined;
+      const schedule = () => {
+        if (typeof ric === 'function') ric(run, { timeout: 800 });
+        else setTimeout(run, 0);
+      };
+      requestAnimationFrame(schedule);
+    };
+
+    if (document.readyState === 'loading') {
+      document.addEventListener('DOMContentLoaded', scheduleInitialUi);
     } else {
-      i18n.translateDocument(document, I18N_BASE);
-      try { initSplitter(); } catch { /* noop */ }
-      try { initTree(); } catch { /* noop */ }
-      try { initDatasetSplitters(); } catch { /* noop */ }
+      scheduleInitialUi();
     }
   } catch { /* noop */ }
 
