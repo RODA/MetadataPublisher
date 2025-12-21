@@ -12,13 +12,13 @@ import Sortable = require('sortablejs');
 coms.on('addCover', (text: unknown) => {
   try {
     cover.addCover(typeof text === 'string' ? text : undefined);
-  } catch { /* noop */ }
+  } catch {}
 });
 
 coms.on('removeCover', () => {
   try {
     cover.removeCover();
-  } catch { /* noop */ }
+  } catch {}
 });
 
 export {};
@@ -340,7 +340,7 @@ const statsState: { currentVar: string | null; data: VariableStatsDetails | null
 // i18n: initialize with whatever main chose (will be synced shortly)
 try {
   i18n.init(i18n.getLocale(), I18N_BASE);
-} catch { /* noop */ }
+} catch {}
 
 // Expose minimal API to the page
 try {
@@ -350,7 +350,7 @@ try {
     setLocale: (lang: string) => coms.sendTo('main', 'setLanguage', lang),
     translatePage: () => i18n.translateDocument(document, I18N_BASE),
   });
-} catch { /* noop */ }
+} catch {}
 
 // When main announces a language change, refresh the page texts
 coms.on('i18nLanguageChanged', (langUnknown: unknown) => {
@@ -365,17 +365,17 @@ coms.on('i18nLanguageChanged', (langUnknown: unknown) => {
     if (refreshTreeLabelsForLocale) refreshTreeLabelsForLocale();
     rerenderStatsAreaContent();
     rerenderLabelsAreaContent();
-  } catch { /* noop */ }
+  } catch {}
 });
 
 // Auto-translate once DOM is ready, but defer heavy init until after first paint.
   try {
     const scheduleInitialUi = () => {
       const run = () => {
-        try { i18n.translateDocument(document, I18N_BASE); } catch { /* noop */ }
-        try { initSplitter(); } catch { /* noop */ }
-        try { initTree(); } catch { /* noop */ }
-        try { initDatasetSplitters(); } catch { /* noop */ }
+        try { i18n.translateDocument(document, I18N_BASE); } catch {}
+        try { initSplitter(); } catch {}
+        try { initTree(); } catch {}
+        try { initDatasetSplitters(); } catch {}
       };
       const ric = (window as any).requestIdleCallback as ((cb: () => void, opts?: { timeout?: number }) => void) | undefined;
       const schedule = () => {
@@ -390,7 +390,7 @@ coms.on('i18nLanguageChanged', (langUnknown: unknown) => {
     } else {
       scheduleInitialUi();
     }
-  } catch { /* noop */ }
+  } catch {}
 
 // --- Resizable tree/metadata splitter ---
 function initSplitter() {
@@ -415,7 +415,7 @@ function initSplitter() {
   try {
     const saved = localStorage.getItem(LS_KEY);
     if (saved) setTreeWidth(parseFloat(saved));
-  } catch { /* noop */ }
+  } catch {}
 
   const defaultLeft = getCssVarPx('--tree-width');
   const splitterWidth = getCssVarPx('--splitter-width') || 3;
@@ -466,7 +466,7 @@ function initSplitter() {
     try {
       const current = getCssVarPx('--tree-width');
       localStorage.setItem(LS_KEY, String(current));
-    } catch { /* noop */ }
+    } catch {}
   };
 
   splitter.addEventListener('pointerdown', (e) => {
@@ -490,17 +490,17 @@ function initSplitter() {
       const delta = e.key === 'ArrowLeft' ? -step : step;
       const next = Math.max(MIN_LEFT, Math.min(maxLeft, current + delta));
       setTreeWidth(next);
-      try { localStorage.setItem(LS_KEY, String(next)); } catch { /* noop */ }
+      try { localStorage.setItem(LS_KEY, String(next)); } catch {}
       e.preventDefault();
     } else if (e.key === 'Enter') {
       setTreeWidth(defaultLeft);
-      try { localStorage.setItem(LS_KEY, String(defaultLeft)); } catch { /* noop */ }
+      try { localStorage.setItem(LS_KEY, String(defaultLeft)); } catch {}
     }
   });
 
   splitter.addEventListener('dblclick', () => {
     setTreeWidth(defaultLeft);
-    try { localStorage.setItem(LS_KEY, String(defaultLeft)); } catch { /* noop */ }
+    try { localStorage.setItem(LS_KEY, String(defaultLeft)); } catch {}
   });
 }
 
@@ -548,7 +548,7 @@ function initDatasetSplitters() {
       });
       obs.observe(contentArea, { attributes: true, attributeFilter: ['class'] });
     }
-  } catch { /* noop */ }
+  } catch {}
 
   const saveFracs = () => {
     const rect = getRect();
@@ -558,7 +558,7 @@ function initDatasetSplitters() {
     const topPx  = parseFloat(getComputedStyle(area).getPropertyValue('--ds-top-height').replace('px', '').trim()) || 0;
     topLeftFrac = Math.max(0.05, Math.min(0.95, topLeftPx / usableTopWidth));
     topFrac = Math.max(0.1, Math.min(0.9, topPx / Math.max(1, rect.height)));
-    try { ipcRenderer.send('set-dataset-split', topLeftFrac, topFrac); } catch { /* noop */ }
+    try { ipcRenderer.send('set-dataset-split', topLeftFrac, topFrac); } catch {}
   };
 
   const setTopLeft = (px: number) => {
@@ -641,7 +641,7 @@ function initDocSplitter(container: HTMLElement, splitter: HTMLElement) {
     const leftPx = parseFloat(getComputedStyle(container).getPropertyValue('--doc-left-width').replace('px', '').trim()) || 0;
     if (usableWidth > 0) {
       leftFrac = Math.max(0.05, Math.min(0.95, leftPx / usableWidth));
-      try { ipcRenderer.send('set-doc-split', leftFrac); } catch { /* noop */ }
+      try { ipcRenderer.send('set-doc-split', leftFrac); } catch {}
     }
   };
 
@@ -711,7 +711,7 @@ function ensureMetaSplitSettings() {
         }
       }
     }).catch(() => {});
-  } catch { /* noop */ }
+  } catch {}
 }
 
 function initLeafSplitter(container: HTMLElement, splitter: HTMLElement, key: string) {
@@ -743,7 +743,7 @@ function initLeafSplitter(container: HTMLElement, splitter: HTMLElement, key: st
       frac = topPx / rect.height;
       metaLeafSplitState[key] = frac;
       const leftFrac = metaLeafBottomSplitState[key] ?? 0.5;
-      try { ipcRenderer.send('set-meta-split', frac, leftFrac); } catch { /* noop */ }
+      try { ipcRenderer.send('set-meta-split', frac, leftFrac); } catch {}
     }
   };
   const endDrag = () => {
@@ -788,7 +788,7 @@ function initLeafBottomSplitter(container: HTMLElement, splitter: HTMLElement, k
       frac = leftPx / rect.width;
       metaLeafBottomSplitState[key] = frac;
       const topFrac = metaLeafSplitState[key] ?? 0.55;
-      try { ipcRenderer.send('set-meta-split', topFrac, frac); } catch { /* noop */ }
+      try { ipcRenderer.send('set-meta-split', topFrac, frac); } catch {}
     }
   };
   const endDrag = () => {
@@ -1377,7 +1377,7 @@ const renderStatsArea = (
       const targetLeft = Math.min(maxLeft, Math.max(minLeft, Math.round(rect.width * 0.65)));
       if (topPx <= 0) area.style.setProperty('--ds-top-height', `${targetTop}px`);
       if (leftPx <= 0) area.style.setProperty('--ds-left-width', `${targetLeft}px`);
-    } catch { /* noop */ }
+    } catch {}
   };
 
   const appendFallbackError = (err?: unknown) => {
@@ -1389,7 +1389,7 @@ const renderStatsArea = (
       msg.textContent = i18n.t('page.stats.renderError');
       area.innerHTML = '';
       area.appendChild(msg);
-    } catch { /* noop */ }
+    } catch {}
   };
 
   const area = ensureStatsArea();
@@ -2173,7 +2173,7 @@ function initTree() {
           hasAllowedChildren = Array.isArray(allowedKids) && allowedKids.length > 0;
         }
       }
-    } catch { /* noop */ }
+    } catch {}
     if (addChild) addChild.disabled = addChild.disabled || !hasAllowedChildren;
     if (addSibling) addSibling.disabled = addSibling.disabled || selectedIsRoot || !selectedRepeatable;
     if (deleteNode) deleteNode.disabled = deleteNode.disabled || selectedIsRoot;
@@ -2189,8 +2189,8 @@ function initTree() {
     if (fontScaleLabel) fontScaleLabel.textContent = `${Math.round(fontScale * 100)}%`;
     const shouldPersist = opts?.persist ?? true;
     if (shouldPersist) {
-      try { localStorage.setItem(FONT_SCALE_KEY, fontScale.toFixed(2)); } catch { /* noop */ }
-      try { ipcRenderer.invoke('set-font-scale', fontScale); } catch { /* noop */ }
+      try { localStorage.setItem(FONT_SCALE_KEY, fontScale.toFixed(2)); } catch {}
+      try { ipcRenderer.invoke('set-font-scale', fontScale); } catch {}
     }
   };
 
@@ -2200,7 +2200,7 @@ function initTree() {
       const raw = localStorage.getItem(FONT_SCALE_KEY);
       const parsed = raw ? parseFloat(raw) : NaN;
       if (!Number.isNaN(parsed)) stored = parsed;
-    } catch { /* noop */ }
+    } catch {}
     ipcRenderer.invoke('get-font-scale').then((val) => {
       const n = typeof val === 'number' ? val : stored;
       applyFontScale(n, { persist: false });
@@ -2329,7 +2329,7 @@ function initTree() {
         statsBtn.style.minWidth = `${maxWidth}px`;
         docBtn.style.minWidth = `${maxWidth}px`;
       }
-    } catch { /* noop */ }
+    } catch {}
 
     // Wire segmented button behavior once
     if (statsBtn && !statsBtn.dataset.wired) {
@@ -2364,7 +2364,7 @@ function initTree() {
           renderDocPlaceholder();
         }
         if (datasetSelectionKindGlobal === 'variable' && datasetSelectedVariableGlobal) {
-          try { coms.send('docVarChanged'); } catch { /* noop */ }
+          try { coms.send('docVarChanged'); } catch {}
         }
         updateDocAddButtons();
       });
@@ -2501,7 +2501,7 @@ function initTree() {
             const resolved = resolveNormPath(state.treeRoot, state.selectedPath.length ? state.selectedPath : []);
             parentPath = Array.isArray(resolved?.namePath) ? resolved!.namePath as string[] : null;
           }
-        } catch { /* noop */ }
+        } catch {}
         coms.sendTo('main', 'openPicker', {
           mode: 'children',
           parent: node?.name ?? null,
@@ -2532,7 +2532,7 @@ function initTree() {
         if (!path || path.length === 0) return;
         try {
           await ipcRenderer.invoke('add-sibling-node', path);
-        } catch { /* noop */ }
+        } catch {}
       });
     }
   }
@@ -2639,7 +2639,7 @@ function initTree() {
     try {
       const localized = i18n.t(key, undefined, I18N_BASE);
       if (localized && localized !== key) return localized;
-    } catch { /* noop */ }
+    } catch {}
     return fallback;
   };
 
@@ -2948,7 +2948,7 @@ function initTree() {
         document.getElementById('docMetaTop')?.scrollTo({ top: 0, behavior: 'auto' });
         document.getElementById('docMetaBottomRight')?.scrollTo({ top: 0, behavior: 'auto' });
         document.getElementById('docMetaDesc')?.scrollTo({ top: 0, behavior: 'auto' });
-      } catch { /* noop */ }
+      } catch {}
     };
 
     const selectItem = (li: HTMLLIElement, name: string, path: number[]) => {
@@ -3132,8 +3132,8 @@ function initTree() {
   const flushActiveInput = () => {
     const active = document.activeElement as HTMLElement | null;
     if (active) {
-      try { active.dispatchEvent(new Event('change', { bubbles: true })); } catch { /* noop */ }
-      try { active.blur(); } catch { /* noop */ }
+      try { active.dispatchEvent(new Event('change', { bubbles: true })); } catch {}
+      try { active.blur(); } catch {}
     }
   };
 
@@ -3540,7 +3540,7 @@ function initTree() {
           ensureDocLayout?.();
           renderDocMeta(docSelectedElementName || 'var');
         }
-      } catch { /* noop */ }
+      } catch {}
     }
   }).catch(() => {});
   // Fetch monolingual flag (xml:lang on root codeBook)
@@ -3560,7 +3560,7 @@ function initTree() {
           ensureDocLayout?.();
           renderDocMeta(docSelectedElementName || 'var');
         }
-      } catch { /* noop */ }
+      } catch {}
     }
   });
 
@@ -3577,7 +3577,7 @@ function initTree() {
           renderDocMeta(docSelectedElementName);
         }
       }
-    } catch { /* noop */ }
+    } catch {}
   });
 
   // 2) Also listen for a later broadcast
@@ -3608,7 +3608,7 @@ function initTree() {
       if (docArea) {
         docArea.innerHTML = '';
         docArea.classList.remove('is-active');
-        try { renderDocPlaceholder && renderDocPlaceholder(); } catch { /* noop */ }
+        try { renderDocPlaceholder && renderDocPlaceholder(); } catch {}
       }
       if (statsArea) statsArea.classList.add('is-active');
       // Clear tree UI entirely (tree list + dataset indicator)
@@ -3623,7 +3623,7 @@ function initTree() {
       if (docBtn) { docBtn.disabled = true; docBtn.classList.remove('is-active'); }
       Object.keys(docMetaStateByVariable).forEach((k) => { delete docMetaStateByVariable[k]; });
       Object.keys(metaUiStateByPath).forEach((k) => { delete metaUiStateByPath[k]; });
-    } catch { /* noop */ }
+    } catch {}
   });
 
   // React to Tree Label Mode changes from Settings menu
@@ -3773,7 +3773,7 @@ function initTree() {
       }
       const docTreeRoot = document.getElementById('docTreeArea') as HTMLElement | null;
       if (docTreeRoot) renderDocTree(docTreeRoot);
-    } catch { /* noop */ }
+    } catch {}
   });
 
   coms.on('docVarChanged', () => {
@@ -3787,7 +3787,7 @@ function initTree() {
       if (docTreeRoot) renderDocTree(docTreeRoot);
       renderDocMeta('var');
       updateDocAddButtons();
-    } catch { /* noop */ }
+    } catch {}
   });
 
   function renderMetadataImpl() {
@@ -3812,7 +3812,7 @@ function initTree() {
     metaUiStateByPath[pathKey] = uiState;
 
     const syncCodebook = () => {
-      try { coms.sendTo('main', 'updateCodebook', state.treeRoot); } catch { /* noop */ }
+      try { coms.sendTo('main', 'updateCodebook', state.treeRoot); } catch {}
     };
 
     if (normRoot) {
@@ -4085,7 +4085,7 @@ function initTree() {
           try {
             const pane = document.querySelector('.meta-leaf-bottom-right') as HTMLElement | null;
             if (pane) pendingMetaLeafScroll = pane.scrollTop;
-          } catch { /* noop */ }
+          } catch {}
           const on = contentCb.getAttribute('aria-checked') === 'true';
           if (on) {
             if (node.value === undefined || node.value === null) node.value = '';
@@ -4151,7 +4151,7 @@ function initTree() {
               try {
                 const pane = document.querySelector('.meta-leaf-bottom-right') as HTMLElement | null;
                 if (pane) pendingMetaLeafScroll = pane.scrollTop;
-              } catch { /* noop */ }
+              } catch {}
               const on = cb.getAttribute('aria-checked') === 'true';
               const enablingRootXmlLang =
                 on &&
@@ -4170,7 +4170,7 @@ function initTree() {
                     ensureDocLayout?.();
                     renderDocMetaFn?.(docSelectedElementName || 'var');
                   }
-                } catch { /* noop */ }
+                } catch {}
               }
               if (!node.attributes || typeof node.attributes !== 'object') node.attributes = {};
               const targetAttrs = node.attributes as Record<string, unknown>;
@@ -4292,7 +4292,7 @@ function initTree() {
         mountAriaTree(container!, treeData, handleTreeSelect, state.selectedId || undefined, treeMountOptions());
         renderMetadata();
         // Sync updated tree to main
-        try { coms.sendTo('main', 'updateCodebook', state.treeRoot); } catch { /* noop */ }
+        try { coms.sendTo('main', 'updateCodebook', state.treeRoot); } catch {}
       });
       controlsSlot.appendChild(delBtn);
 
@@ -4397,13 +4397,13 @@ function initTree() {
           try {
             const pane = document.querySelector('.meta-leaf-bottom-right') as HTMLElement | null;
             if (pane) pane.scrollTop = pendingMetaLeafScroll!;
-          } catch { /* noop */ }
+          } catch {}
         });
         pendingMetaLeafScroll = null;
       } else if (prevScroll && metaContent) {
         // Preserve general metadata scroll when possible
         window.requestAnimationFrame(() => {
-          try { metaContent!.scrollTop = prevScroll; } catch { /* noop */ }
+          try { metaContent!.scrollTop = prevScroll; } catch {}
         });
       }
 
@@ -4449,7 +4449,7 @@ function initTree() {
         const docTreeRoot = document.getElementById('docTreeArea') as HTMLElement | null;
         if (docTreeRoot) renderDocTree(docTreeRoot);
       }
-    } catch { /* noop */ }
+    } catch {}
   };
 }
 
@@ -4697,7 +4697,7 @@ function mountAriaTree(
   const persistColumnWidths = () => {
     try {
       localStorage.setItem(columnWidthStorageKey, JSON.stringify(variableColumnWidths));
-    } catch { /* noop */ }
+    } catch {}
   };
 
   const normalizeVariableMetadata = (payload: unknown): VariableMeta[] => {
@@ -5091,7 +5091,7 @@ function mountAriaTree(
     const spacer = document.createElement('div');
     spacer.className = 'tree-bottom-spacer';
     container.appendChild(spacer);
-  } catch { /* noop */ }
+  } catch {}
 
   // Allow switching to dataset view when indicator is clicked or activated via keyboard
   if (indicator) try {
@@ -5325,7 +5325,7 @@ function mountAriaTree(
     if (!varsLoaded && !varsPrefetchPromise) {
       void loadVariables(false);
     }
-  } catch { /* noop */ }
+  } catch {}
 
   const renderNode = (node: TreeNode): HTMLElement => {
     const li = document.createElement('li');
@@ -5370,7 +5370,7 @@ function mountAriaTree(
       focusedId = node.id;
       selectedId = node.id;
       rerender();
-      try { onSelect && onSelect(node.id, node.pathIdx); } catch { /* noop */ }
+      try { onSelect && onSelect(node.id, node.pathIdx); } catch {}
     });
 
     // Keyboard interactions
@@ -5413,7 +5413,7 @@ function mountAriaTree(
         selectedId = node.id;
         if (hasChildren) toggle(node.id);
         rerender();
-        try { onSelect && onSelect(node.id, node.pathIdx); } catch { /* noop */ }
+        try { onSelect && onSelect(node.id, node.pathIdx); } catch {}
       }
     });
 

@@ -125,7 +125,7 @@ function broadcastMonolang() {
                 win.webContents.send('monolangChanged', monolang);
             }
         });
-    } catch { /* noop */ }
+    } catch {}
 }
 
 let mainWindow: BrowserWindow;
@@ -160,7 +160,7 @@ const windowid: { [key: string]: number } = {
 async function ensureDropDir() {
     try {
         await fs.promises.mkdir(DROP_TEMP_DIR, { recursive: true });
-    } catch { /* noop */ }
+    } catch {}
 }
 
 function findChildWithIndex(parent: any, childName: string): { child: any | null; index: number } {
@@ -299,11 +299,11 @@ async function ensureNativeRInitialized(showCover = false): Promise<NativeInitRe
 
     if (!nativeRscriptPath) {
         if (showCover) {
-            try { mainWindow?.webContents.send('addCover', i18n.t('messages.app.locatingR')); } catch { /* noop */ }
+            try { mainWindow?.webContents.send('addCover', i18n.t('messages.app.locatingR')); } catch {}
         }
         try {
             nativeRscriptPath = await findNativeRscript();
-        } catch { /* noop */ }
+        } catch {}
     }
 
     if (!nativeRscriptPath) {
@@ -313,7 +313,7 @@ async function ensureNativeRInitialized(showCover = false): Promise<NativeInitRe
 
     try {
         if (showCover) {
-            try { mainWindow?.webContents.send('addCover', i18n.t('messages.app.initializing')); } catch { /* noop */ }
+            try { mainWindow?.webContents.send('addCover', i18n.t('messages.app.initializing')); } catch {}
         }
         const nativeRLibraryDir = app.isPackaged
             ? resolveBundledRDir({ fromDir: __dirname, allowAsar: false })
@@ -329,7 +329,7 @@ async function ensureNativeRInitialized(showCover = false): Promise<NativeInitRe
         const localized = (!missing || missing.length === 0) ? i18n.t('messages.native.initfailed') : undefined;
         const choice = await promptNativePackageFallback(missing, localized);
         if (choice === 'default') {
-            try { settings.set('backendMode', 'webr'); } catch { /* noop */ }
+            try { settings.set('backendMode', 'webr'); } catch {}
         }
         return 'fallback';
     }
@@ -355,7 +355,7 @@ async function dumpLoadedCodebook(label = 'loaded-codebook'): Promise<string | n
         mainWindow.webContents.send('consolog', '[Main] dumped loaded codebook to: ' + p);
         return p;
     } catch (err) {
-        try { console.error('[Main] failed to dump loaded codebook', err); } catch { /* noop */ }
+        try { console.error('[Main] failed to dump loaded codebook', err); } catch {}
         return null;
     }
 }
@@ -402,7 +402,7 @@ async function loadCodebookFile(hostFilePath: string) {
                 // Optional diagnostics: dump returned JSON for debugging in development mode
                 // try {
                 //     if (development) await writeDiagnosticFile('native-codebook', response);
-                // } catch { /* noop */ }
+                // } catch {}
 
                 loadedCodebook = JSON.parse(response) as JsonValue;
                 monolang = detectMonolangFromCodebook(loadedCodebook);
@@ -439,7 +439,7 @@ async function loadCodebookFile(hostFilePath: string) {
 
                 // try {
                 //     if (development) await writeDiagnosticFile('webr-codebook', response);
-                // } catch { /* noop */ }
+                // } catch {}
 
                 loadedCodebook = JSON.parse(response) as JsonValue;
                 monolang = detectMonolangFromCodebook(loadedCodebook);
@@ -474,7 +474,7 @@ async function loadCodebookFile(hostFilePath: string) {
 
             // try {
             //     if (development) await writeDiagnosticFile('webr-codebook', response);
-            // } catch { /* noop */ }
+            // } catch {}
 
             loadedCodebook = JSON.parse(response) as JsonValue;
             monolang = detectMonolangFromCodebook(loadedCodebook);
@@ -596,7 +596,7 @@ function broadcastDDIElements() {
         BrowserWindow.getAllWindows().forEach((win) => {
             if (!win.isDestroyed()) win.webContents.send('ddi-elements', ddielements);
         });
-    } catch { /* noop */ }
+    } catch {}
 }
 
 function broadcastDDIGlobalAttributes() {
@@ -605,7 +605,7 @@ function broadcastDDIGlobalAttributes() {
         BrowserWindow.getAllWindows().forEach((win) => {
             if (!win.isDestroyed()) win.webContents.send('ddi-global-attributes', ddiglobalAttributes);
         });
-    } catch { /* noop */ }
+    } catch {}
 }
 
 function rebuildElementIndex() {
@@ -616,7 +616,7 @@ function rebuildElementIndex() {
     } catch (error) {
         ddielementIndex = null;
         ddiChildOrder = new Map();
-        try { console.error('[Main] failed to build DDI element index', error); } catch { /* noop */ }
+        try { console.error('[Main] failed to build DDI element index', error); } catch {}
     }
 }
 
@@ -728,7 +728,7 @@ function createMainWindow() {
         },
     });
     mainWindowShown = true;
-    if (development) setTimeout(() => { try { mainWindow.focus(); } catch { /* noop */ } }, 0);
+    if (development) setTimeout(() => { try { mainWindow.focus(); } catch {} }, 0);
 
     mainWindow.loadFile(path.join(__dirname, '../src/pages/main.html'));
 
@@ -752,13 +752,13 @@ function createMainWindow() {
                     if (pendingBootComplete || !booting) {
                         pendingBootComplete = false;
                         setTimeout(() => {
-                            try { mainWindow.webContents.send('removeCover'); } catch { /* noop */ }
+                            try { mainWindow.webContents.send('removeCover'); } catch {}
                         }, 200);
                     }
-                } catch { /* noop */ }
-            } catch { /* noop */ }
+                } catch {}
+            } catch {}
         });
-    } catch { /* noop */ }
+    } catch {}
 
     if (development) {
         mainWindow.webContents.openDevTools();
@@ -773,9 +773,9 @@ function createPickerWindow() {
                 if (mainWindow && !mainWindow.isDestroyed()) {
                     mainWindow.webContents.send('addCover');
                 }
-            } catch { /* noop */ }
+            } catch {}
             if (pendingPickerOptions) {
-                try { pickerWindow.webContents.send('pickerOptions', pendingPickerOptions); } catch { /* noop */ }
+                try { pickerWindow.webContents.send('pickerOptions', pendingPickerOptions); } catch {}
                 pendingPickerOptions = null;
             }
             pickerWindow.focus();
@@ -803,7 +803,7 @@ function createPickerWindow() {
             if (mainWindow && !mainWindow.isDestroyed()) {
                 mainWindow.webContents.send('removeCover');
             }
-        } catch { /* noop */ }
+        } catch {}
         pickerWindow = null;
     });
 
@@ -811,16 +811,16 @@ function createPickerWindow() {
         if (mainWindow && !mainWindow.isDestroyed()) {
             mainWindow.webContents.send('addCover');
         }
-    } catch { /* noop */ }
+    } catch {}
 
     pickerWindow.loadFile(path.join(__dirname, '../src/pages/picker.html'));
     pickerWindow.webContents.once('did-finish-load', () => {
         try {
             // Ensure picker starts in the same language as the main window
             pickerWindow?.webContents.send('i18nLanguageChanged', i18n.getLocale());
-        } catch { /* noop */ }
+        } catch {}
         if (pendingPickerOptions) {
-            try { pickerWindow?.webContents.send('pickerOptions', pendingPickerOptions); } catch { /* noop */ }
+            try { pickerWindow?.webContents.send('pickerOptions', pendingPickerOptions); } catch {}
             pendingPickerOptions = null;
         }
 
@@ -831,9 +831,9 @@ function createPickerWindow() {
                     if (pickerWindow && !pickerWindow.isDestroyed()) {
                         pickerWindow.focus();
                     }
-                } catch { /* noop */ }
+                } catch {}
             }, 200);
-        } catch { /* noop */ }
+        } catch {}
     });
 
     if (development) {
@@ -845,9 +845,9 @@ function createPickerWindow() {
                     if (pickerWindow && !pickerWindow.isDestroyed()) {
                         pickerWindow.focus();
                     }
-                } catch { /* noop */ }
+                } catch {}
             }, 400);
-        } catch { /* noop */ }
+        } catch {}
     }
 
     windowid.pickerWindow = pickerWindow.id;
@@ -885,7 +885,7 @@ function createAboutWindow() {
     aboutWindow.webContents.once('did-finish-load', () => {
         try {
             aboutWindow?.webContents.send('i18nLanguageChanged', i18n.getLocale());
-        } catch { /* noop */ }
+        } catch {}
     });
 }
 
@@ -896,7 +896,7 @@ function setupIPC() {
                 const lang = (args[0] || 'en') as string;
                 i18n.setLocale(lang);
 
-                try { settings.set('language', lang); } catch { /* noop */ }
+                try { settings.set('language', lang); } catch {}
 
                 // Rebuild menus and update window titles
                 const mainMenu = Menu.buildFromTemplate(buildMainMenuTemplate());
@@ -967,7 +967,7 @@ function setupIPC() {
                                     // Treat revert as an incremental update so dataset view state is preserved.
                                     mainWindow.webContents.send('xmlcodebook', { book: loadedCodebook });
                                 }
-                            } catch { /* noop */ }
+                            } catch {}
                             return;
                         }
                         // User accepted – strip child xml:lang attributes
@@ -983,7 +983,7 @@ function setupIPC() {
                         if (mainWindow && !mainWindow.isDestroyed()) {
                             mainWindow.webContents.send('xmlcodebook', { book: loadedCodebook });
                         }
-                    } catch { /* noop */ }
+                    } catch {}
                 }
                 return;
             }
@@ -1020,10 +1020,10 @@ function setupIPC() {
             if (!Number.isFinite(n)) return 1;
             const min = 0.7; const max = 1.4;
             const clamped = Math.min(max, Math.max(min, n));
-            try { settings.set('fontScale', clamped); } catch { /* noop */ }
+            try { settings.set('fontScale', clamped); } catch {}
             BrowserWindow.getAllWindows().forEach((win) => {
                 if (!win.isDestroyed()) {
-                    try { win.webContents.send('fontScaleChanged', clamped); } catch { /* noop */ }
+                    try { win.webContents.send('fontScaleChanged', clamped); } catch {}
                 }
             });
             return clamped;
@@ -1142,7 +1142,7 @@ function setupIPC() {
                 if (mainWindow && !mainWindow.isDestroyed()) {
                     mainWindow.webContents.send('xmlcodebook', { book: loadedCodebook, expandPath: path, expandIdx: idxPath });
                 }
-            } catch { /* noop */ }
+            } catch {}
 
             return { ok: true, name: targetName, path };
         });
@@ -1177,7 +1177,7 @@ function setupIPC() {
                 if (mainWindow && !mainWindow.isDestroyed()) {
                     mainWindow.webContents.send('xmlcodebook', { book: loadedCodebook, expandIdx: newIdxPath });
                 }
-            } catch { /* noop */ }
+            } catch {}
             return { ok: true, path: newIdxPath };
         });
         ipcMain.handle('get-variable-names', async () => {
@@ -1260,7 +1260,7 @@ function setupIPC() {
                     if (!Number.isNaN(lfTop) && lfTop > 0 && lfTop < 1) topLeft = lfTop;
                     if (!Number.isNaN(tf) && tf > 0 && tf < 1) top = tf;
                 }
-            } catch { /* noop */ }
+            } catch {}
             return { topLeft, top };
         });
         ipcMain.on('set-dataset-split', (_event, topLeftFrac: unknown, topFrac: unknown) => {
@@ -1273,7 +1273,7 @@ function setupIPC() {
                 // round to 3 decimals before persisting
                 const round3 = (v: number) => Math.round(v * 1000) / 1000;
                 topLeft = round3(topLeft); top = round3(top);
-                try { settings.set('dsSplit', { topLeft, top }); } catch { /* noop */ }
+                try { settings.set('dsSplit', { topLeft, top }); } catch {}
             }
         });
         // Metadata split proportions: top and left as fractions
@@ -1287,7 +1287,7 @@ function setupIPC() {
                     if (!Number.isNaN(t) && t > 0 && t < 1) top = t;
                     if (!Number.isNaN(l) && l > 0 && l < 1) left = l;
                 }
-            } catch { /* noop */ }
+            } catch {}
             return { top, left };
         });
         ipcMain.on('set-meta-split', (_event, topFrac: unknown, leftFrac: unknown) => {
@@ -1299,7 +1299,7 @@ function setupIPC() {
             ) {
                 const round3 = (v: number) => Math.round(v * 1000) / 1000;
                 top = round3(top); left = round3(left);
-                try { settings.set('metaSplit', { top, left }); } catch { /* noop */ }
+                try { settings.set('metaSplit', { top, left }); } catch {}
             }
         });
         // Documentation splitter (bottom doc tree vs metadata): left as fraction
@@ -1311,7 +1311,7 @@ function setupIPC() {
                     const l = Number(v.left);
                     if (!Number.isNaN(l) && l > 0 && l < 1) left = l;
                 }
-            } catch { /* noop */ }
+            } catch {}
             return { left };
         });
         ipcMain.on('set-doc-split', (_event, leftFrac: unknown) => {
@@ -1319,7 +1319,7 @@ function setupIPC() {
             if (Number.isFinite(left) && left > 0 && left < 1) {
                 const round3 = (v: number) => Math.round(v * 1000) / 1000;
                 left = round3(left);
-                try { settings.set('docSplit', { left }); } catch { /* noop */ }
+                try { settings.set('docSplit', { left }); } catch {}
             }
         });
         // Settings fetchers
@@ -1336,15 +1336,15 @@ function setupIPC() {
                 console.log("[Main] handling dropped file", cleanName);
                 const msg = `${i18n.t('page.main.loader')} ${cleanName}`;
                 mainWindow?.webContents.send('addCover', msg);
-            } catch { /* noop */ }
+            } catch {}
             const filePath = await writeDroppedFile(name, payload);
             try {
                 await loadCodebookFile(filePath);
                 // await dumpLoadedCodebook();
             } finally {
                 // Cleanup temp file immediately after reading
-                try { await fs.promises.unlink(filePath); } catch { /* noop */ }
-                try { mainWindow?.webContents.send('removeCover'); } catch { /* noop */ }
+                try { await fs.promises.unlink(filePath); } catch {}
+                try { mainWindow?.webContents.send('removeCover'); } catch {}
             }
             return filePath;
         });
@@ -1387,7 +1387,7 @@ function buildMainMenuTemplate(): MenuItemConstructorOptions[] {
                     BrowserWindow.getAllWindows().forEach((win) => {
                         if (!win.isDestroyed()) win.webContents.send('newDocument');
                     });
-                } catch { /* noop */ }
+                } catch {}
             }
         },
         { // Load
@@ -1446,7 +1446,7 @@ function buildMainMenuTemplate(): MenuItemConstructorOptions[] {
         type: 'normal',
         click: () => {
             i18n.setLocale(lang);
-            try { settings.set('language', lang); } catch { /* noop */ }
+            try { settings.set('language', lang); } catch {}
 
             const mainMenu = Menu.buildFromTemplate(buildMainMenuTemplate());
             Menu.setApplicationMenu(mainMenu);
@@ -1468,7 +1468,7 @@ function buildMainMenuTemplate(): MenuItemConstructorOptions[] {
     })();
 
     const setMode = (mode: 'name' | 'title' | 'both') => {
-        try { settings.set('treeLabelMode', mode); } catch { /* noop */ }
+        try { settings.set('treeLabelMode', mode); } catch {}
         // Notify all renderers
         BrowserWindow.getAllWindows().forEach((win) => {
             if (!win.isDestroyed()) {
@@ -1488,18 +1488,18 @@ function buildMainMenuTemplate(): MenuItemConstructorOptions[] {
 
     const currentBackendMode = settings.get('backendMode');
     const setBackend = (mode: BackendMode) => {
-        try { settings.set('backendMode', mode); } catch { /* noop */ }
+        try { settings.set('backendMode', mode); } catch {}
         const mainMenu = Menu.buildFromTemplate(buildMainMenuTemplate());
         Menu.setApplicationMenu(mainMenu);
         if (mode === 'webr') {
-            try { mainWindow?.webContents.send('addCover', i18n.t('messages.app.initializing.webr')); } catch { /* noop */ }
+            try { mainWindow?.webContents.send('addCover', i18n.t('messages.app.initializing.webr')); } catch {}
             ensureWebRInitialized()
                 .catch(() => { /* ignore; UI will surface on next action if needed */ })
-                .finally(() => { try { mainWindow?.webContents.send('removeCover'); } catch { /* noop */ } });
+                .finally(() => { try { mainWindow?.webContents.send('removeCover'); } catch {} });
         } else if (mode === 'native') {
             ensureNativeRInitialized(true)
                 .catch(() => { /* ignore; UI will surface on next action if needed */ })
-                .finally(() => { try { mainWindow?.webContents.send('removeCover'); } catch { /* noop */ } });
+                .finally(() => { try { mainWindow?.webContents.send('removeCover'); } catch {} });
         }
     };
 
@@ -1630,7 +1630,7 @@ function readWindowBounds(): { width: number; height: number } | null {
         const w = Number(v?.width) || 0;
         const h = Number(v?.height) || 0;
         if (w > 400 && h > 300) return { width: w, height: h };
-    } catch { /* noop */ }
+    } catch {}
     return null;
 }
 
@@ -1638,7 +1638,7 @@ function saveWindowBounds(win: BrowserWindow) {
     try {
         const { width, height } = win.getBounds();
         settings.set('windowBounds', { width, height });
-    } catch { /* noop */ }
+    } catch {}
 }
 
 app.whenReady().then(async () => {
@@ -1652,7 +1652,7 @@ app.whenReady().then(async () => {
             if (typeof saved === 'string' && saved) {
                 lang = saved;
             }
-        } catch { /* noop */ }
+        } catch {}
 
         i18n.init(lang, __dirname);
 
@@ -1663,22 +1663,22 @@ app.whenReady().then(async () => {
     const saved = readWindowBounds();
     createMainWindow();
     if (saved) {
-        try { mainWindow.setSize(saved.width, saved.height); } catch { /* noop */ }
+        try { mainWindow.setSize(saved.width, saved.height); } catch {}
     }
     try {
         mainWindow.on('resize', () => saveWindowBounds(mainWindow));
-    } catch { /* noop */ }
+    } catch {}
     setupIPC();
 
     // Ensure a default label mode exists
     try {
         const v = settings.get('treeLabelMode');
         if (v !== 'name' && v !== 'title' && v !== 'both') settings.set('treeLabelMode', 'both');
-    } catch { /* noop */ }
+    } catch {}
     try {
         const backend = settings.get('backendMode');
         if (backend !== 'native' && backend !== 'webr') settings.set('backendMode', 'native');
-    } catch { /* noop */ }
+    } catch {}
 });
 
 app.on('window-all-closed', () => {

@@ -5,12 +5,12 @@ const I18N_BASE = __dirname;
 
 try {
   i18n.init(i18n.getLocale(), I18N_BASE);
-} catch { /* noop */ }
+} catch {}
 
 const translatePage = () => {
   try {
     i18n.translateDocument(document, I18N_BASE);
-  } catch { /* noop */ }
+  } catch {}
 };
 
 window.addEventListener('DOMContentLoaded', () => {
@@ -21,6 +21,6 @@ ipcRenderer.on('i18nLanguageChanged', (_event, lang: unknown) => {
   try {
     i18n.setLocale(String(lang), I18N_BASE);
     translatePage();
-  } catch { /* noop */ }
+  } catch {}
 });
 

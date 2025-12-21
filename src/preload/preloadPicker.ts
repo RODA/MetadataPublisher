@@ -185,7 +185,7 @@ const formatPathsForDisplay = (entry: PickerElement | null, selectedPath?: strin
     try {
       const localized = i18n.t(key, undefined, I18N_BASE);
       if (localized && localized !== key) return localized;
-    } catch { /* noop */ }
+    } catch {}
     return fallback || elementName;
   };
 
@@ -195,7 +195,7 @@ const loadEntriesByNames = async (names: string[]): Promise<PickerElement[]> => 
     try {
       const el = await ddiApi.getElement(n);
       if (el) out.push(el as PickerElement);
-    } catch { /* noop */ }
+    } catch {}
   }
   return out;
 };
@@ -233,10 +233,10 @@ const prettyXml = (raw: string): string => {
 // Initialize i18n
 try {
   i18n.init(i18n.getLocale(), I18N_BASE);
-} catch { /* noop */ }
+} catch {}
 
 window.addEventListener('DOMContentLoaded', () => {
-  try { i18n.translateDocument(document, I18N_BASE); } catch { /* noop */ }
+  try { i18n.translateDocument(document, I18N_BASE); } catch {}
   initFontScale();
   const api = ddiApi;
 
@@ -373,9 +373,9 @@ window.addEventListener('DOMContentLoaded', () => {
       try {
         searchInput.focus();
         searchInput.select();
-      } catch { /* noop */ }
+      } catch {}
     }, 250);
-  } catch { /* noop */ }
+  } catch {}
 
   // Fetch global attribute specs once picker loads
   ipcRenderer.invoke('get-ddi-global-attributes').then((globals) => {
@@ -431,7 +431,7 @@ window.addEventListener('DOMContentLoaded', () => {
           renderTreeView();
         }
       }
-    } catch { /* noop */ }
+    } catch {}
   }).catch(() => { /* noop */ });
 
   // Fetch monolingual flag once picker loads
@@ -518,7 +518,7 @@ window.addEventListener('DOMContentLoaded', () => {
     }
 
     contentToggleEl = null;
-    // try { console.log('[Picker] renderDetail includeContent init', includeContent, 'entry.value', (entry as any)?.value); } catch { /* noop */ }
+    // try { console.log('[Picker] renderDetail includeContent init', includeContent, 'entry.value', (entry as any)?.value); } catch {}
     if (!entry) {
       detailEl.innerHTML = '';
       detailEmptyEl.classList.remove('hidden');
@@ -799,7 +799,7 @@ window.addEventListener('DOMContentLoaded', () => {
     });
     const contentTogglePlaceholder = detailEl.querySelector('#contentToggle') as HTMLElement | null;
     if (contentTogglePlaceholder) {
-      // try { console.log('[Picker] content toggle placeholder found'); } catch { /* noop */ }
+      // try { console.log('[Picker] content toggle placeholder found'); } catch {}
       const cb = renderutils.makeCheckbox(includeContent);
       cb.id = 'contentToggle';
       cb.setAttribute('aria-checked', includeContent ? 'true' : 'false');
@@ -807,7 +807,7 @@ window.addEventListener('DOMContentLoaded', () => {
       cb.classList.add('picker__attr-check');
       const sync = () => {
         includeContent = cb.getAttribute('aria-checked') === 'true';
-        // try { console.log('[Picker] content toggle sync ->', includeContent); } catch { /* noop */ }
+        // try { console.log('[Picker] content toggle sync ->', includeContent); } catch {}
       };
       cb.addEventListener('click', () => {
         const isChecked = cb.getAttribute('aria-checked') === 'true';
@@ -832,7 +832,7 @@ window.addEventListener('DOMContentLoaded', () => {
         });
       }
     } else {
-      // try { console.warn('[Picker] contentToggle placeholder not found'); } catch { /* noop */ }
+      // try { console.warn('[Picker] contentToggle placeholder not found'); } catch {}
     }
 
     // Ensure path display reflects any default/selected tree path
@@ -864,7 +864,7 @@ window.addEventListener('DOMContentLoaded', () => {
     resultsEl.innerHTML = '';
     if (!ddiTreeRoot) {
       resultsEl.innerHTML = '<div class="picker__empty" data-i18n="picker.noResults"></div>';
-      try { i18n.translateDocument(resultsEl as unknown as Document, I18N_BASE); } catch { /* noop */ }
+      try { i18n.translateDocument(resultsEl as unknown as Document, I18N_BASE); } catch {}
       selectedTreeItem = null;
       renderDetail(null);
       return;
@@ -1039,7 +1039,7 @@ window.addEventListener('DOMContentLoaded', () => {
     resultsEl.innerHTML = '';
     if (!list || list.length === 0) {
       resultsEl.innerHTML = '<div class="picker__empty" data-i18n="picker.noResults"></div>';
-      try { i18n.translateDocument(resultsEl as unknown as Document, I18N_BASE); } catch { /* noop */ }
+      try { i18n.translateDocument(resultsEl as unknown as Document, I18N_BASE); } catch {}
       selectedRow = null;
       renderDetail(null);
       return;
@@ -1095,7 +1095,7 @@ window.addEventListener('DOMContentLoaded', () => {
       return;
     }
     resultsEl.innerHTML = '<div class="picker__empty" data-i18n="picker.searching"></div>';
-    try { i18n.translateDocument(resultsEl as unknown as Document, I18N_BASE); } catch { /* noop */ }
+    try { i18n.translateDocument(resultsEl as unknown as Document, I18N_BASE); } catch {}
     try {
       const opts: SearchOptions = {
         includeDeprecated: false,
@@ -1115,7 +1115,7 @@ window.addEventListener('DOMContentLoaded', () => {
     } catch (err) {
       console.error(err);
       resultsEl.innerHTML = '<div class="picker__empty" data-i18n="picker.searchFailed"></div>';
-      try { i18n.translateDocument(resultsEl as unknown as Document, I18N_BASE); } catch { /* noop */ }
+      try { i18n.translateDocument(resultsEl as unknown as Document, I18N_BASE); } catch {}
     }
   };
 
@@ -1170,7 +1170,7 @@ window.addEventListener('DOMContentLoaded', () => {
         const leftovers = orderedAttrs.filter((a) => !orderedSet.has(a));
         orderedAttrs = ordered.concat(leftovers);
       }
-      try { console.log('[Picker] insert click includeContent', includeContent, 'aria', aria, 'ordered attrs', orderedAttrs, 'allowExisting', allowExisting); } catch { /* noop */ }
+      try { console.log('[Picker] insert click includeContent', includeContent, 'aria', aria, 'ordered attrs', orderedAttrs, 'allowExisting', allowExisting); } catch {}
 
       if (isDocContext) {
         // Documentation mode: mutate per-variable documentation tree in main window, not the global codebook
@@ -1178,9 +1178,9 @@ window.addEventListener('DOMContentLoaded', () => {
           name: selectedElement.name,
           path: selectedTreePath && selectedTreePath.length ? selectedTreePath : null,
         };
-        try { ipcRenderer.send('send-to', 'all', 'docInsertVarElement', payload); } catch { /* noop */ }
+        try { ipcRenderer.send('send-to', 'all', 'docInsertVarElement', payload); } catch {}
         showToast(i18n.t('picker.toast.inserted', undefined, I18N_BASE));
-        try { ipcRenderer.send('send-to', 'main', 'closePicker'); } catch { /* noop */ }
+        try { ipcRenderer.send('send-to', 'main', 'closePicker'); } catch {}
         return;
       }
 
@@ -1189,7 +1189,7 @@ window.addEventListener('DOMContentLoaded', () => {
 
       if (res && res.ok) {
         showToast(i18n.t('picker.toast.inserted', undefined, I18N_BASE));
-        try { ipcRenderer.send('send-to', 'main', 'closePicker'); } catch { /* noop */ }
+        try { ipcRenderer.send('send-to', 'main', 'closePicker'); } catch {}
       } else if (res && res.reason === 'exists') {
         showToast(i18n.t('picker.toast.exists', undefined, I18N_BASE));
       } else {
@@ -1211,7 +1211,7 @@ window.addEventListener('DOMContentLoaded', () => {
       if (lastQuery && lastQuery.trim()) {
         void doSearch();
       }
-    } catch { /* noop */ }
+    } catch {}
   });
 
   // React to tree label mode changes from main (names/titles/both)
@@ -1298,7 +1298,7 @@ window.addEventListener('DOMContentLoaded', () => {
           selected,
           payload,
         });
-      } catch { /* noop */ }
+      } catch {}
       const entry: PickerElement = {
         name: elementName || 'Attributes',
         title: baseMeta?.title || elementName || '',
@@ -1331,5 +1331,5 @@ window.addEventListener('DOMContentLoaded', () => {
       <div data-i18n="picker.searchHint.examples"></div>
     </div>
   `;
-  try { i18n.translateDocument(resultsEl as unknown as Document, I18N_BASE); } catch { /* noop */ }
+  try { i18n.translateDocument(resultsEl as unknown as Document, I18N_BASE); } catch {}
 });

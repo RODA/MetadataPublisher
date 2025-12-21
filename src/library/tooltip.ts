@@ -32,7 +32,7 @@ export const tooltip: Tooltip = {
     clearTooltip(anchor) {
         const tip = tips.get(anchor);
         if (tip) {
-            try { tip[0]?.destroy(); } catch { /* noop */ }
+            try { tip[0]?.destroy(); } catch {}
             tips.delete(anchor);
         }
     },
