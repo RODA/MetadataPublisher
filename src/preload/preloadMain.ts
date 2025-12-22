@@ -1071,165 +1071,8 @@ const renderLabelsArea = (
     ...missingOtherRows,
   ];
   let tbody: HTMLTableSectionElement | null = null;
-
-  if (!orderedRows.length) {
-    const empty = document.createElement('p');
-    empty.className = 'labels-area__message';
-    empty.textContent = i18n.t('page.labels.none');
-    labelsArea.appendChild(empty);
-  } else {
-    const table = document.createElement('table');
-    table.className = 'ds-labels-table';
-    const thead = document.createElement('thead');
-    const headRow = document.createElement('tr');
-    const labelsHeader = i18n.t('page.metadata.label');
-    const valueHeader = i18n.t('page.metadata.value');
-    const missingHeader = i18n.t('page.metadata.missingFlag');
-    ['', missingHeader, valueHeader, labelsHeader, ''].forEach((column, idx) => {
-      const th = document.createElement('th');
-      if (idx === 0) th.className = 'ds-labels-table__drag';
-      if (idx === 1) th.className = 'ds-labels-table__missing';
-      if (idx === 2) th.className = 'ds-labels-table__value';
-      if (idx === 3) th.className = 'ds-labels-table__label';
-      if (idx === 4) th.className = 'ds-labels-table__actions';
-      th.textContent = column;
-      headRow.appendChild(th);
-    });
-    thead.appendChild(headRow);
-    table.appendChild(thead);
-    tbody = document.createElement('tbody');
-    const tbodyEl = tbody;
-
-    const makeDataRow = (value: string, label: string, isMissing: boolean) => {
-      const tr = document.createElement('tr');
-      tr.className = 'ds-labels-data-row';
-
-      const dragCell = document.createElement('td');
-      dragCell.className = 'ds-labels-table__drag';
-      const dragHandle = document.createElement('button');
-      dragHandle.type = 'button';
-      dragHandle.className = 'ds-labels-drag';
-      const dragLabel = i18n.t('page.labels.dragToReorder');
-      dragHandle.title = dragLabel;
-      dragHandle.setAttribute('aria-label', dragLabel);
-      dragCell.appendChild(dragHandle);
-      tr.appendChild(dragCell);
-
-      const missingCell = document.createElement('td');
-      missingCell.className = 'ds-labels-table__missing';
-
-      const customCheckbox = renderutils.makeCheckbox(isMissing);
-      const toggleCustomCheckbox = () => {
-        if (rangeActive) return;
-        const current = customCheckbox.getAttribute('aria-checked') === 'true';
-        customCheckbox.setAttribute('aria-checked', current ? 'false' : 'true');
-      };
-      customCheckbox.addEventListener('click', () => toggleCustomCheckbox());
-      customCheckbox.addEventListener('keydown', (event) => {
-        if (event.key === ' ' || event.key === 'Enter') {
-          event.preventDefault();
-          toggleCustomCheckbox();
-        }
-      });
-      labelCheckboxes.push(customCheckbox);
-      missingCell.appendChild(customCheckbox);
-      tr.appendChild(missingCell);
-
-      const valueCell = document.createElement('td');
-      valueCell.className = 'ds-labels-table__value';
-      const valueInput = document.createElement('input');
-      valueInput.type = 'text';
-      valueInput.value = value;
-      valueInput.className = 'ds-labels-table__input';
-      valueCell.appendChild(valueInput);
-      tr.appendChild(valueCell);
-
-      const labelCell = document.createElement('td');
-      labelCell.className = 'ds-labels-table__label';
-      const labelInput = document.createElement('input');
-      labelInput.type = 'text';
-      labelInput.value = label;
-      labelInput.className = 'ds-labels-table__input';
-      labelCell.appendChild(labelInput);
-      tr.appendChild(labelCell);
-
-      const actionsCell = document.createElement('td');
-      actionsCell.className = 'ds-labels-table__actions';
-      const deleteBtn = document.createElement('button');
-      deleteBtn.type = 'button';
-      deleteBtn.className = 'ds-labels-delete';
-      const deleteLabel = i18n.t('page.metadata.deleteCategory');
-      deleteBtn.title = deleteLabel;
-      deleteBtn.setAttribute('aria-label', deleteLabel);
-      const deleteIcon = document.createElement('img');
-      deleteIcon.src = '../assets/xcircle.svg';
-      deleteIcon.alt = '';
-      deleteIcon.setAttribute('aria-hidden', 'true');
-      deleteBtn.appendChild(deleteIcon);
-      deleteBtn.addEventListener('click', () => {
-        tr.remove();
-        const checkboxIndex = labelCheckboxes.indexOf(customCheckbox);
-        if (checkboxIndex !== -1) labelCheckboxes.splice(checkboxIndex, 1);
-      });
-      actionsCell.appendChild(deleteBtn);
-      tr.appendChild(actionsCell);
-      return tr;
-    };
-
-    orderedRows.forEach(({ value, label, isMissing }) => {
-      const tr = makeDataRow(value, label, isMissing);
-
-      tbodyEl.appendChild(tr);
-    });
-    table.appendChild(tbodyEl);
-    Sortable.create(tbodyEl, {
-      handle: '.ds-labels-drag',
-      draggable: 'tr.ds-labels-data-row',
-      animation: 120,
-      ghostClass: 'ds-labels-row--dragover',
-      chosenClass: 'ds-labels-row--dragging',
-      fallbackOnBody: true,
-      swapThreshold: 0.5,
-    });
-    const addRow = document.createElement('tr');
-    addRow.className = 'ds-labels-add-row';
-    const addLabelCell = document.createElement('td');
-    addLabelCell.className = 'ds-labels-add-row__cell';
-    addLabelCell.colSpan = 4;
-    const addLabelContent = document.createElement('div');
-    addLabelContent.className = 'ds-labels-add-row__content';
-    const addCategoryLabel = document.createElement('span');
-    addCategoryLabel.className = 'ds-labels-add-row__label';
-    addCategoryLabel.textContent = i18n.t('page.metadata.addCategory');
-    addLabelContent.appendChild(addCategoryLabel);
-    addLabelCell.appendChild(addLabelContent);
-    addRow.appendChild(addLabelCell);
-    const addButtonCell = document.createElement('td');
-    addButtonCell.className = 'ds-labels-table__actions';
-    const addCategoryBtn = document.createElement('button');
-    addCategoryBtn.type = 'button';
-    addCategoryBtn.className = 'ds-labels-add';
-    // addCategoryBtn.title = 'Add a new category';
-    // addCategoryBtn.setAttribute('aria-label', 'Add a new category');
-    const addCategoryIcon = document.createElement('img');
-    addCategoryIcon.src = '../assets/plus.svg';
-    addCategoryIcon.alt = '';
-    addCategoryIcon.setAttribute('aria-hidden', 'true');
-    addCategoryBtn.appendChild(addCategoryIcon);
-    addButtonCell.appendChild(addCategoryBtn);
-    addRow.appendChild(addButtonCell);
-    tbodyEl.appendChild(addRow);
-
-    addCategoryBtn.addEventListener('click', () => {
-      if (!tbodyEl) return;
-      const newRow = makeDataRow('', '', false);
-      tbodyEl.insertBefore(newRow, addRow);
-      setLabelCheckboxesDisabled(rangeAllowed && rangeActive);
-    });
-
-    labelsArea.appendChild(table);
-  }
-
+  let table: HTMLTableElement | null = null;
+  let thead: HTMLTableSectionElement | null = null;
   let rangeControls: HTMLDivElement | null = null;
   let rangeCheckboxWrapper: HTMLDivElement | null = null;
   let rangeCheckbox: HTMLElement | null = null;
@@ -1237,6 +1080,163 @@ const renderLabelsArea = (
   let rangeInputs: HTMLDivElement | null = null;
   let minInput: HTMLInputElement | null = null;
   let maxInput: HTMLInputElement | null = null;
+
+  const updateEmptyState = () => {
+    const hasRows = !!tbody && tbody.querySelectorAll('tr.ds-labels-data-row').length > 0;
+    if (thead) thead.style.display = hasRows ? '' : 'none';
+    if (rangeRow) rangeRow.style.display = hasRows ? '' : 'none';
+  };
+
+  table = document.createElement('table');
+  table.className = 'ds-labels-table';
+  thead = document.createElement('thead');
+  const headRow = document.createElement('tr');
+  const labelsHeader = i18n.t('page.metadata.label');
+  const valueHeader = i18n.t('page.metadata.value');
+  const missingHeader = i18n.t('page.metadata.missingFlag');
+  ['', missingHeader, valueHeader, labelsHeader, ''].forEach((column, idx) => {
+    const th = document.createElement('th');
+    if (idx === 0) th.className = 'ds-labels-table__drag';
+    if (idx === 1) th.className = 'ds-labels-table__missing';
+    if (idx === 2) th.className = 'ds-labels-table__value';
+    if (idx === 3) th.className = 'ds-labels-table__label';
+    if (idx === 4) th.className = 'ds-labels-table__actions';
+    th.textContent = column;
+    headRow.appendChild(th);
+  });
+  thead.appendChild(headRow);
+  table.appendChild(thead);
+  tbody = document.createElement('tbody');
+  const tbodyEl = tbody;
+
+  const makeDataRow = (value: string, label: string, isMissing: boolean) => {
+    const tr = document.createElement('tr');
+    tr.className = 'ds-labels-data-row';
+
+    const dragCell = document.createElement('td');
+    dragCell.className = 'ds-labels-table__drag';
+    const dragHandle = document.createElement('button');
+    dragHandle.type = 'button';
+    dragHandle.className = 'ds-labels-drag';
+    const dragLabel = i18n.t('page.labels.dragToReorder');
+    dragHandle.title = dragLabel;
+    dragHandle.setAttribute('aria-label', dragLabel);
+    dragCell.appendChild(dragHandle);
+    tr.appendChild(dragCell);
+
+    const missingCell = document.createElement('td');
+    missingCell.className = 'ds-labels-table__missing';
+
+    const customCheckbox = renderutils.makeCheckbox(isMissing);
+    const toggleCustomCheckbox = () => {
+      if (rangeActive) return;
+      const current = customCheckbox.getAttribute('aria-checked') === 'true';
+      customCheckbox.setAttribute('aria-checked', current ? 'false' : 'true');
+    };
+    customCheckbox.addEventListener('click', () => toggleCustomCheckbox());
+    customCheckbox.addEventListener('keydown', (event) => {
+      if (event.key === ' ' || event.key === 'Enter') {
+        event.preventDefault();
+        toggleCustomCheckbox();
+      }
+    });
+    labelCheckboxes.push(customCheckbox);
+    missingCell.appendChild(customCheckbox);
+    tr.appendChild(missingCell);
+
+    const valueCell = document.createElement('td');
+    valueCell.className = 'ds-labels-table__value';
+    const valueInput = document.createElement('input');
+    valueInput.type = 'text';
+    valueInput.value = value;
+    valueInput.className = 'ds-labels-table__input';
+    valueCell.appendChild(valueInput);
+    tr.appendChild(valueCell);
+
+    const labelCell = document.createElement('td');
+    labelCell.className = 'ds-labels-table__label';
+    const labelInput = document.createElement('input');
+    labelInput.type = 'text';
+    labelInput.value = label;
+    labelInput.className = 'ds-labels-table__input';
+    labelCell.appendChild(labelInput);
+    tr.appendChild(labelCell);
+
+    const actionsCell = document.createElement('td');
+    actionsCell.className = 'ds-labels-table__actions';
+    const deleteBtn = document.createElement('button');
+    deleteBtn.type = 'button';
+    deleteBtn.className = 'ds-labels-delete';
+    const deleteLabel = i18n.t('page.metadata.deleteCategory');
+    deleteBtn.title = deleteLabel;
+    deleteBtn.setAttribute('aria-label', deleteLabel);
+    const deleteIcon = document.createElement('img');
+    deleteIcon.src = '../assets/xcircle.svg';
+    deleteIcon.alt = '';
+    deleteIcon.setAttribute('aria-hidden', 'true');
+    deleteBtn.appendChild(deleteIcon);
+    deleteBtn.addEventListener('click', () => {
+      tr.remove();
+      const checkboxIndex = labelCheckboxes.indexOf(customCheckbox);
+      if (checkboxIndex !== -1) labelCheckboxes.splice(checkboxIndex, 1);
+      updateEmptyState();
+    });
+    actionsCell.appendChild(deleteBtn);
+    tr.appendChild(actionsCell);
+    return tr;
+  };
+
+  orderedRows.forEach(({ value, label, isMissing }) => {
+    const tr = makeDataRow(value, label, isMissing);
+
+    tbodyEl.appendChild(tr);
+  });
+  table.appendChild(tbodyEl);
+  Sortable.create(tbodyEl, {
+    handle: '.ds-labels-drag',
+    draggable: 'tr.ds-labels-data-row',
+    animation: 120,
+    ghostClass: 'ds-labels-row--dragover',
+    chosenClass: 'ds-labels-row--dragging',
+    fallbackOnBody: true,
+    swapThreshold: 0.5,
+  });
+  const addRow = document.createElement('tr');
+  addRow.className = 'ds-labels-add-row';
+  const addLabelCell = document.createElement('td');
+  addLabelCell.className = 'ds-labels-add-row__cell';
+  addLabelCell.colSpan = 4;
+  const addLabelContent = document.createElement('div');
+  addLabelContent.className = 'ds-labels-add-row__content';
+  const addCategoryLabel = document.createElement('span');
+  addCategoryLabel.className = 'ds-labels-add-row__label';
+  addCategoryLabel.textContent = i18n.t('page.metadata.addCategory');
+  addLabelContent.appendChild(addCategoryLabel);
+  addLabelCell.appendChild(addLabelContent);
+  addRow.appendChild(addLabelCell);
+  const addButtonCell = document.createElement('td');
+  addButtonCell.className = 'ds-labels-table__actions';
+  const addCategoryBtn = document.createElement('button');
+  addCategoryBtn.type = 'button';
+  addCategoryBtn.className = 'ds-labels-add';
+  const addCategoryIcon = document.createElement('img');
+  addCategoryIcon.src = '../assets/plus.svg';
+  addCategoryIcon.alt = '';
+  addCategoryIcon.setAttribute('aria-hidden', 'true');
+  addCategoryBtn.appendChild(addCategoryIcon);
+  addButtonCell.appendChild(addCategoryBtn);
+  addRow.appendChild(addButtonCell);
+  tbodyEl.appendChild(addRow);
+
+  addCategoryBtn.addEventListener('click', () => {
+    if (!tbodyEl) return;
+    const newRow = makeDataRow('', '', false);
+    tbodyEl.insertBefore(newRow, addRow);
+    setLabelCheckboxesDisabled(rangeAllowed && rangeActive);
+    updateEmptyState();
+  });
+
+  labelsArea.appendChild(table);
 
   const updateRangeUI = () => {
     if (!rangeControls || !rangeCheckbox || !rangeCheckboxWrapper || !rangeInputs || !minInput || !maxInput) return;
@@ -1254,7 +1254,7 @@ const renderLabelsArea = (
     setLabelCheckboxesDisabled(inputsEnabled);
   };
 
-  if (orderedRows.length && tbody) {
+  if (tbody) {
     rangeControls = document.createElement('div');
     rangeControls.className = 'ds-labels-range-controls';
     rangeCheckboxWrapper = document.createElement('div');
@@ -1313,9 +1313,9 @@ const renderLabelsArea = (
     rangeRow.appendChild(rangeContentCell);
     tbody.appendChild(rangeRow);
     updateRangeUI();
-  } else {
-    setLabelCheckboxesDisabled(false);
   }
+
+  updateEmptyState();
 
 };
 
