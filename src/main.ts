@@ -17,6 +17,7 @@ import { getOrBuildDDITree, JsonValue, DDIBundle } from './modules/dditree';
 import { resolveBundledRDir } from './modules/appPaths';
 import { NativeRWorker, NativeWorkerInitError } from './modules/nativeWorker';
 import { buildElementIndex, ElementIndexEntry, SearchOptions } from './modules/elementIndex';
+import { showError } from './modules/coms';
 
 app.setName('MetadataPublisher');
 
@@ -36,7 +37,7 @@ const isSupportedCodebookFile = (filePath: string): boolean => {
 };
 
 type BackendMode = 'native' | 'webr';
-type NativeInitResult = 'ready' | 'fallback' | 'refused';
+type NativeInitResult = 'ready' | 'refused';
 
 
 // Static DDI structure (template)
@@ -142,6 +143,9 @@ let booting = true; // Block UI until R is ready and initial data loaded
 let nativeRscriptPath: string | null = null;
 const nativeRWorker = new NativeRWorker();
 let nativeRInitialized = false;
+let nativeNotFoundNotified = false;
+let nativeMissingPackagesNotified = false;
+let nativeInitFailedNotified = false;
 let webRInitPromise: Promise<void> | null = null;
 let webRInitialized = false;
 let uiReady = false;
@@ -247,6 +251,15 @@ function buildChildOrder(tree: any): Map<string, string[]> {
     return map;
 }
 
+function unwrapWEM<T = unknown>(raw: string): T {
+    const obj = JSON.parse(raw || '{}') as any;
+    if (obj && obj.ok === false) {
+        dialog.showErrorBox(i18n.t('messages.rerror'), String(obj.error));
+        throw new Error(String(obj.error ?? 'R error'));
+    }
+    return (obj?.result as T);
+}
+
 const sanitizeFilename = (name: string): string => name.replace(/[<>:"/\\|?*\u0000]/g, '_');
 
 const writeDroppedFile = async (name: string, data: Buffer): Promise<string> => {
@@ -258,38 +271,31 @@ const writeDroppedFile = async (name: string, data: Buffer): Promise<string> => 
     return dropPath;
 };
 
-type FallbackChoice = 'once' | 'default';
-
 async function notifyNoNativeR(): Promise<void> {
-    const message = i18n.t('messages.native.notfound');
-    await dialog.showMessageBox(mainWindow ?? undefined, {
-        type: 'warning',
-        buttons: ['OK'],
-        defaultId: 0,
-        cancelId: 0,
-        message,
-        normalizeAccessKeys: true,
-    });
+    if (nativeNotFoundNotified) return;
+    nativeNotFoundNotified = true;
+    try {
+        dialog.showErrorBox(i18n.t('messages.rerror'), i18n.t('messages.native.notfound'));
+    } catch {}
 }
 
-async function promptNativePackageFallback(
-    missing: string[], errorMessage?: string
-): Promise<FallbackChoice> {
+async function notifyNativeMissingPackages(missing: string[]): Promise<void> {
+    if (nativeMissingPackagesNotified) return;
+    nativeMissingPackagesNotified = true;
     const packages = missing.length ? missing.join(', ') : i18n.t('messages.native.unknownPackages');
     const message = i18n.t('messages.native.missing', { packages });
-    const detailParts = [i18n.t('messages.native.useWebR')];
-    // Only show a raw error message if we don't have a specific missing list
-    if ((!missing || missing.length === 0) && errorMessage) detailParts.push(errorMessage);
-    const res = await dialog.showMessageBox(mainWindow ?? undefined, {
-        type: 'warning',
-        buttons: [i18n.t('messages.native.webr_once'), i18n.t('messages.native.webr_default')],
-        defaultId: 0,
-        cancelId: 0,
-        message,
-        detail: detailParts.join('\n\n'),
-        normalizeAccessKeys: true,
-    });
-    return res.response === 1 ? 'default' : 'once';
+    try {
+        dialog.showErrorBox(i18n.t('messages.rerror'), message);
+    } catch {}
+}
+
+async function notifyNativeInitFailed(errorMessage?: string): Promise<void> {
+    if (nativeInitFailedNotified) return;
+    nativeInitFailedNotified = true;
+    const msg = errorMessage ? `${i18n.t('messages.native.initfailed')}\n\n${errorMessage}` : i18n.t('messages.native.initfailed');
+    try {
+        dialog.showErrorBox(i18n.t('messages.rerror'), msg);
+    } catch {}
 }
 
 async function ensureNativeRInitialized(showCover = false): Promise<NativeInitResult> {
@@ -308,7 +314,7 @@ async function ensureNativeRInitialized(showCover = false): Promise<NativeInitRe
 
     if (!nativeRscriptPath) {
         await notifyNoNativeR();
-        return 'fallback';
+        return 'refused';
     }
 
     try {
@@ -325,13 +331,13 @@ async function ensureNativeRInitialized(showCover = false): Promise<NativeInitRe
         nativeRInitialized = false;
         nativeRWorker.stop();
         const missing = error instanceof NativeWorkerInitError ? error.missingPackages : [];
-        // Show a localized generic message when there is no concrete missing list
-        const localized = (!missing || missing.length === 0) ? i18n.t('messages.native.initfailed') : undefined;
-        const choice = await promptNativePackageFallback(missing, localized);
-        if (choice === 'default') {
-            try { settings.set('backendMode', 'webr'); } catch {}
+        if (missing && missing.length) {
+            await notifyNativeMissingPackages(missing);
+        } else {
+            const errMsg = error instanceof Error ? error.message : String(error);
+            await notifyNativeInitFailed(errMsg);
         }
-        return 'fallback';
+        return 'refused';
     }
 }
 
@@ -382,77 +388,22 @@ async function loadCodebookFile(hostFilePath: string) {
 
     try {
         const backendMode = settings.get('backendMode');
-        let nativeInitResult = '';
         if (backendMode === 'native') {
-            nativeInitResult = await ensureNativeRInitialized();
-        }
-
-        // No refusal branch anymore; fallback happens automatically after notice
-
-        if (nativeInitResult === 'ready' && Boolean(nativeRscriptPath)) { // using system R
-            try {
-                console.log('[Main] loading codebook via native R', hostFilePath);
-
-                await nativeRWorker.evalRVoid(
-                    `codeBook <- getCodebook("${utils.escapeForR(hostFilePath)}", ignore = "dataDscr", dataset = TRUE)`
-                );
-
-                const response = await nativeRWorker.evalRString('normalize_codebook(codeBook)');
-
-                // Optional diagnostics: dump returned JSON for debugging in development mode
-                // try {
-                //     if (development) await writeDiagnosticFile('native-codebook', response);
-                // } catch {}
-
-                loadedCodebook = JSON.parse(response) as JsonValue;
-                monolang = detectMonolangFromCodebook(loadedCodebook);
-                broadcastMonolang();
-
-                // console.log('[Main] native codebook loaded, tree root', (loadedCodebook as any)?.name);
-
-            } catch (error: any) {
-                console.error('[Main] native codebook load failed', error);
-                nativeRscriptPath = null;
-                nativeRInitialized = false;
-                nativeRWorker.stop();
-
-                // Fall back to WebR without surfacing low-level error details
-                if (mainWindow && !mainWindow.isDestroyed()) {
-                    mainWindow.webContents.send('addCover', i18n.t('messages.app.initializing.webr'));
-                }
-
-                await ensureWebRInitialized();
-                const webR = getWebR();
-                console.log('[Main] loading codebook via WebR fallback', hostFilePath);
-
-                const dirname = path.dirname(hostFilePath);
-                const filename = path.basename(hostFilePath);
-
-                await mount({ what: dirname, where: '/hostfile' });
-                const rPath = `/hostfile/${filename}`;
-
-                await webR.evalRVoid(
-                    `codeBook <- getCodebook("${utils.escapeForR(rPath)}", ignore = "dataDscr", dataset = TRUE)`
-                );
-
-                const response = await webR.evalRString('normalize_codebook(codeBook)');
-
-                // try {
-                //     if (development) await writeDiagnosticFile('webr-codebook', response);
-                // } catch {}
-
-                loadedCodebook = JSON.parse(response) as JsonValue;
-                monolang = detectMonolangFromCodebook(loadedCodebook);
-                broadcastMonolang();
-            }
-        } else { // using WebR
-            if (backendMode === 'native') {
-                console.log('[Main] native backend requested but unavailable, using WebR instead', hostFilePath);
-                if (mainWindow && !mainWindow.isDestroyed()) {
-                    mainWindow.webContents.send('addCover', i18n.t('messages.app.initializing.webr'));
-                }
+            const nativeInitResult = await ensureNativeRInitialized();
+            if (nativeInitResult !== 'ready' || !nativeRscriptPath) {
+                // Do not fall back automatically; user can switch to WebR explicitly.
+                return;
             }
 
+            console.log('[Main] loading codebook via native R', hostFilePath);
+            let cmd = `codeBook <- getCodebook("${utils.escapeForR(hostFilePath)}", ignore = "dataDscr", dataset = TRUE)`;
+            const initResp = await nativeRWorker.evalRString(`run_cmd('${cmd}', return = FALSE)`);
+            unwrapWEM(initResp); // fires error if failed
+
+            cmd = 'normalize_codebook(codeBook)';
+            const response = await nativeRWorker.evalRString(`run_cmd('${cmd}')`);
+            loadedCodebook = unwrapWEM<JsonValue>(response);
+        } else {
             await ensureWebRInitialized();
             const webR = getWebR();
             console.log('[Main] loading codebook via WebR', hostFilePath);
@@ -466,20 +417,17 @@ async function loadCodebookFile(hostFilePath: string) {
             await mount({ what: dirname, where: '/hostfile' });
 
             const rPath = `/hostfile/${filename}`;
-            await webR.evalRVoid(
-                `codeBook <- getCodebook("${utils.escapeForR(rPath)}", ignore = "dataDscr", dataset = TRUE)`
-            );
+            let cmd = `codeBook <- getCodebook("${utils.escapeForR(rPath)}", ignore = "dataDscr", dataset = TRUE)`;
+            const initResp = await webR.evalRString(`run_cmd('${cmd}', return = FALSE)`);
+            unwrapWEM(initResp);
 
-            const response = await webR.evalRString('normalize_codebook(codeBook)');
-
-            // try {
-            //     if (development) await writeDiagnosticFile('webr-codebook', response);
-            // } catch {}
-
-            loadedCodebook = JSON.parse(response) as JsonValue;
-            monolang = detectMonolangFromCodebook(loadedCodebook);
-            broadcastMonolang();
+            cmd = 'normalize_codebook(codeBook)';
+            const response = await webR.evalRString(`run_cmd('${cmd}')`);
+            loadedCodebook = unwrapWEM<JsonValue>(response);
         }
+
+        monolang = detectMonolangFromCodebook(loadedCodebook);
+        broadcastMonolang();
 
         if (mainWindow && !mainWindow.isDestroyed()) {
             mainWindow.webContents.send('xmlcodebook', loadedCodebook);
@@ -570,8 +518,10 @@ async function initWebR() {
         // Source local R helper(s) after R initializes
         try {
             const bundle = await (getOrBuildDDITree(async () => {
-                const combined = await webR.evalRString('ddi_tree_elements()');
-                return JSON.parse(combined) as DDIBundle;
+                const cmd = 'ddi_tree_elements()';
+                const combined = await webR.evalRString(`run_cmd('${cmd}')`);
+                const jsonresponse = unwrapWEM<JsonValue>(combined);
+                return jsonresponse as DDIBundle;
             })) as DDIBundle;
 
             dditree = bundle.tree;
@@ -652,7 +602,7 @@ function finalizeBoot() {
 async function ensureWebRInitialized() {
     if (webRInitialized) return;
     if (!webRInitPromise) {
-        // console.log('[Main] initializing WebR (fallback)');
+        // console.log('[Main] initializing WebR');
         webRInitPromise = initWebR().then(() => {
             webRInitialized = true;
         }).catch((error) => {
@@ -665,18 +615,16 @@ async function ensureWebRInitialized() {
 
 async function initializeRBackend() {
     const backendMode = settings.get('backendMode');
-    const nativeInitResult = backendMode === 'native' ? await ensureNativeRInitialized(true) : 'fallback';
-    if (nativeInitResult === 'refused') return;
-
-    if (nativeInitResult === 'ready' && nativeRscriptPath) {
+    if (backendMode === 'native') {
+        const nativeInitResult = await ensureNativeRInitialized(true);
+        if (nativeInitResult !== 'ready' || !nativeRscriptPath) {
+            finalizeBoot();
+            return;
+        }
         try {
-            const combined = await nativeRWorker.evalRString('ddi_tree_elements()');
-            const bundle = JSON.parse(combined) as DDIBundle;
-            // // Use the shared DDI cache for native R as well
-            // const bundle = await (getOrBuildDDITree(async () => {
-            //     const combined = await nativeRWorker.evalRString('ddi_tree_elements()');
-            //     return JSON.parse(combined) as DDIBundle;
-            // })) as DDIBundle;
+            const cmd = 'ddi_tree_elements()';
+            const combined = await nativeRWorker.evalRString(`run_cmd('${cmd}')`);
+            const bundle = unwrapWEM<DDIBundle>(combined);
             dditree = bundle.tree;
             ddielements = bundle.elements;
             ddiglobalAttributes = (bundle as any).global_attributes ?? null;
@@ -685,20 +633,14 @@ async function initializeRBackend() {
             broadcastDDIGlobalAttributes();
             finalizeBoot();
             return;
-        } catch (error) {
-            nativeRscriptPath = null;
-            nativeRInitialized = false;
-            nativeRWorker.stop();
+        } catch {
+            // R command failed (not a reason to silently fall back to WebR).
+            finalizeBoot();
+            return;
         }
     }
 
-    if (backendMode === 'native' && nativeInitResult === 'fallback') {
-        console.log('[Main] native R backend unavailable, falling back to WebR');
-        if (mainWindow && !mainWindow.isDestroyed()) {
-            mainWindow.webContents.send('addCover', i18n.t('messages.app.initializing.webr'));
-        }
-    }
-
+    // backendMode === 'webr'
     await ensureWebRInitialized();
 }
 
@@ -707,7 +649,7 @@ function startBackendInit() {
     backendInitStarted = true;
     initializeRBackend().catch((error) => {
         const errorMessage = error instanceof Error ? error.message : String(error);
-        dialog.showErrorBox("Failed to initialize system R", errorMessage);
+        dialog.showErrorBox(i18n.t('messages.rerror'), errorMessage);
     });
 }
 
@@ -914,12 +856,7 @@ function setupIPC() {
             if (channel === 'loadFile') {
                 const filePath = String(args[0] ?? '');
                 if (filePath) {
-                    loadCodebookFile(filePath).catch((e: unknown) => {
-                        dialog.showErrorBox(
-                            i18n.t('messages.load.failed'),
-                            String((e && (e as Error).message) ? (e as Error).message : e)
-                        );
-                    });
+                    loadCodebookFile(filePath);
                 }
                 return;
             }
@@ -1186,15 +1123,18 @@ function setupIPC() {
                 if (backendMode === 'native') {
                     const init = await ensureNativeRInitialized();
                     if (init === 'ready') {
-                        const payload = await nativeRWorker.evalRString('variable_names()');
-                        const arr = JSON.parse(payload) as unknown;
+                        const cmd = 'variable_names()';
+                        const payload = await nativeRWorker.evalRString(`run_cmd('${cmd}')`);
+                        const arr = unwrapWEM<unknown>(payload);
                         return Array.isArray(arr) ? (arr as string[]) : [];
                     }
+                    return [] as string[];
                 }
                 await ensureWebRInitialized();
                 const webR = getWebR();
-                const payloadWB = await webR.evalRString('variable_names()');
-                const arrWB = JSON.parse(payloadWB) as unknown;
+                const cmd = 'variable_names()';
+                const payloadWB = await webR.evalRString(`run_cmd('${cmd}')`);
+                const arrWB = unwrapWEM<unknown>(payloadWB);
                 return Array.isArray(arrWB) ? (arrWB as string[]) : [];
             } catch {
                 return [] as string[];
@@ -1207,16 +1147,17 @@ function setupIPC() {
                 if (backendMode === 'native') {
                     const init = await ensureNativeRInitialized();
                     if (init === 'ready') {
-                        const payload = await nativeRWorker.evalRString(command);
-                        const parsed = utils.parseJSON(payload);
+                        const payload = await nativeRWorker.evalRString(`run_cmd('${command}')`);
+                        const parsed = unwrapWEM<unknown>(payload);
                         // mainWindow.webContents.send('consolog', parsed);
                         if (Array.isArray(parsed)) return parsed;
                     }
+                    return [] as unknown[];
                 }
                 await ensureWebRInitialized();
                 const webR = getWebR();
-                const payloadWB = await webR.evalRString(command);
-                const parsedWB = utils.parseJSON(payloadWB);
+                const payloadWB = await webR.evalRString(`run_cmd('${command}')`);
+                const parsedWB = unwrapWEM<unknown>(payloadWB);
                 if (Array.isArray(parsedWB)) return parsedWB;
                 return [] as unknown[];
             } catch {
@@ -1236,15 +1177,18 @@ function setupIPC() {
                 if (backendMode === 'native') {
                     const init = await ensureNativeRInitialized();
                     if (init === 'ready') {
-                        const payload = await nativeRWorker.evalRString(command);
-                        const parsed = utils.parseJSON(payload);
+                        const payload = await nativeRWorker.evalRString(`run_cmd('${command}')`);
+                        const parsed = unwrapWEM<unknown>(payload);
+                        // mainWindow.webContents.send('consolog', parsed);
                         if (parsed) return parsed;
                     }
+                    return null;
                 }
                 await ensureWebRInitialized();
                 const webR = getWebR();
-                const payloadWB = await webR.evalRString(command);
-                return utils.parseJSON(payloadWB);
+                const payloadWB = await webR.evalRString(`run_cmd('${command}')`);
+                const parsedWB = unwrapWEM<unknown>(payloadWB);
+                if (parsedWB) return parsedWB;
             } catch {
                 return null;
             }
@@ -1364,15 +1308,8 @@ async function promptLoadCodebook(): Promise<void> {
         properties: ['openFile']
     });
     if (canceled || !filePaths || filePaths.length === 0) return;
-    try {
-        const filePath = filePaths[0];
-        await loadCodebookFile(filePath);
-    } catch (e: any) {
-        dialog.showErrorBox(
-            i18n.t('messages.load.failed'),
-            String((e && e.message) ? e.message : e)
-        );
-    }
+    const filePath = filePaths[0];
+    await loadCodebookFile(filePath);
 }
 
 function buildMainMenuTemplate(): MenuItemConstructorOptions[] {
@@ -1497,6 +1434,9 @@ function buildMainMenuTemplate(): MenuItemConstructorOptions[] {
                 .catch(() => { /* ignore; UI will surface on next action if needed */ })
                 .finally(() => { try { mainWindow?.webContents.send('removeCover'); } catch {} });
         } else if (mode === 'native') {
+            nativeNotFoundNotified = false;
+            nativeMissingPackagesNotified = false;
+            nativeInitFailedNotified = false;
             ensureNativeRInitialized(true)
                 .catch(() => { /* ignore; UI will surface on next action if needed */ })
                 .finally(() => { try { mainWindow?.webContents.send('removeCover'); } catch {} });
