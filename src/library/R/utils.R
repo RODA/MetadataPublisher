@@ -102,7 +102,8 @@ env$normalize_children <- function(x) {
             out[[length(out) + 1]] <- normalize_element(child_name, child_val)
         }
     }
-    out
+
+    return(out)
 }
 
 env$normalize_codebook <- function(cb) {
@@ -132,10 +133,7 @@ env$normalize_codebook <- function(cb) {
     }
 
     node$children <- normalize_children(cb)
-    jsonlite::toJSON(
-        node
-        , auto_unbox = TRUE
-    )
+    return(node)
 }
 
 env$make_DDI_tree <- function(root = "codeBook") {
@@ -181,19 +179,16 @@ env$make_DDI_tree <- function(root = "codeBook") {
 }
 
 env$ddi_tree_elements <- function() {
-    jsonlite::toJSON(
-        list(
-            tree = make_DDI_tree()
-            , elements = get(
-                "DDIC"
-                , envir = DDIwR::getEnv()
-            )
-            , global_attributes = get(
-                "DDIC_global_attributes"
-                , envir = DDIwR::getEnv()
-            )
+    list(
+        tree = make_DDI_tree()
+        , elements = get(
+            "DDIC"
+            , envir = DDIwR::getEnv()
         )
-        , auto_unbox = TRUE
+        , global_attributes = get(
+            "DDIC_global_attributes"
+            , envir = DDIwR::getEnv()
+        )
     )
 }
 
@@ -201,7 +196,7 @@ env$variable_names <- function() {
     if (!exists("dataset", envir = .GlobalEnv)) {
         return(jsonlite::toJSON(character(), auto_unbox = TRUE))
     }
-    jsonlite::toJSON(names(dataset), auto_unbox = TRUE)
+    return(names(dataset))
 }
 
 env$list_variables <- function() {
@@ -209,8 +204,7 @@ env$list_variables <- function() {
     # sink("~/log.txt")
     # cat("Listing variables...\n")
     if (!exists("dataset", envir = .GlobalEnv)) {
-        # cat("No dataset found.\n")
-        return(jsonlite::toJSON(character(), auto_unbox = TRUE))
+        return(list(error = "No dataset loaded."))
     }
 
     # cat("Dataset found with", ncol(dataset), "variables.\n")
@@ -314,10 +308,10 @@ env$list_variables <- function() {
         )
     })
 
-    return(jsonlite::toJSON(result, auto_unbox = TRUE))
+    return(result)
 }
 
-env$describe_variable <- function(name, wt = NULL, json = TRUE) {
+env$describe_variable <- function(name, wt = NULL) {
 
     # on.exit(sink())
 
@@ -469,12 +463,49 @@ env$describe_variable <- function(name, wt = NULL, json = TRUE) {
                                 all(variable >= 0)
     }
 
-    if (json) {
-        return(jsonlite::toJSON(result))
-    } else {
-        return(result)
-    }
+    return(result)
 }
+
+env$run_cmd <- local({
+    mp_env <- as.environment("MetadataPublisher")
+    function(cmd, return = TRUE) {
+        tc <- tryCatch({
+            ex <- parse(text = cmd)
+
+            # Evaluate all expressions; keep the value of the last one
+            val <- NULL
+            if (isTRUE(return)) {
+                for (i in seq_along(ex)) {
+                    val <- eval(ex[[i]], envir = mp_env)
+                }
+
+                # Heuristic: if the last top-level expression is an assignment, suppress result
+                last <- ex[[length(ex)]]
+                if (is.call(last) && identical(as.character(last[[1]]), "<-")) {
+                    val <- NULL
+                }
+                # also handle "=" assignment at top-level (rare, but possible)
+                if (is.call(last) && identical(as.character(last[[1]]), "=")) {
+                    val <- NULL
+                }
+            } else {
+                for (i in seq_along(ex)) {
+                    eval(ex[[i]], envir = mp_env)
+                }
+            }
+
+            list(ok = TRUE, result = val)
+        }, error = function(e) {
+            list(ok = FALSE, error = conditionMessage(e))
+        })
+
+        jsonlite::toJSON(
+            tc,
+            auto_unbox = TRUE,
+            null = "null"
+        )
+    }
+})
 
 # Hide the helper reference symbol to avoid polluting the workspace
 rm(env)
