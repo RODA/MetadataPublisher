@@ -100,7 +100,7 @@
   "page.metadata.value": "Value",
   "page.metadata.content": "Content",
   "page.metadata.label": "Label",
-  "page.metadata.addCategory": "Add a new value label",
+  "page.metadata.addCategory": "Add value label",
   "page.metadata.deleteCategory": "Delete value label",
   "page.metadata.range": "Range",
   "page.metadata.rangeMin": "Min",

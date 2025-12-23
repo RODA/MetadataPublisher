@@ -1081,12 +1081,6 @@ const renderLabelsArea = (
   let minInput: HTMLInputElement | null = null;
   let maxInput: HTMLInputElement | null = null;
 
-  const updateEmptyState = () => {
-    const hasRows = !!tbody && tbody.querySelectorAll('tr.ds-labels-data-row').length > 0;
-    if (thead) thead.style.display = hasRows ? '' : 'none';
-    if (rangeRow) rangeRow.style.display = hasRows ? '' : 'none';
-  };
-
   table = document.createElement('table');
   table.className = 'ds-labels-table';
   thead = document.createElement('thead');
@@ -1179,7 +1173,6 @@ const renderLabelsArea = (
       tr.remove();
       const checkboxIndex = labelCheckboxes.indexOf(customCheckbox);
       if (checkboxIndex !== -1) labelCheckboxes.splice(checkboxIndex, 1);
-      updateEmptyState();
     });
     actionsCell.appendChild(deleteBtn);
     tr.appendChild(actionsCell);
@@ -1233,7 +1226,6 @@ const renderLabelsArea = (
     const newRow = makeDataRow('', '', false);
     tbodyEl.insertBefore(newRow, addRow);
     setLabelCheckboxesDisabled(rangeAllowed && rangeActive);
-    updateEmptyState();
   });
 
   labelsArea.appendChild(table);
@@ -1314,8 +1306,6 @@ const renderLabelsArea = (
     tbody.appendChild(rangeRow);
     updateRangeUI();
   }
-
-  updateEmptyState();
 
 };
 

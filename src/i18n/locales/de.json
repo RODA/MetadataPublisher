@@ -100,7 +100,7 @@
   "page.metadata.value": "Wert",
   "page.metadata.content": "Inhalt",
   "page.metadata.label": "Etikett",
-  "page.metadata.addCategory": "Neue Wertbezeichnung hinzufügen",
+  "page.metadata.addCategory": "Wertbezeichnung hinzufügen",
   "page.metadata.deleteCategory": "Wertbezeichnung löschen",
   "page.metadata.range": "Bereich",
   "page.metadata.rangeMin": "Min",
