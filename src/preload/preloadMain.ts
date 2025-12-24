@@ -2763,6 +2763,16 @@ function initTree() {
       );
     }
 
+    const attrSpecMap = new Map<string, AttributeSpec>();
+    const addSpecsToMap = (specs: AttributeSpec[]) => {
+      specs.forEach((spec) => {
+        const key = normalizeAttrName(spec.name);
+        if (!attrSpecMap.has(key)) attrSpecMap.set(key, spec);
+      });
+    };
+    addSpecsToMap(perElementSpecs);
+    addSpecsToMap(globalSpecs);
+
     const attrFields = new Map<string, { label: HTMLElement; input: HTMLElement }>();
 
     const setAttrFieldVisible = (attrName: string, visible: boolean) => {
@@ -2781,11 +2791,46 @@ function initTree() {
       const label = document.createElement('div');
       label.className = 'form-label';
       label.textContent = attrName;
+      const saved = docState.attrs[attrName];
+      const spec = attrSpecMap.get(normalizeAttrName(attrName));
+      const values = spec?.values ? Array.from(new Set(spec.values.map((val) => String(val).trim()).filter(Boolean))) : [];
+      if (values.length) {
+        let currentValue = saved?.value ?? '';
+        if (!currentValue) {
+          const fallback = resolveAttributeDefault(spec);
+          currentValue = fallback || values[0] || '';
+          if (currentValue) {
+            docState.attrs[attrName] = { enabled: true, value: currentValue };
+            varBucket[metaKey] = docState;
+          }
+        }
+        if (currentValue && !values.includes(currentValue)) values.unshift(currentValue);
+        const select = document.createElement('select');
+        select.className = 'form-control';
+        select.style.marginBottom = '10px';
+        values.forEach((val) => {
+          const option = document.createElement('option');
+          option.value = val;
+          option.textContent = val;
+          if (val === currentValue) option.selected = true;
+          select.appendChild(option);
+        });
+        select.addEventListener('change', () => {
+          docState.attrs[attrName] = {
+            enabled: true,
+            value: select.value,
+          };
+          varBucket[metaKey] = docState;
+        });
+        attrHost.appendChild(label);
+        attrHost.appendChild(select);
+        attrFields.set(attrName, { label, input: select });
+        return;
+      }
       const input = document.createElement('textarea') as HTMLTextAreaElement;
       input.rows = 1;
       input.className = 'form-control';
       input.style.marginBottom = '10px';
-      const saved = docState.attrs[attrName];
       if (saved && saved.value) input.value = saved.value;
       input.addEventListener('change', () => {
         docState.attrs[attrName] = {
@@ -2799,7 +2844,7 @@ function initTree() {
       attrFields.set(attrName, { label, input });
     };
 
-    const renderSpecGroup = (group: Array<{ name: string; description: string }>, labelKey: string) => {
+    const renderSpecGroup = (group: AttributeSpec[], labelKey: string) => {
       if (!group.length) return;
       const groupTitle = document.createElement('div');
       groupTitle.className = 'meta-leaf-section-title';
@@ -2833,12 +2878,16 @@ function initTree() {
           cb.setAttribute('aria-checked', next ? 'true' : 'false');
           if (next) {
             const saved = docState.attrs[attr.name];
-            setAttrFieldVisible(attr.name, true);
+            const defaultValue = resolveAttributeDefault(attr);
             if (!saved) {
-              docState.attrs[attr.name] = { enabled: true, value: '' };
+              docState.attrs[attr.name] = { enabled: true, value: defaultValue };
             } else {
               docState.attrs[attr.name].enabled = true;
+              if (!docState.attrs[attr.name].value && defaultValue) {
+                docState.attrs[attr.name].value = defaultValue;
+              }
             }
+            setAttrFieldVisible(attr.name, true);
           } else {
             setAttrFieldVisible(attr.name, false);
           }
@@ -3078,26 +3127,18 @@ function initTree() {
     return (state.rawElements as any)[norm] ?? (state.rawElements as any)[name] ?? null;
   };
 
-  const getGlobalAttributeSpecsBase = (): Array<{ name: string; description: string }> => {
+  const getGlobalAttributeSpecsBase = (): AttributeSpec[] => {
     const meta = state.globalAttributes;
     if (!meta || typeof meta !== 'object') return [];
-    const out: Array<{ name: string; description: string }> = [];
-    for (const [k, v] of Object.entries(meta as Record<string, any>)) {
-      let desc = '';
-      if (typeof v === 'object' && v !== null && 'description' in (v as any)) {
-        const raw = (v as any).description;
-        if (Array.isArray(raw)) {
-          desc = raw.map((d: unknown) => (typeof d === 'string' ? d : String(d))).join(' ');
-        } else if (typeof raw === 'string') {
-          desc = raw;
-        }
-      }
-      out.push({ name: k, description: desc });
+    const out: AttributeSpec[] = [];
+    for (const [k, v] of Object.entries(meta as Record<string, unknown>)) {
+      const spec = buildAttributeSpec(k, v);
+      if (spec) out.push(spec);
     }
     return out;
   };
 
-  const getGlobalAttributeSpecs = (): Array<{ name: string; description: string }> => {
+  const getGlobalAttributeSpecs = (): AttributeSpec[] => {
     const out = getGlobalAttributeSpecsBase();
     // In monolingual mode, suppress global xml:lang – only root codeBook owns it
     if (state.monolang) {
@@ -3106,7 +3147,7 @@ function initTree() {
     return out;
   };
 
-  const getDocGlobalAttributeSpecs = (): Array<{ name: string; description: string }> => {
+  const getDocGlobalAttributeSpecs = (): AttributeSpec[] => {
     // Use the same monolingual-aware logic as the main tree,
     // so xml:lang is only available when the document is truly
     // multi-language (root codeBook has no xml:lang).
@@ -3132,6 +3173,58 @@ function initTree() {
     if (lower === 'xmlang' || lower === 'xml:lang') return 'xml:lang';
     if (lower === 'xsi:schemalocation' || lower === 'schemalocation') return 'schemalocation';
     return lower.replace(/[^a-z0-9]+/gi, '');
+  };
+
+  type AttributeSpec = {
+    name: string;
+    description: string;
+    values?: string[];
+    default?: string;
+  };
+
+  const flattenAttributeText = (value: unknown): string => {
+    if (typeof value === 'string') return value;
+    if (Array.isArray(value)) return value.map(flattenAttributeText).join(' ');
+    if (value === null || value === undefined) return '';
+    return String(value);
+  };
+
+  const normalizeAttributeValues = (value: unknown): string[] | undefined => {
+    if (Array.isArray(value)) {
+      const out = value.map((entry) => String(entry).trim()).filter(Boolean);
+      return out.length ? out : undefined;
+    }
+    if (value === null || value === undefined) return undefined;
+    const text = String(value).trim();
+    return text ? [text] : undefined;
+  };
+
+  const normalizeAttributeDefault = (value: unknown): string | undefined => {
+    if (value === null || value === undefined) return undefined;
+    const text = String(value).trim();
+    return text ? text : undefined;
+  };
+
+  const buildAttributeSpec = (name: string, raw: unknown): AttributeSpec | null => {
+    const trimmed = String(name || '').trim();
+    if (!trimmed) return null;
+    const def = raw && typeof raw === 'object' ? (raw as Record<string, unknown>) : {};
+    const description = flattenAttributeText((def as any).description ?? (def as any).label ?? '');
+    const values = normalizeAttributeValues((def as any).values);
+    const defaultValue = normalizeAttributeDefault((def as any).default);
+    return {
+      name: trimmed,
+      description,
+      values,
+      default: defaultValue,
+    };
+  };
+
+  const resolveAttributeDefault = (spec?: AttributeSpec | null): string => {
+    if (!spec) return '';
+    if (spec.default) return spec.default;
+    if (spec.values && spec.values.length) return spec.values[0];
+    return '';
   };
 
   const docHasXmlLangAttr = (): boolean => {
@@ -3174,28 +3267,23 @@ function initTree() {
     return exact ?? normalizedMatch;
   };
 
-  const allowedAttributesFor = (name?: string | null): Array<{ name: string; description: string }> => {
+  const allowedAttributesFor = (name?: string | null): AttributeSpec[] => {
     const meta = getElementMeta(name);
     if (!meta || typeof meta !== 'object') return [];
     const attrs = (meta as any).attributes;
     if (!attrs) return [];
     if (Array.isArray(attrs)) {
       return attrs.map((a) => {
-        const rawName = String((a as any)?.name ?? a ?? '').trim();
-        let nm = rawName;
-        if (!nm && typeof a === 'string') nm = a;
-        if (!nm) return null;
-        const desc = String((a as any)?.description ?? (a as any)?.label ?? '').trim();
-        return nm ? { name: nm, description: desc } : null;
-      }).filter(Boolean) as Array<{ name: string; description: string }>;
+        if (typeof a === 'string') return buildAttributeSpec(a, {});
+        const rawName = String((a as any)?.name ?? (a as any)?.Name ?? '').trim();
+        const specName = rawName || (typeof a === 'string' ? a : '');
+        return specName ? buildAttributeSpec(specName, a) : null;
+      }).filter(Boolean) as AttributeSpec[];
     }
     if (typeof attrs === 'object') {
-      return Object.entries(attrs).map(([k, v]) => {
-        const desc = typeof v === 'object' && v !== null && 'description' in (v as any)
-          ? String((v as any).description ?? '')
-          : '';
-        return { name: k, description: desc };
-      });
+      return Object.entries(attrs)
+        .map(([k, v]) => buildAttributeSpec(k, v))
+        .filter(Boolean) as AttributeSpec[];
     }
     return [];
   };
@@ -3905,7 +3993,17 @@ function initTree() {
           );
         }
 
-        const pushOrderedKeys = (specs: Array<{ name: string; description: string }>, bucket: string[]) => {
+        const attrSpecMap = new Map<string, AttributeSpec>();
+        const addSpecsToMap = (specs: AttributeSpec[]) => {
+          specs.forEach((spec) => {
+            const key = normalizeAttrName(spec.name);
+            if (!attrSpecMap.has(key)) attrSpecMap.set(key, spec);
+          });
+        };
+        addSpecsToMap(perElementSpecs);
+        addSpecsToMap(globalSpecs);
+
+        const pushOrderedKeys = (specs: AttributeSpec[], bucket: string[]) => {
           specs.forEach((a) => {
             const matchKey = findExistingAttrKey(attrs, a.name);
             if (matchKey && !bucket.includes(matchKey)) bucket.push(matchKey);
@@ -3943,6 +4041,34 @@ function initTree() {
             const lab = document.createElement('div');
             lab.textContent = displayAttr(String(ak));
             lab.className = 'form-label';
+            const spec = attrSpecMap.get(normalizeAttrName(String(ak)));
+            const values = spec?.values ? Array.from(new Set(spec.values.map((val) => String(val).trim()).filter(Boolean))) : [];
+            if (values.length) {
+              const currentValue = av === null || av === undefined ? '' : String(av);
+              let selectedValue = currentValue || resolveAttributeDefault(spec);
+              if (!selectedValue) selectedValue = values[0] || '';
+              if (selectedValue && !values.includes(selectedValue)) values.unshift(selectedValue);
+              if (selectedValue && selectedValue !== currentValue) {
+                (target.attributes as any)[ak] = selectedValue;
+                syncCodebook();
+              }
+              const select = document.createElement('select');
+              select.className = 'form-control';
+              values.forEach((val) => {
+                const option = document.createElement('option');
+                option.value = val;
+                option.textContent = val;
+                if (val === selectedValue) option.selected = true;
+                select.appendChild(option);
+              });
+              select.addEventListener('change', () => {
+                (target.attributes as any)[ak] = select.value;
+                syncCodebook();
+              });
+              table.appendChild(lab);
+              table.appendChild(select);
+              return;
+            }
             const inp = document.createElement('textarea') as HTMLTextAreaElement;
             inp.rows = 1;
             inp.className = 'form-control';
@@ -3968,7 +4094,8 @@ function initTree() {
                 metaUiStateByPath[pathKey] = uiState;
               }
             });
-            table.appendChild(lab); table.appendChild(inp);
+            table.appendChild(lab);
+            table.appendChild(inp);
           });
 
           container.appendChild(table);
@@ -4112,7 +4239,7 @@ function initTree() {
         const existingAttrs = (node.attributes && typeof node.attributes === 'object')
           ? (node.attributes as Record<string, unknown>)
           : {};
-        const renderAttrSpecGroup = (group: Array<{ name: string; description: string }>, groupLabelKey: string) => {
+        const renderAttrSpecGroup = (group: AttributeSpec[], groupLabelKey: string) => {
           if (!group.length) return;
           const groupTitle = document.createElement('div');
           groupTitle.className = 'meta-leaf-section-title';
@@ -4167,7 +4294,12 @@ function initTree() {
               if (on) {
                 // When turning on, normalize to the spec name so future lookups are consistent
                 const key = findExistingAttrKey(targetAttrs, attr.name) ?? attr.name;
-                if (!(key in targetAttrs)) targetAttrs[key] = '';
+                const defaultValue = resolveAttributeDefault(attr);
+                if (!(key in targetAttrs)) {
+                  targetAttrs[key] = defaultValue;
+                } else if (!String(targetAttrs[key] ?? '').trim() && defaultValue) {
+                  targetAttrs[key] = defaultValue;
+                }
               } else {
                 const key = findExistingAttrKey(targetAttrs, attr.name);
                 if (key && key in targetAttrs) delete targetAttrs[key];
