@@ -141,8 +141,8 @@ body.dragging, body.dragging * {
 
 .form-control:focus {
     outline: none;
-    border-color: #4c82ff;
-    box-shadow: 0 0 0 3px rgba(76, 130, 255, 0.25);
+    border-color: var(--active-color, #7ab094);
+    box-shadow: 0 0 0 3px var(--active-color, #7ab094);
 }
 
 textarea.form-control {
