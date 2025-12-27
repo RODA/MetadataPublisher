@@ -1,0 +1,25 @@
+export * from './constants';
+export * from './dataset';
+export * from './docLayout';
+export * from './docMeta';
+export * from './docTree';
+export * from './labels';
+export * from './shared';
+export * from './splitters';
+export * from './stats';
+export * from './tree';
+
+import { initDatasetSplitters, initSplitter } from './splitters';
+import { initTree } from './tree';
+import { refreshTreeLabelsForLocale } from './docLayout';
+import { rerenderLabelsAreaContent } from './labels';
+import { rerenderStatsAreaContent } from './stats';
+
+export const renderer = {
+  refreshTreeLabelsForLocale,
+  rerenderStatsAreaContent,
+  rerenderLabelsAreaContent,
+  initSplitter,
+  initTree,
+  initDatasetSplitters,
+};

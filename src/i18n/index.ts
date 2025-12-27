@@ -1,6 +1,6 @@
 import * as fs from 'fs';
 import * as path from 'path';
-import type { I18N, Dictionary } from '../interfaces/i18n';
+import type { I18N, Dictionary } from './i18n.types';
 
 let currentLocale = 'en';
 let dictionaries: Record<string, Dictionary> = {};

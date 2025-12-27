@@ -1,0 +1,911 @@
+import { ipcRenderer } from 'electron';
+import Sortable = require('sortablejs');
+import { i18n } from '../../../i18n';
+import { coms } from '../../../modules/coms';
+import * as inputfilters from '../inputfilters';
+import * as utils from '../../utils';
+import { I18N_BASE } from '../constants';
+import { showDataEditorView, showDatasetView } from '../dataset';
+import { ensureDocLayout } from '../docLayout';
+import { getDocSelectedElementName, isDocTabActive } from '../docTree';
+import { renderDocMeta } from '../docMeta';
+import { renderLabelsArea } from '../labels';
+import { renderState } from '../state';
+import { loadVariableDetails } from '../stats';
+import { updateDocAddButtons } from './toolbar';
+import type { DatasetTreeUiState, TreeNode, TreeUiSnapshot, VariableMeta } from './tree.types';
+
+// Preserve expand/selection state across remounts
+export const treeUiState = new WeakMap<HTMLElement, TreeUiSnapshot>();
+
+// When a node is deleted, collapse its subtree and shift expanded ids of following siblings
+export const adjustExpandedAfterDeletion = (expanded: Set<string>, deletedPath: number[]) => {
+  if (!expanded || !deletedPath.length) return;
+  const toRemove: string[] = [];
+  const toAdd: string[] = [];
+  expanded.forEach((id) => {
+    if (!id.startsWith('root')) return;
+    const parts = id.split('.').slice(1).map((p) => Number(p));
+    if (parts.some((n) => !Number.isInteger(n))) return;
+
+    // Check if the path shares the same parent as the deleted node
+    let sameParent = true;
+    for (let i = 0; i < deletedPath.length - 1; i++) {
+      if (parts[i] !== deletedPath[i]) { sameParent = false; break; }
+    }
+    if (!sameParent) return;
+
+    const delIdx = deletedPath[deletedPath.length - 1];
+
+    // If this id is inside the deleted subtree, drop it
+    if (parts.length >= deletedPath.length && parts[deletedPath.length - 1] === delIdx) {
+      toRemove.push(id);
+      return;
+    }
+
+    // If this id is a sibling that was after the deleted node, shift its index
+    if (parts.length >= deletedPath.length && parts[deletedPath.length - 1] > delIdx) {
+      const newParts = [...parts];
+      newParts[deletedPath.length - 1] -= 1;
+      const newId = 'root' + newParts.map((n) => `.${n}`).join('');
+      toRemove.push(id);
+      toAdd.push(newId);
+    }
+  });
+
+  toRemove.forEach((id) => expanded.delete(id));
+  toAdd.forEach((id) => expanded.add(id));
+};
+
+export function mountAriaTree(
+  container: HTMLElement,
+  data: TreeNode,
+  onSelect?: (id: string, path: number[]) => void,
+  initialSelectedId?: string,
+  opts?: { datasetMissing?: boolean; onTreeSelectionCleared?: () => void }
+) {
+  container.innerHTML = '';
+  const prev = treeUiState.get(container);
+  const expanded = prev?.expanded ? new Set(prev.expanded) : new Set<string>([data.id]);
+  let focusedId: string | null = initialSelectedId ?? prev?.focusedId ?? data.id;
+  let selectedId: string | null = initialSelectedId ?? prev?.selectedId ?? null;
+  const prevDataset = prev?.dataset;
+  let dsChildrenExpanded = prevDataset?.indicatorExpanded ?? false;
+  let varsExpanded = prevDataset?.varsExpanded ?? false;
+  let datasetSelectionKind: 'editor' | 'variable' | null = prevDataset?.selectedKind ?? renderState.datasetSelectionKindGlobal ?? null;
+  let datasetSelectedVariable: string | null = prevDataset?.selectedVariable ?? renderState.datasetSelectedVariableGlobal ?? null;
+  let cachedVariableNames: string[] | null = prevDataset?.variableNames
+    ? [...prevDataset.variableNames]
+    : (renderState.cachedVariableNamesGlobal ? [...renderState.cachedVariableNamesGlobal] : null);
+  let cachedVariableMetadata: VariableMeta[] | null = prevDataset?.variableMetadata
+    ? [...prevDataset.variableMetadata]
+    : (renderState.cachedVariableMetadataGlobal ? [...renderState.cachedVariableMetadataGlobal] as VariableMeta[] : null);
+  let bottomTab: 'stats' | 'doc' = prevDataset?.bottomTab ?? 'stats';
+
+  const snapshotDatasetState = (): DatasetTreeUiState => ({
+    indicatorExpanded: dsChildrenExpanded,
+    varsExpanded,
+    selectedKind: datasetSelectionKind,
+    selectedVariable: datasetSelectedVariable,
+    variableNames: cachedVariableNames,
+    variableMetadata: cachedVariableMetadata,
+    bottomTab,
+  });
+
+  const persistTreeState = () => {
+    treeUiState.set(container, {
+      expanded,
+      focusedId,
+      selectedId,
+      dataset: snapshotDatasetState(),
+    });
+    renderState.datasetSelectionKindGlobal = datasetSelectionKind;
+    renderState.datasetSelectedVariableGlobal = datasetSelectedVariable;
+  };
+
+  let firstRender = true;
+  let clearDatasetSelectionDom: (() => void) | null = null;
+  let clearTreeSelectionDom: (() => void) | null = null;
+
+  const variableAreaEl = document.getElementById('variableArea') as HTMLElement | null;
+  const variableColumns = [
+    { key: 'rownum', label: '#', min: 25, default: 25 },
+    { key: 'name', label: i18n.t('page.variables.name'), min: 90, default: 160 },
+    { key: 'label', label: i18n.t('page.variables.label'), min: 120, default: 200 },
+    { key: 'type', label: i18n.t('page.variables.type'), min: 70, default: 100 },
+    { key: 'width', label: i18n.t('page.variables.width'), min: 60, default: 60 },
+    { key: 'decimals', label: i18n.t('page.variables.decimals'), min: 60, default: 90 },
+    { key: 'measure', label: i18n.t('page.variables.measure'), min: 90, default: 120 },
+    { key: 'weight', label: i18n.t('page.variables.weight'), min: 60, default: 60 },
+  ] as const;
+
+  const columnWidthStorageKey = 'variableTableWidths';
+  const loadColumnWidths = (): number[] => {
+    try {
+      const raw = localStorage.getItem(columnWidthStorageKey);
+      if (!raw) throw new Error('no widths');
+      const parsed = JSON.parse(raw);
+      if (!Array.isArray(parsed)) throw new Error('invalid widths');
+      const numeric = parsed.map((v) => (typeof v === 'number' && Number.isFinite(v) ? v : null));
+      if (numeric.some((n) => n === null)) throw new Error('invalid width entry');
+      if (numeric.length !== variableColumns.length) throw new Error('width length mismatch');
+      return numeric as number[];
+    } catch {
+      return variableColumns.map((col) => col.default);
+    }
+  };
+  let variableColumnWidths = loadColumnWidths();
+  const persistColumnWidths = () => {
+    try {
+      localStorage.setItem(columnWidthStorageKey, JSON.stringify(variableColumnWidths));
+    } catch {}
+  };
+
+  const normalizeVariableMetadata = (payload: unknown): VariableMeta[] => {
+    const asBool = (val: unknown): boolean | undefined => {
+      if (typeof val === 'boolean') return val;
+      if (typeof val === 'number') return !Number.isNaN(val) && val !== 0;
+      if (typeof val === 'string') {
+        const t = val.trim().toLowerCase();
+        if (t === 'true' || t === '1' || t === 'yes') return true;
+        if (t === 'false' || t === '0' || t === 'no') return false;
+      }
+      return undefined;
+    };
+
+    if (Array.isArray(payload)) {
+      return payload
+        .map((entry) => {
+          if (!entry || typeof entry !== 'object') return null;
+
+          const obj = entry as Record<string, unknown>;
+          const name = obj.name ?? (obj.Name as unknown);
+          if (typeof name !== 'string') return null;
+
+          const possibleWeight = asBool(obj.possible_weight ?? (obj as any).Possible_weight ?? (obj as any).possible_weight);
+          return {
+            name,
+            label: typeof obj.label === 'string' ? obj.label : (typeof obj.Label === 'string' ? obj.Label : ''),
+            type: typeof obj.type === 'string' ? obj.type : (typeof obj.Type === 'string' ? obj.Type : ''),
+            width: obj.width ?? (obj.Width as unknown ?? null),
+            decimals: obj.decimals ?? (obj.Decimals as unknown ?? null),
+            measure: typeof obj.measure === 'string' ? obj.measure : (typeof obj.Measure === 'string' ? obj.Measure : ''),
+            possible_weight: possibleWeight ?? true,
+          } as VariableMeta;
+        })
+        .filter((v): v is VariableMeta => !!v && !!v.name);
+    }
+    if (payload && typeof payload === 'object') {
+      const obj = payload as Record<string, unknown>;
+      const names = Array.isArray(obj.name) ? obj.name : (Array.isArray((obj as any).Name) ? (obj as any).Name : []);
+      if (Array.isArray(names) && names.length) {
+        const getField = (key: string) => (Array.isArray((obj as any)[key]) ? (obj as any)[key] : []);
+        const labels = getField('label').length ? getField('label') : getField('Label');
+        const types = getField('type').length ? getField('type') : getField('Type');
+        const widths = getField('width').length ? getField('width') : getField('Width');
+        const decimals = getField('decimals').length ? getField('decimals') : getField('Decimals');
+        const measures = getField('measure').length ? getField('measure') : getField('Measure');
+        const possibleWeights = getField('possible_weight').length ? getField('possible_weight') : getField('Possible_weight');
+        const len = names.length;
+        const rows: VariableMeta[] = [];
+        for (let i = 0; i < len; i += 1) {
+          rows.push({
+            name: String(names[i] ?? ''),
+            label: labels[i] !== undefined ? String(labels[i]) : '',
+            type: types[i] !== undefined ? String(types[i]) : '',
+            width: widths[i] !== undefined ? widths[i] : null,
+            decimals: decimals[i] !== undefined ? decimals[i] : null,
+            measure: measures[i] !== undefined ? String(measures[i]) : '',
+            possible_weight: possibleWeights[i] !== undefined ? (asBool(possibleWeights[i]) ?? true) : true,
+          });
+        }
+        return rows.filter((r) => !!r.name);
+      }
+    }
+    return [];
+  };
+
+  const updateVariableCache = (variables: VariableMeta[]) => {
+    cachedVariableMetadata = variables;
+    cachedVariableNames = variables.map((v) => v.name);
+    renderState.cachedVariableMetadataGlobal = [...variables];
+    renderState.cachedVariableNamesGlobal = [...cachedVariableNames];
+  };
+
+  const renderVariableTable = (vars: VariableMeta[]) => {
+    if (!variableAreaEl) return;
+    let varsOrder: VariableMeta[] = [...vars];
+    variableAreaEl.innerHTML = '';
+    variableAreaEl.classList.add('variables-table-area');
+    const table = document.createElement('div');
+    table.className = 'vars-table';
+    table.style.setProperty('--vars-grid-template', variableColumnWidths.map((w) => `${w}px`).join(' '));
+
+    const header = document.createElement('div');
+    header.className = 'vars-table__header';
+    variableColumns.forEach((col, idx) => {
+      const cell = document.createElement('div');
+      cell.className = 'vars-table__cell vars-table__cell--head';
+      cell.dataset.column = col.key;
+      cell.textContent = col.label;
+      const resizer = document.createElement('span');
+      resizer.className = 'vars-table__resizer';
+      let startX = 0;
+      let startWidth = 0;
+      const onMouseMove = (event: MouseEvent) => {
+        const delta = event.clientX - startX;
+        const next = Math.max(col.min, Math.round(startWidth + delta));
+        variableColumnWidths[idx] = next;
+        table.style.setProperty('--vars-grid-template', variableColumnWidths.map((w) => `${w}px`).join(' '));
+      };
+      const onMouseUp = () => {
+        window.removeEventListener('mousemove', onMouseMove);
+        window.removeEventListener('mouseup', onMouseUp);
+        persistColumnWidths();
+      };
+      resizer.addEventListener('mousedown', (event) => {
+        event.preventDefault();
+        startX = event.clientX;
+        startWidth = variableColumnWidths[idx];
+        window.addEventListener('mousemove', onMouseMove);
+        window.addEventListener('mouseup', onMouseUp);
+      });
+      cell.appendChild(resizer);
+      header.appendChild(cell);
+    });
+    table.appendChild(header);
+
+    const body = document.createElement('div');
+    body.className = 'vars-table__body';
+
+    if (!vars.length) {
+      const empty = document.createElement('p');
+      empty.className = 'vars-table__empty';
+      empty.textContent = i18n.t('page.variables.none') || 'No variables available.';
+      body.appendChild(empty);
+    } else {
+      let varsOrder = [...vars];
+      const typeOptions: Array<{ value: string; label: string }> = [
+        { value: 'string', label: i18n.t('page.variables.type.string') },
+        { value: 'numeric', label: i18n.t('page.variables.type.numeric') },
+        { value: 'date', label: i18n.t('page.variables.type.date') },
+      ];
+      const measureOptions: Array<{ value: string; label: string }> = [
+        { value: 'nominal', label: i18n.t('page.variables.measure.nominal') },
+        { value: 'ordinal', label: i18n.t('page.variables.measure.ordinal') },
+        { value: 'interval', label: i18n.t('page.variables.measure.interval') },
+        { value: 'ratio', label: i18n.t('page.variables.measure.ratio') },
+      ];
+
+      vars.forEach((v) => {
+        const row = document.createElement('div');
+        row.className = 'vars-table__row';
+        row.setAttribute('role', 'row');
+        row.tabIndex = 0;
+        row.dataset.varName = v.name;
+        if (datasetSelectionKind === 'variable' && datasetSelectedVariable === v.name) {
+          row.classList.add('is-selected');
+        }
+
+        const makeInputCell = (key: string, value: string) => {
+          const cell = document.createElement('div');
+          cell.className = 'vars-table__cell vars-table__cell--input';
+          cell.dataset.column = key;
+          const input = document.createElement('input');
+          input.type = 'text';
+          input.value = value;
+          input.className = 'vars-table__input';
+          if (key === 'label') {
+            input.title = value || '';
+            input.addEventListener('input', () => {
+              input.title = input.value || '';
+            });
+          }
+          cell.appendChild(input);
+          return cell;
+        };
+
+        const makeNumberCell = (key: string, value: string) => {
+          const cell = document.createElement('div');
+          cell.className = 'vars-table__cell vars-table__cell--input';
+          cell.dataset.column = key;
+          const input = document.createElement('input');
+          input.type = 'number';
+          input.type = 'text';
+          input.value = value;
+          input.className = 'vars-table__input vars-table__input--number';
+          inputfilters.setIntegers([input]);
+          cell.appendChild(input);
+          return cell;
+        };
+
+        const makeSelectCell = (
+          key: string,
+          value: string,
+          options: Array<{ value: string; label: string }>
+        ) => {
+          const cell = document.createElement('div');
+          cell.className = 'vars-table__cell vars-table__cell--input';
+          cell.dataset.column = key;
+          const select = document.createElement('select') as HTMLSelectElement;
+          select.className = 'custom-select';
+          select.classList.add('vars-table__select');
+          if (key === 'measure') {
+            const placeholder = document.createElement('option');
+            placeholder.value = '';
+            placeholder.textContent = '---';
+            placeholder.selected = !value;
+            select.appendChild(placeholder);
+          }
+          options.forEach((opt) => {
+            const option = document.createElement('option');
+            option.value = opt.value;
+            option.textContent = opt.label;
+            if (opt.value.toLowerCase() === (value || '').toLowerCase()) option.selected = true;
+            select.appendChild(option);
+          });
+          cell.appendChild(select);
+          const arrow = document.createElement('span');
+          arrow.className = 'vars-select-arrow';
+          arrow.textContent = '\u25BC';
+          cell.appendChild(arrow);
+          return cell;
+        };
+
+        const rowNumCell = document.createElement('div');
+        rowNumCell.className = 'vars-table__cell vars-table__cell--rownum';
+        rowNumCell.dataset.column = 'rownum';
+        row.appendChild(rowNumCell);
+
+        row.appendChild(makeInputCell('name', v.name ?? ''));
+        row.appendChild(makeInputCell('label', v.label ?? ''));
+        const typeCell = makeSelectCell('type', v.type ?? '', typeOptions);
+        row.appendChild(typeCell);
+        const widthCell = makeNumberCell('width', v.width !== undefined && v.width !== null ? String(v.width) : '');
+        row.appendChild(widthCell);
+        const decimalsCell = makeNumberCell('decimals', v.decimals !== undefined && v.decimals !== null ? String(v.decimals) : '');
+        row.appendChild(decimalsCell);
+        row.appendChild(makeSelectCell('measure', v.measure ?? '', measureOptions));
+
+        const typeSelect = typeCell.querySelector('select') as HTMLSelectElement | null;
+        const decimalsInput = decimalsCell.querySelector('input') as HTMLInputElement | null;
+        const syncDecimalsDisabled = () => {
+          if (!typeSelect || !decimalsInput) return;
+          const t = (typeSelect.value || '').toLowerCase();
+          const isString = t === 'string';
+          decimalsInput.readOnly = isString;
+          decimalsInput.classList.toggle('vars-table__input--readonly', isString);
+        };
+        syncDecimalsDisabled();
+        if (typeSelect) {
+          typeSelect.addEventListener('change', syncDecimalsDisabled);
+        }
+
+        const weightCell = document.createElement('div');
+        weightCell.className = 'vars-table__cell vars-table__cell--weight';
+        const weightCheckbox = utils.makeCheckbox(renderState.weightVariableName === v.name);
+        const weightAllowed = v.possible_weight === true;
+        if (!weightAllowed) {
+          weightCell.classList.add('vars-table__cell--readonly');
+        }
+        weightCheckbox.classList.toggle('custom-checkbox--disabled', !weightAllowed);
+        weightCheckbox.setAttribute('aria-disabled', weightAllowed ? 'false' : 'true');
+        weightCheckbox.tabIndex = weightAllowed ? 0 : -1;
+        const toggleWeight = () => {
+          if (!weightAllowed) return;
+          const next = weightCheckbox.getAttribute('aria-checked') === 'true';
+          const newState = !next;
+          weightCheckbox.setAttribute('aria-checked', newState ? 'true' : 'false');
+          renderState.weightVariableName = newState ? v.name : (renderState.weightVariableName === v.name ? null : renderState.weightVariableName);
+          if (renderState.statsState.currentVar) {
+            void loadVariableDetails(renderState.statsState.currentVar, { statsOnly: true });
+          }
+        };
+        weightCheckbox.addEventListener('click', (event) => {
+          if (!weightAllowed) {
+            // Let the row click handler treat this as a normal variable selection.
+            return;
+          }
+          event.stopPropagation();
+          toggleWeight();
+        });
+        weightCheckbox.addEventListener('keydown', (event) => {
+          if (event.key === ' ' || event.key === 'Enter') {
+            event.preventDefault();
+            event.stopPropagation();
+            toggleWeight();
+          }
+        });
+        weightCell.appendChild(weightCheckbox);
+        row.appendChild(weightCell);
+
+        const selectRow = () => {
+          if (datasetSelectionKind === 'variable' && datasetSelectedVariable === v.name) return;
+          const allRows = body.querySelectorAll('.vars-table__row');
+          allRows.forEach((r) => r.classList.remove('is-selected'));
+          row.classList.add('is-selected');
+          datasetSelectionKind = 'variable';
+          datasetSelectedVariable = v.name;
+          renderState.datasetSelectionKindGlobal = datasetSelectionKind;
+          renderState.datasetSelectedVariableGlobal = datasetSelectedVariable;
+          renderState.lastDatasetSelectedVariableGlobal = datasetSelectedVariable;
+          persistTreeState();
+          showDatasetView();
+          void loadVariableDetails(v.name);
+          if (isDocTabActive()) {
+            ensureDocLayout();
+            coms.send('docVarChanged');
+          }
+          updateDocAddButtons();
+        };
+
+        // No special click handler needed for the Dec. cell:
+        // clicks on a readonly input still bubble to the row and trigger selectRow().
+
+        row.addEventListener('click', (event) => {
+          const target = event.target as HTMLElement | null;
+          if (weightAllowed && target && target.closest('.vars-table__cell--weight')) return;
+          selectRow();
+        });
+        row.addEventListener('keydown', (event) => {
+          if (event.key === 'Enter' || event.key === ' ') {
+            event.preventDefault();
+            selectRow();
+          }
+        });
+
+        body.appendChild(row);
+      });
+    }
+
+    table.appendChild(body);
+    variableAreaEl.appendChild(table);
+
+    const updateRowNumbers = () => {
+      const rows = Array.from(body.querySelectorAll<HTMLElement>('.vars-table__row'));
+      rows.forEach((r, idx) => {
+        const numCell = r.querySelector<HTMLElement>('.vars-table__cell--rownum');
+        if (numCell) numCell.textContent = String(idx + 1);
+      });
+    };
+
+    const syncOrderFromDom = () => {
+      const orderedNames = Array.from(body.querySelectorAll<HTMLElement>('.vars-table__row'))
+        .map((r) => r.dataset.varName)
+        .filter((n): n is string => !!n);
+      const metaByName = new Map<string, VariableMeta>(varsOrder.map((item: VariableMeta) => [item.name, item]));
+      const reordered = orderedNames
+        .map((name) => metaByName.get(name))
+        .filter((meta): meta is VariableMeta => !!meta);
+      if (reordered.length === varsOrder.length) {
+        varsOrder = reordered;
+        updateVariableCache(reordered);
+        persistTreeState();
+      }
+      updateRowNumbers();
+    };
+
+    Sortable.create(body, {
+      handle: '.vars-table__cell--rownum',
+      draggable: '.vars-table__row',
+      animation: 120,
+      ghostClass: 'vars-table__row--ghost',
+      chosenClass: 'vars-table__row--dragging',
+      onEnd: () => syncOrderFromDom(),
+    });
+    updateRowNumbers();
+  };
+
+  const root = document.createElement('ul');
+  root.className = 'tree';
+  root.setAttribute('role', 'tree');
+  container.appendChild(root);
+  clearTreeSelectionDom = () => {
+    selectedId = null;
+    if (opts?.onTreeSelectionCleared) opts.onTreeSelectionCleared();
+    try { container.querySelectorAll('.tree__item.is-selected').forEach((el) => el.classList.remove('is-selected')); } catch {}
+    };
+  let indicator: HTMLDivElement | null = null;
+  const datasetMissing = !!opts?.datasetMissing;
+  if (!datasetMissing) {
+    indicator = document.createElement('div');
+    indicator.className = 'tree-indicator';
+    indicator.setAttribute('aria-label', 'Dataset indicator');
+    const icon = document.createElement('img');
+    icon.className = 'tree-indicator__icon';
+    icon.src = '../assets/database.svg';
+    icon.alt = '';
+    icon.setAttribute('aria-hidden', 'true');
+    const label = document.createElement('span');
+    label.className = 'tree-indicator__label tree__label';
+    label.setAttribute('data-i18n', 'page.main.dataset');
+    label.textContent = i18n.t('page.main.dataset');
+    indicator.appendChild(icon);
+    indicator.appendChild(label);
+    container.appendChild(indicator);
+  }
+  i18n.translateDocument(document, I18N_BASE);
+
+  // Add extra bottom spacing so the tree and inline variables
+  // don't feel cramped against the scroll edge
+  try {
+    const spacer = document.createElement('div');
+    spacer.className = 'tree-bottom-spacer';
+    container.appendChild(spacer);
+  } catch {}
+
+  // Allow switching to dataset view when indicator is clicked or activated via keyboard
+  if (indicator) try {
+    indicator.classList.add('is-clickable');
+    indicator.tabIndex = 0;
+    // Insert a disclosure arrow before the label for collapsible behavior
+    const arrow = document.createElement('span');
+    arrow.className = 'tree__disclosure';
+    indicator.insertBefore(arrow, indicator.querySelector('.tree-indicator__label'));
+    const childrenHost = document.createElement('ul');
+    childrenHost.className = 'tree__group tree-ds-children';
+    childrenHost.setAttribute('role', 'group');
+    childrenHost.style.display = 'none';
+    indicator.setAttribute('aria-expanded', 'false');
+    indicator.insertAdjacentElement('afterend', childrenHost);
+
+    const clearDatasetSelection = () => {
+      datasetSelectionKind = null;
+      datasetSelectedVariable = null;
+      renderState.datasetSelectionKindGlobal = null;
+      renderState.datasetSelectedVariableGlobal = null;
+      try { childrenHost.querySelectorAll('.tree__item.is-selected').forEach((el) => el.classList.remove('is-selected')); } catch {}
+      updateDocAddButtons();
+    };
+    clearDatasetSelectionDom = clearDatasetSelection;
+
+    const applyChildrenExpandedState = () => {
+      indicator?.classList.toggle('is-open', dsChildrenExpanded);
+      indicator?.setAttribute('aria-expanded', dsChildrenExpanded ? 'true' : 'false');
+      childrenHost.style.display = dsChildrenExpanded ? 'block' : 'none';
+    };
+
+    const setChildrenExpanded = (next: boolean, skipPersist = false) => {
+      dsChildrenExpanded = next;
+      applyChildrenExpandedState();
+      if (!skipPersist) persistTreeState();
+    };
+
+    const toggleChildren = () => {
+      setChildrenExpanded(!dsChildrenExpanded);
+    };
+
+    const editorItem = document.createElement('li');
+    editorItem.className = 'tree__item';
+    editorItem.setAttribute('role', 'treeitem');
+    const editorRow = document.createElement('div'); editorRow.className = 'tree__row';
+    const editorDisc = document.createElement('span'); editorDisc.className = 'tree__disclosure is-leaf';
+    const editorLabel = document.createElement('span');
+    editorLabel.className = 'tree__label';
+    editorLabel.setAttribute('data-i18n', 'page.main.dataEditor');
+    const editorLabelText = document.createElement('span');
+    editorLabelText.className = 'tree__label-text';
+    editorLabelText.textContent = i18n.t('page.main.dataEditor');
+    editorLabel.appendChild(editorLabelText);
+    editorRow.appendChild(editorDisc); editorRow.appendChild(editorLabel);
+    editorItem.appendChild(editorRow);
+    editorRow.addEventListener('click', (e) => {
+      e.preventDefault(); e.stopPropagation();
+      clearDatasetSelection();
+      if (clearTreeSelectionDom) clearTreeSelectionDom();
+      datasetSelectionKind = 'editor';
+      datasetSelectedVariable = null;
+      renderState.datasetSelectionKindGlobal = datasetSelectionKind;
+      renderState.datasetSelectedVariableGlobal = datasetSelectedVariable;
+      editorItem.classList.add('is-selected');
+      showDataEditorView();
+      persistTreeState();
+    });
+    if (datasetSelectionKind === 'editor') editorItem.classList.add('is-selected');
+    childrenHost.appendChild(editorItem);
+
+    const varsItem = document.createElement('li');
+    varsItem.className = 'tree__item';
+    varsItem.setAttribute('role', 'treeitem');
+    const varsRow = document.createElement('div'); varsRow.className = 'tree__row';
+    const varsDisc = document.createElement('span'); varsDisc.className = 'tree__disclosure is-leaf';
+    varsDisc.style.visibility = 'hidden';
+    const varsLabel = document.createElement('span');
+    varsLabel.className = 'tree__label';
+    varsLabel.setAttribute('data-i18n', 'page.main.variables');
+    const varsLabelText = document.createElement('span');
+    varsLabelText.className = 'tree__label-text';
+    varsLabelText.textContent = i18n.t('page.main.variables');
+    varsLabel.appendChild(varsLabelText);
+    varsRow.appendChild(varsDisc); varsRow.appendChild(varsLabel);
+    varsItem.appendChild(varsRow);
+    varsItem.setAttribute('aria-expanded', 'false');
+    const varsHost = document.createElement('ul');
+    varsHost.className = 'tree__group tree-ds-vars';
+    varsHost.setAttribute('role', 'group');
+    varsHost.style.display = 'none';
+    varsItem.appendChild(varsHost);
+    childrenHost.appendChild(varsItem);
+
+    let varsLoaded = Array.isArray(cachedVariableMetadata);
+
+    const applyVarsExpandedState = () => {
+      varsItem.setAttribute('aria-expanded', varsExpanded ? 'true' : 'false');
+      varsHost.style.display = varsExpanded ? 'block' : 'none';
+    };
+
+    const populateVarsHost = (variables: VariableMeta[]) => {
+      varsHost.innerHTML = '';
+      updateVariableCache(variables);
+      renderVariableTable(variables);
+    };
+    if (cachedVariableMetadata) populateVarsHost(cachedVariableMetadata);
+
+    const loadVariables = async (withCover: boolean): Promise<void> => {
+      if (varsLoaded) return;
+      if (renderState.varsPrefetchPromise) {
+        if (withCover) {
+          renderState.setDatasetLoading(true);
+          try { await renderState.varsPrefetchPromise; } finally { renderState.setDatasetLoading(false); }
+        } else {
+          await renderState.varsPrefetchPromise;
+        }
+        return;
+      }
+      renderState.varsLoading = true;
+      const runner = (async () => {
+        if (withCover) renderState.setDatasetLoading(true);
+        try {
+          const metaPayload: unknown = await ipcRenderer.invoke('get-variable-metadata');
+          let variables = normalizeVariableMetadata(metaPayload);
+          if (!variables.length) {
+            const names: unknown = await ipcRenderer.invoke('get-variable-names');
+            const arr = Array.isArray(names) ? (names as string[]) : [];
+            variables = arr.map((name) => ({ name: String(name) }));
+          }
+          varsLoaded = true;
+          populateVarsHost(variables);
+          persistTreeState();
+        } catch {
+          varsHost.textContent = '';
+          renderLabelsArea(null, undefined, { error: true });
+        } finally {
+          if (withCover) renderState.setDatasetLoading(false);
+          renderState.varsLoading = false;
+          renderState.varsPrefetchPromise = null;
+        }
+      })();
+      renderState.varsPrefetchPromise = runner;
+      await runner;
+    };
+
+    const ensureVarsLoaded = async (): Promise<void> => {
+      await loadVariables(true);
+    };
+
+    const setVarsExpanded = async (nextState: boolean, skipPersist = false) => {
+      if (nextState) await ensureVarsLoaded();
+      varsExpanded = nextState;
+      applyVarsExpandedState();
+      if (!skipPersist) persistTreeState();
+    };
+
+    const toggleVars = async () => {
+      await setVarsExpanded(!varsExpanded);
+    };
+
+    indicator.addEventListener('click', (e) => {
+      e.preventDefault();
+      showDatasetView();
+    });
+    indicator.addEventListener('keydown', (e: KeyboardEvent) => {
+      if (e.key === 'Enter' || e.key === ' ') {
+        e.preventDefault();
+        showDatasetView();
+      }
+    });
+
+    arrow.addEventListener('click', (e) => { e.preventDefault(); e.stopPropagation(); toggleChildren(); });
+    arrow.addEventListener('keydown', (e: KeyboardEvent) => {
+      if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); e.stopPropagation(); toggleChildren(); }
+      if (e.key === 'ArrowRight' && !dsChildrenExpanded) { e.preventDefault(); e.stopPropagation(); toggleChildren(); }
+      if (e.key === 'ArrowLeft' && dsChildrenExpanded) { e.preventDefault(); e.stopPropagation(); toggleChildren(); }
+    });
+
+    varsRow.addEventListener('click', async (e) => {
+      e.preventDefault(); e.stopPropagation();
+      clearDatasetSelection();
+      if (clearTreeSelectionDom) clearTreeSelectionDom();
+      datasetSelectionKind = 'variable';
+      if (renderState.lastDatasetSelectedVariableGlobal) {
+        datasetSelectedVariable = renderState.lastDatasetSelectedVariableGlobal;
+        renderState.datasetSelectedVariableGlobal = renderState.lastDatasetSelectedVariableGlobal;
+      } else {
+        datasetSelectedVariable = null;
+        renderState.datasetSelectedVariableGlobal = null;
+      }
+      renderState.datasetSelectionKindGlobal = datasetSelectionKind;
+      varsItem.classList.add('is-selected');
+      showDatasetView();
+      await setVarsExpanded(true);
+      if (datasetSelectionKind === 'variable' && datasetSelectedVariable) {
+        const bodyEl = document.querySelector('.vars-table__body') as HTMLElement | null;
+        if (bodyEl) {
+          const rows = Array.from(bodyEl.querySelectorAll<HTMLElement>('.vars-table__row'));
+          rows.forEach((r) => r.classList.remove('is-selected'));
+          const rowMatch = rows.find((r) => r.dataset.varName === datasetSelectedVariable);
+          if (rowMatch) rowMatch.classList.add('is-selected');
+        }
+      }
+      persistTreeState();
+      // Enable bottom segmented button once Variables is selected
+      const statsBtn = document.getElementById('btnBottomStats') as HTMLButtonElement | null;
+      const docBtn = document.getElementById('btnBottomDoc') as HTMLButtonElement | null;
+      if (statsBtn) statsBtn.disabled = false;
+      if (docBtn) docBtn.disabled = false;
+      updateDocAddButtons();
+      // Refresh documentation UI for the currently selected doc node so global attributes (e.g., xml:lang) reflect current state
+      if (isDocTabActive()) {
+        ensureDocLayout();
+        renderDocMeta(getDocSelectedElementName() || 'var');
+      }
+    });
+
+    // No disclosure arrow handling for Variables; expansion managed via row click.
+    applyChildrenExpandedState();
+    applyVarsExpandedState();
+    if (varsExpanded) void setVarsExpanded(true, true);
+    if (datasetSelectionKind === 'variable') {
+      varsItem.classList.add('is-selected');
+      const statsBtn = document.getElementById('btnBottomStats') as HTMLButtonElement | null;
+      const docBtn = document.getElementById('btnBottomDoc') as HTMLButtonElement | null;
+      if (statsBtn) statsBtn.disabled = false;
+      if (docBtn) docBtn.disabled = false;
+    }
+    // Kick off background variable metadata load to avoid later cover flashes
+    if (!varsLoaded && !renderState.varsPrefetchPromise) {
+      void loadVariables(false);
+    }
+  } catch {}
+
+  const renderNode = (node: TreeNode): HTMLElement => {
+    const li = document.createElement('li');
+    li.className = 'tree__item';
+    li.setAttribute('role', 'treeitem');
+    li.id = `tree-${node.id}`;
+    const hasChildren = !!(node.children && node.children.length);
+    if (hasChildren) {
+      li.setAttribute('aria-expanded', expanded.has(node.id) ? 'true' : 'false');
+    }
+
+    // Roving tabindex
+    li.tabIndex = (focusedId === node.id) ? 0 : -1;
+    if (selectedId === node.id) li.classList.add('is-selected');
+
+    const row = document.createElement('div');
+    row.className = 'tree__row';
+    const disclosure = document.createElement('span');
+    disclosure.className = 'tree__disclosure' + (hasChildren ? '' : ' is-leaf');
+    const label = document.createElement('span');
+    label.className = 'tree__label';
+    const labelText = document.createElement('span');
+    labelText.className = 'tree__label-text';
+    labelText.textContent = node.label;
+    label.appendChild(labelText);
+    if (node.repeatable) label.dataset.repeatable = 'true';
+    row.appendChild(disclosure);
+    row.appendChild(label);
+    li.appendChild(row);
+
+    // Mouse interactions
+    // 1) Clicking the disclosure arrow only expands/collapses, no metadata change
+    disclosure.addEventListener('click', (e) => {
+      e.stopPropagation();
+      if (hasChildren) { toggle(node.id); rerender(); }
+    });
+
+    // 2) Clicking the label selects the node and updates metadata, without toggling
+    label.addEventListener('click', (e) => {
+      e.stopPropagation();
+      if (clearDatasetSelectionDom) clearDatasetSelectionDom();
+      focusedId = node.id;
+      selectedId = node.id;
+      rerender();
+      try { onSelect && onSelect(node.id, node.pathIdx); } catch {}
+    });
+
+    // Keyboard interactions
+    li.addEventListener('keydown', (e) => {
+      const visible = visibleNodes();
+      const idx = visible.findIndex(n => n.id === node.id);
+      if (e.key === 'ArrowDown') {
+        e.preventDefault();
+        const next = visible[idx + 1];
+        if (next) { focusedId = next.id; focusRow(next.id); }
+      } else if (e.key === 'ArrowUp') {
+        e.preventDefault();
+        const prev = visible[idx - 1];
+        if (prev) { focusedId = prev.id; focusRow(prev.id); }
+      } else if (e.key === 'ArrowRight') {
+        if (hasChildren) {
+          if (!expanded.has(node.id)) { toggle(node.id); rerender(); }
+          else { // move to first child
+            const first = node.children![0];
+            focusedId = first.id; rerender();
+          }
+        }
+      } else if (e.key === 'ArrowLeft') {
+        if (hasChildren && expanded.has(node.id)) { toggle(node.id); rerender(); }
+        else { // move to parent
+          const parentId = parentOf(node.id);
+          if (parentId) { focusedId = parentId; rerender(); }
+        }
+      } else if (e.key === 'Home') {
+        e.preventDefault();
+        const first = visible[0];
+        if (first) { focusedId = first.id; rerender(); }
+      } else if (e.key === 'End') {
+        e.preventDefault();
+        const last = visible[visible.length - 1];
+        if (last) { focusedId = last.id; rerender(); }
+      } else if (e.key === 'Enter' || e.key === ' ') {
+        e.preventDefault();
+        if (clearDatasetSelectionDom) clearDatasetSelectionDom();
+        selectedId = node.id;
+        if (hasChildren) toggle(node.id);
+        rerender();
+        try { onSelect && onSelect(node.id, node.pathIdx); } catch {}
+      }
+    });
+
+    if (hasChildren && expanded.has(node.id)) {
+      const group = document.createElement('ul');
+      group.className = 'tree__group';
+      group.setAttribute('role', 'group');
+      for (const child of node.children!) group.appendChild(renderNode(child));
+      li.appendChild(group);
+    }
+    return li;
+  };
+
+  const parentOf = (id: string): string | null => {
+    const idx = id.lastIndexOf('.');
+    return idx > 0 ? id.slice(0, idx) : null;
+  };
+
+  const toggle = (id: string) => {
+    if (expanded.has(id)) expanded.delete(id); else expanded.add(id);
+  };
+
+  const visibleNodes = (): TreeNode[] => {
+    const out: TreeNode[] = [];
+    const walk = (n: TreeNode) => {
+      out.push(n);
+      if (n.children && expanded.has(n.id)) n.children.forEach(walk);
+    };
+    walk(data);
+    return out;
+  };
+
+  const focusRow = (id: string) => {
+    const el = container.querySelector(`#tree-${CSS.escape(id)}`) as HTMLElement | null;
+    if (!el) return;
+    el.focus();
+  };
+
+  const rerender = () => {
+    root.innerHTML = '';
+    root.appendChild(renderNode(data));
+    // Save UI state for this container so remounts can restore it
+    persistTreeState();
+    // Avoid initial focus ring, but keep focus on subsequent rerenders
+    if (!firstRender) {
+      // Restore focus to the newly rendered focused node
+      setTimeout(() => focusRow(focusedId || data.id), 0);
+    }
+    firstRender = false;
+  };
+
+  rerender();
+
+}

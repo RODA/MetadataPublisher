@@ -960,7 +960,7 @@ Now their labels begin exactly where the label "Variables" begins
   text-indent: 0;
 }
 
-/* Shared custom select arrow (used via renderutils.makeSelect) */
+/* Shared custom select arrow (used via renderer helpers) */
 .custom-select {
   -webkit-appearance: none;
   -moz-appearance: none;

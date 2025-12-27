@@ -83,7 +83,6 @@
   },
   "devDependencies": {
     "@types/emscripten": "^1.41.5",
-    "@types/lodash": "^4.17.21",
     "@types/pako": "^2.0.4",
     "@types/sortablejs": "^1.15.9",
     "@types/uuid": "^10.0.0",
@@ -97,7 +96,6 @@
     "typescript": "^5.9.3"
   },
   "dependencies": {
-    "lodash": "^4.17.21",
     "pako": "^2.1.0",
     "sortablejs": "^1.15.6",
     "tippy.js": "^6.3.7",

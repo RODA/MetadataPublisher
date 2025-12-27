@@ -1,0 +1,42 @@
+import type { DocMetaContext } from './docMeta.types';
+
+export type DocTreeNode = { name: string; children?: DocTreeNode[] };
+
+export type DocTreeLocation = { parent: DocTreeNode; node: DocTreeNode; index: number };
+
+export type DocTreeContext = {
+  updateDocAddButtons: () => void;
+  formatElementLabel: (name: string) => string;
+};
+
+export type SetDocMetaContext = (context: DocMetaContext) => void;
+
+export type SetDocTreeContext = (context: DocTreeContext) => void;
+
+export type GetDocSelectedElementName = () => string | null;
+
+export type SetDocSelectedElementName = (name: string | null) => void;
+
+export type GetDocSelectedPath = () => number[] | null;
+
+export type SetDocSelectedPath = (path: number[] | null) => void;
+
+export type SetDocRepeatableElements = (elements: Record<string, unknown> | undefined) => void;
+
+export type IsRepeatable = (base: string) => boolean;
+
+export type HasDocAllowedChildren = (name: string | null) => boolean;
+
+export type GetCurrentDocTreeRoot = () => DocTreeNode;
+
+export type GetDocLocationByPath = (root: DocTreeNode, path: number[] | null) => DocTreeLocation | null;
+
+export type DeleteFromDocTreeByPath = (root: DocTreeNode, path: number[] | null) => void;
+
+export type InsertIntoDocTree = (root: DocTreeNode, parentName: string, childName: string) => void;
+
+export type AddSiblingInDocTree = (root: DocTreeNode, path: number[] | null, targetName: string) => void;
+
+export type IsDocTabActive = () => boolean;
+
+export type RenderDocTree = (root: HTMLElement | null) => void;

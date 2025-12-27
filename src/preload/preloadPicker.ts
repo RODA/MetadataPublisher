@@ -1,6 +1,6 @@
 import { contextBridge, ipcRenderer } from 'electron';
 import i18n from '../i18n';
-import { renderutils } from '../library/renderutils';
+import * as utils from '../library/utils';
 
 const I18N_BASE = __dirname;
 
@@ -42,7 +42,7 @@ const ddiApi = {
 };
 
 
-// UI logic lives here to rely on renderutils directly
+// UI logic lives here to rely on renderer directly
 type PickerAttribute = { name: string; description?: string };
 type PickerElement = {
   name: string;
@@ -260,7 +260,7 @@ window.addEventListener('DOMContentLoaded', () => {
     examples: true,
   };
 
-  const recommendedVisual = recommendedMount ? renderutils.makeCheckbox(recommendedChecked.value) : null;
+  const recommendedVisual = recommendedMount ? utils.makeCheckbox(recommendedChecked.value) : null;
   if (recommendedVisual && recommendedMount && recommendedMount.parentElement) {
     recommendedVisual.id = 'recommendedFirst';
     recommendedVisual.style.setProperty('background', 'var(--active-color)');
@@ -337,7 +337,7 @@ window.addEventListener('DOMContentLoaded', () => {
 
   const installScopeCheckbox = (key: keyof typeof scopeChecked, mount: HTMLElement | null) => {
     if (!mount) return;
-    const cb = renderutils.makeCheckbox(scopeChecked[key]);
+    const cb = utils.makeCheckbox(scopeChecked[key]);
     cb.id = `scope-${key}`;
     cb.addEventListener('click', () => toggleScope(key));
     cb.addEventListener('keydown', (ev) => {
@@ -768,7 +768,7 @@ window.addEventListener('DOMContentLoaded', () => {
 
     detailEl.querySelectorAll<HTMLElement>('.picker__attr-check[data-attr]').forEach((placeholder) => {
       const attr = placeholder.getAttribute('data-attr') || '';
-      const cb = renderutils.makeCheckbox(false);
+      const cb = utils.makeCheckbox(false);
       cb.classList.add('picker__attr-check');
       cb.setAttribute('data-attr', attr);
       const attrNorm = normalizeAttr(attr);
@@ -800,7 +800,7 @@ window.addEventListener('DOMContentLoaded', () => {
     const contentTogglePlaceholder = detailEl.querySelector('#contentToggle') as HTMLElement | null;
     if (contentTogglePlaceholder) {
       // try { console.log('[Picker] content toggle placeholder found'); } catch {}
-      const cb = renderutils.makeCheckbox(includeContent);
+      const cb = utils.makeCheckbox(includeContent);
       cb.id = 'contentToggle';
       cb.setAttribute('aria-checked', includeContent ? 'true' : 'false');
       cb.classList.add('picker__content-toggle');

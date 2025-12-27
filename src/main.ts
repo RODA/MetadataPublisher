@@ -10,9 +10,9 @@ import { execFile } from 'child_process';
 import { WebR } from "webr";
 import { ungzip } from "pako";
 import { i18n } from './i18n';
-import { utils } from './library/utils';
+import * as utils from './library/utils';
 import { settings } from './modules/settings';
-import { MountArgs } from './interfaces/main';
+import type { MountArgs } from './main.types';
 import { getOrBuildDDITree, JsonValue, DDIBundle } from './modules/dditree';
 import { resolveBundledRDir } from './modules/appPaths';
 import { NativeRWorker, NativeWorkerInitError } from './modules/nativeWorker';
@@ -704,6 +704,16 @@ function createMainWindow() {
 
     if (development) {
         mainWindow.webContents.openDevTools();
+        // Ensure focus returns to the main window after DevTools opens
+        try {
+            setTimeout(() => {
+                try {
+                    if (mainWindow && !mainWindow.isDestroyed()) {
+                        mainWindow.focus();
+                    }
+                } catch {}
+            }, 400);
+        } catch {}
     }
 
     windowid.mainWindow = mainWindow.id;

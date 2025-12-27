@@ -1,10 +1,10 @@
 // encapsulation
 
 import { ipcRenderer } from 'electron';
-import { Communications } from '../interfaces/coms';
+import type { Communications } from './coms.types';
 import { EventEmitter } from 'events';
-// import { utils } from '../library/utils';
-// import { renderutils } from '../library/renderutils';
+// import * as utils from '../library/utils';
+// import * as renderer from '../library/renderer';
 
 
 const messenger = new EventEmitter();

@@ -1,0 +1,2136 @@
+import * as path from 'path';
+import { ipcRenderer } from 'electron';
+import { i18n } from '../../../i18n';
+import { coms } from '../../../modules/coms';
+import { cover } from '../../../modules/cover';
+import type * as DocMetaTypes from '../docMeta.types';
+import type * as DocTreeTypes from '../docTree.types';
+import * as utils from '../../utils';
+import { I18N_BASE } from '../constants';
+import { applyDatasetToolbarState, hideDatasetView } from '../dataset';
+import {
+  applyFontScale,
+  ensureDocLayout,
+  FONT_SCALE_STEP,
+  getFontScale,
+  getToolbarButtons,
+  isDocLayoutInitialized,
+  loadFontScale,
+  renderDocPlaceholder,
+  resetDocLayout
+} from '../docLayout';
+import {
+  addSiblingInDocTree,
+  deleteFromDocTreeByPath,
+  getCurrentDocTreeRoot,
+  getDocLocationByPath,
+  getDocSelectedElementName,
+  getDocSelectedPath,
+  isDocTabActive,
+  isRepeatable,
+  renderDocTree,
+  setDocMetaContext,
+  setDocRepeatableElements,
+  setDocSelectedPath,
+  setDocSelectedElementName,
+  setDocTreeContext,
+} from '../docTree';
+import { renderDocMeta } from '../docMeta';
+import { renderLabelsArea } from '../labels';
+import { renderState, type MetaUiState } from '../state';
+import { renderStatsArea } from '../stats';
+import { normalizeName, prettyXmlExample } from '../shared';
+import { initLeafBottomSplitter, initLeafSplitter } from '../splitters';
+import { adjustExpandedAfterDeletion, mountAriaTree, treeUiState } from './ariaTree';
+import { updateDocAddButtons } from './toolbar';
+import type {
+  ElementsIndex,
+  InitTree,
+  JsonValue,
+  LabelMode,
+  NormNode,
+  RawElements,
+  TreeNode
+} from './tree.types';
+
+function normToTree(
+  node: NormNode,
+  elements: ElementsIndex,
+  mode: LabelMode,
+  idPrefix = 'root',
+  pathIdx: number[] = [],
+): TreeNode {
+  const name = node.name || 'node';
+  const title = elements?.[normalizeName(name)];
+  const label = mode === 'name' ? name : mode === 'title' ? (title || name) : (title ? `${name}: ${title}` : name);
+  const kids = Array.isArray(node.children) ? node.children : [];
+  const repeatable = isRepeatable(normalizeName(name));
+  if (!kids.length) return { id: idPrefix, label, pathIdx, name, repeatable };
+  const children = kids.map((child, idx) => normToTree(child, elements, mode, `${idPrefix}.${idx}`, pathIdx.concat([idx])));
+  return { id: idPrefix, label, pathIdx, name, repeatable, children };
+}
+
+export const initTree: InitTree = () => {
+  const container = document.querySelector('.tree-wrapper') as HTMLElement | null;
+  if (!container) return;
+  renderState.metaArea = document.querySelector('.metadata-area') as HTMLElement | null;
+  const contentArea = document.querySelector('.content') as HTMLElement | null;
+  renderState.metaContent = document.querySelector('.meta-content') as HTMLElement | null;
+  let lastTreeData: TreeNode | null = null;
+  renderState.setDatasetLoading = (visible: boolean) => {
+    if (visible) cover.addCover(i18n.t('page.metadata.reading'));
+    else cover.removeCover();
+  };
+  renderState.labelsArea = document.getElementById('labelsArea') as HTMLElement | null;
+  renderState.statsArea = document.getElementById('statsArea') as HTMLElement | null;
+  renderState.docArea = document.getElementById('docArea') as HTMLElement | null;
+  const statsAreaEl = renderState.statsArea;
+  const docAreaEl = renderState.docArea;
+  if (statsAreaEl && docAreaEl) {
+    // Default: Statistics view active in bottom pane
+    statsAreaEl.classList.add('is-active');
+    docAreaEl.classList.remove('is-active');
+    const statsBtnInit = document.getElementById('btnBottomStats') as HTMLButtonElement | null;
+    const docBtnInit = document.getElementById('btnBottomDoc') as HTMLButtonElement | null;
+    if (statsBtnInit) statsBtnInit.classList.add('is-active');
+    if (docBtnInit) docBtnInit.classList.remove('is-active');
+  }
+  const dropTarget = document.getElementById('dropArea') as HTMLElement | null;
+  const topToolbar = document.getElementById('toolbar') as HTMLElement | null;
+  // Slot inside top toolbar to host context controls
+  let controlsSlot: HTMLElement | null = null;
+
+  const updateToolbarButtons = (codebookLoaded: boolean) => {
+    const { addElement, addChild, addSibling, deleteNode, ctrlButtons } = getToolbarButtons();
+    const canInteract = codebookLoaded && !!state.selectedId;
+    const disableAll = () => {
+      ctrlButtons.forEach((b) => { b.disabled = true; });
+      [addElement, addChild, addSibling].forEach((b) => { if (b) b.disabled = true; });
+    };
+    if (!codebookLoaded || !canInteract) {
+      disableAll();
+      return;
+    }
+    ctrlButtons.forEach((b) => { b.disabled = false; });
+    [addElement, addChild, addSibling].forEach((b) => { if (b) b.disabled = false; });
+    const selectedIsRoot = (state.selectedId === 'root');
+    let selectedRepeatable = true;
+    let hasAllowedChildren = true;
+    try {
+      if (state.treeRoot && state.selectedPath) {
+        const resolved = resolveNormPath(state.treeRoot, state.selectedPath.length ? state.selectedPath : []);
+        if (resolved?.node?.name) {
+          const baseName = String(resolved.node.name);
+          selectedRepeatable = isRepeatable(normalizeName(baseName));
+          const allowedKids = allowedChildrenFor(baseName);
+          hasAllowedChildren = Array.isArray(allowedKids) && allowedKids.length > 0;
+        }
+      }
+    } catch {}
+    if (addChild) addChild.disabled = addChild.disabled || !hasAllowedChildren;
+    if (addSibling) addSibling.disabled = addSibling.disabled || selectedIsRoot || !selectedRepeatable;
+    if (deleteNode) deleteNode.disabled = deleteNode.disabled || selectedIsRoot;
+  };
+
+  loadFontScale();
+  ipcRenderer.on('fontScaleChanged', (_e, scale: unknown) => {
+    const n = typeof scale === 'number' ? scale : Number(scale);
+    if (!Number.isFinite(n)) return;
+    applyFontScale(n, { persist: false });
+  });
+  if (topToolbar) {
+    controlsSlot = topToolbar.querySelector('.tree-controls') as HTMLElement | null;
+    if (!controlsSlot) {
+      controlsSlot = document.createElement('div');
+      controlsSlot.className = 'tree-controls';
+      topToolbar.appendChild(controlsSlot);
+    }
+
+    // Add group with label "Add:" and four buttons
+    let addGroup = topToolbar.querySelector('.toolbar-add-group') as HTMLDivElement | null;
+    if (!addGroup) {
+      addGroup = document.createElement('div');
+      addGroup.className = 'toolbar-add-group';
+      const addLabel = document.createElement('span');
+      addLabel.className = 'toolbar-add-label';
+      addLabel.setAttribute('data-i18n', 'toolbar.addLabel');
+      addLabel.textContent = i18n.t('toolbar.addLabel');
+      addGroup.appendChild(addLabel);
+      topToolbar.appendChild(addGroup);
+    }
+
+    let addBtn = topToolbar.querySelector('#btnAddElement') as HTMLButtonElement | null;
+    if (!addBtn) {
+      addBtn = document.createElement('button');
+      addBtn.id = 'btnAddElement';
+      addBtn.type = 'button';
+      addBtn.className = 'toolbar-btn-wide';
+      addGroup.appendChild(addBtn);
+    }
+    addBtn.textContent = i18n.t('toolbar.addElement');
+    addBtn.title = i18n.t('toolbar.addElement');
+    addBtn.setAttribute('data-i18n', 'toolbar.addElement');
+    addBtn.disabled = true;
+    addBtn.addEventListener('click', () => {
+      const inVariables = renderState.datasetSelectionKindGlobal === 'variable' && !!renderState.datasetSelectedVariableGlobal;
+      if (inVariables && isDocTabActive()) {
+        const names = allowedSubtreeFor('var');
+        coms.sendTo('main', 'openPicker', {
+          mode: 'docChildren',
+          root: 'var',
+          children: names,
+        });
+        return;
+      }
+      coms.sendTo('main', 'openPicker');
+    });
+    // Mode buttons (placeholders)
+    const modeButtons: Array<{ id: string; label: string; title: string; i18nKey: string }> = [
+      { id: 'btnAddChild', label: 'Child', title: 'Add child', i18nKey: 'toolbar.addChild' },
+      { id: 'btnAddSibling', label: 'Sibling', title: 'Add sibling', i18nKey: 'toolbar.addSibling' },
+    ];
+    modeButtons.forEach((def) => {
+      let btn = topToolbar.querySelector(`#${def.id}`) as HTMLButtonElement | null;
+      const label = i18n.t(def.i18nKey as any);
+      if (!btn) {
+        btn = document.createElement('button');
+        btn.id = def.id;
+        btn.type = 'button';
+        btn.className = 'toolbar-btn-wide';
+        btn.disabled = true;
+        addGroup.appendChild(btn);
+      }
+      btn.textContent = label;
+      btn.title = label;
+      btn.setAttribute('data-i18n', def.i18nKey);
+    });
+
+    // Bottom pane mode toggle (Statistics / Documentation)
+    let bottomGroup = topToolbar.querySelector('.toolbar-bottom-group') as HTMLDivElement | null;
+    if (!bottomGroup) {
+      bottomGroup = document.createElement('div');
+      bottomGroup.className = 'toolbar-bottom-group';
+      topToolbar.appendChild(bottomGroup);
+    }
+    let bottomToggle = bottomGroup.querySelector('.toolbar-bottom-toggle') as HTMLDivElement | null;
+    if (!bottomToggle) {
+      bottomToggle = document.createElement('div');
+      bottomToggle.className = 'toolbar-bottom-toggle';
+      bottomGroup.appendChild(bottomToggle);
+    }
+    const statsBtnExisting = topToolbar.querySelector('#btnBottomStats') as HTMLButtonElement | null;
+    let statsBtn = statsBtnExisting;
+    if (!statsBtn) {
+      statsBtn = document.createElement('button');
+      statsBtn.id = 'btnBottomStats';
+      statsBtn.type = 'button';
+      statsBtn.className = 'toolbar-bottom-segment is-active';
+      statsBtn.disabled = true;
+      bottomToggle.appendChild(statsBtn);
+    }
+    statsBtn.setAttribute('data-i18n', 'page.bottom.tabs.stats');
+    statsBtn.textContent = i18n.t('page.bottom.tabs.stats');
+    statsBtn.title = statsBtn.textContent;
+    const docBtnExisting = topToolbar.querySelector('#btnBottomDoc') as HTMLButtonElement | null;
+    let docBtn = docBtnExisting;
+    if (!docBtn) {
+      docBtn = document.createElement('button');
+      docBtn.id = 'btnBottomDoc';
+      docBtn.type = 'button';
+      docBtn.className = 'toolbar-bottom-segment';
+      docBtn.disabled = true;
+      bottomToggle.appendChild(docBtn);
+    }
+    docBtn.setAttribute('data-i18n', 'page.bottom.tabs.doc');
+    docBtn.textContent = i18n.t('page.bottom.tabs.doc');
+    docBtn.title = docBtn.textContent;
+
+    // Ensure both halves reserve space for the longer label
+    try {
+      const statsWidth = statsBtn.getBoundingClientRect().width || statsBtn.offsetWidth || 0;
+      const docWidth = docBtn.getBoundingClientRect().width || docBtn.offsetWidth || 0;
+      const maxWidth = Math.max(statsWidth, docWidth);
+      if (maxWidth > 0) {
+        statsBtn.style.minWidth = `${maxWidth}px`;
+        docBtn.style.minWidth = `${maxWidth}px`;
+      }
+    } catch {}
+
+    // Wire segmented button behavior once
+    if (statsBtn && !statsBtn.dataset.wired) {
+      statsBtn.dataset.wired = 'true';
+      statsBtn.addEventListener('click', () => {
+        if (statsBtn?.disabled) return;
+        const statsAreaEl = document.getElementById('statsArea') as HTMLElement | null;
+        const docAreaEl = document.getElementById('docArea') as HTMLElement | null;
+        if (!statsAreaEl || !docAreaEl) return;
+        statsAreaEl.classList.add('is-active');
+        docAreaEl.classList.remove('is-active');
+        statsBtn.classList.add('is-active');
+        docBtn?.classList.remove('is-active');
+        // Leaving Documentation view – disable Element/Child/Sibling in toolbar
+        updateDocAddButtons();
+      });
+    }
+    if (docBtn && !docBtn.dataset.wired) {
+      docBtn.dataset.wired = 'true';
+      docBtn.addEventListener('click', () => {
+        if (docBtn?.disabled) return;
+        const statsAreaEl = document.getElementById('statsArea') as HTMLElement | null;
+        const docAreaEl = document.getElementById('docArea') as HTMLElement | null;
+        if (!statsAreaEl || !docAreaEl) return;
+        statsAreaEl.classList.remove('is-active');
+        docAreaEl.classList.add('is-active');
+        docBtn.classList.add('is-active');
+        statsBtn?.classList.remove('is-active');
+        if (renderState.statsState.currentVar) {
+          ensureDocLayout();
+        } else {
+          renderDocPlaceholder();
+        }
+        if (renderState.datasetSelectionKindGlobal === 'variable' && renderState.datasetSelectedVariableGlobal) {
+          try { coms.send('docVarChanged'); } catch {}
+        }
+        updateDocAddButtons();
+      });
+    }
+
+    const fontControls = document.createElement('div');
+    const makeFontButton = (text: string, title: string, delta: number) => {
+      const btn = document.createElement('button');
+      btn.type = 'button';
+      btn.className = 'toolbar-btn-square';
+      btn.textContent = text;
+      btn.title = title;
+      btn.addEventListener('click', () => applyFontScale(getFontScale() + delta, { persist: true }));
+      return btn;
+    };
+    fontControls.appendChild(makeFontButton('A-', 'Decrease font size', -FONT_SCALE_STEP));
+
+    fontControls.className = 'font-zoom';
+    const fontScaleLabel = document.createElement('span');
+    fontScaleLabel.className = 'font-zoom__label';
+    fontControls.appendChild(fontScaleLabel);
+
+    fontControls.appendChild(makeFontButton('A+', 'Increase font size', FONT_SCALE_STEP));
+    topToolbar.appendChild(fontControls);
+    applyFontScale(getFontScale(), { persist: false });
+
+    // Ensure core tree control buttons exist (+, -, up, down)
+    const ensureCtrlButton = (id: string, label: string, title: string, onClick: () => void) => {
+      let btn = controlsSlot?.querySelector(`#${id}`) as HTMLButtonElement | null;
+      if (!btn) {
+        btn = document.createElement('button');
+        btn.id = id;
+        btn.type = 'button';
+        btn.textContent = label;
+        btn.title = title;
+        btn.disabled = true;
+        btn.addEventListener('click', onClick);
+        controlsSlot?.appendChild(btn);
+      }
+    };
+
+    // Helpers for expand/collapse/select navigation
+    const flattenIds = (node: TreeNode | null): string[] => {
+      if (!node) return [];
+      const out: string[] = [];
+      const visit = (n: TreeNode) => {
+        out.push(n.id);
+        if (n.children) n.children.forEach(visit);
+      };
+      visit(node);
+      return out;
+    };
+
+    const refreshTreeUi = () => {
+      if (!container || !lastTreeData) return;
+      mountAriaTree(container, lastTreeData, handleTreeSelect, state.selectedId || undefined, treeMountOptions());
+    };
+
+    ensureCtrlButton('btnCollapseAll', '−', 'Collapse all', () => {
+      if (!container || !lastTreeData) return;
+      const prev = treeUiState.get(container);
+      treeUiState.set(container, {
+        expanded: new Set(['root']),
+        focusedId: prev?.focusedId ?? 'root',
+        selectedId: prev?.selectedId ?? 'root',
+        dataset: prev?.dataset,
+      });
+      state.selectedId = 'root';
+      state.selectedPath = [];
+      refreshTreeUi();
+      renderMetadata();
+    });
+
+    ensureCtrlButton('btnSelectUp', '↑', 'Select previous', () => {
+      if (!container || !lastTreeData) return;
+      const ids = flattenIds(lastTreeData);
+      const idx = ids.indexOf(state.selectedId || 'root');
+      const prevId = idx > 0 ? ids[idx - 1] : ids[0];
+      if (!prevId) return;
+      state.selectedId = prevId;
+      state.selectedPath = idToPath(prevId);
+      const snap = treeUiState.get(container);
+      treeUiState.set(container, {
+        expanded: snap?.expanded ?? new Set(['root']),
+        focusedId: prevId,
+        selectedId: prevId,
+        dataset: snap?.dataset,
+      });
+      refreshTreeUi();
+      renderMetadata();
+    });
+
+    ensureCtrlButton('btnSelectDown', '↓', 'Select next', () => {
+      if (!container || !lastTreeData) return;
+      const ids = flattenIds(lastTreeData);
+      const idx = ids.indexOf(state.selectedId || 'root');
+      const nextId = idx >= 0 && idx < ids.length - 1 ? ids[idx + 1] : ids[ids.length - 1];
+      if (!nextId) return;
+      state.selectedId = nextId;
+      state.selectedPath = idToPath(nextId);
+      const snap = treeUiState.get(container);
+      treeUiState.set(container, {
+        expanded: snap?.expanded ?? new Set(['root']),
+        focusedId: nextId,
+        selectedId: nextId,
+        dataset: snap?.dataset,
+      });
+      refreshTreeUi();
+      renderMetadata();
+    });
+
+    const addChildBtn = topToolbar.querySelector('#btnAddChild') as HTMLButtonElement | null;
+    if (addChildBtn && !addChildBtn.dataset.wired) {
+      addChildBtn.dataset.wired = 'true';
+      addChildBtn.addEventListener('click', () => {
+        const inVariables = renderState.datasetSelectionKindGlobal === 'variable' && !!renderState.datasetSelectedVariableGlobal;
+        if (inVariables && isDocTabActive()) {
+          // Documentation mode: show only valid children of the selected docTree element
+          const parentName = getDocSelectedElementName() || 'var';
+          const childrenNames = allowedChildrenFor(parentName);
+          coms.sendTo('main', 'openPicker', {
+            mode: 'docChildren',
+            root: 'var',
+            children: childrenNames,
+          });
+          return;
+        }
+        flushActiveInput();
+        const node = getSelectedNode();
+        const children = allowedChildrenFor(node?.name);
+        let parentPath: string[] | null = null;
+        try {
+          if (state.treeRoot && state.selectedPath) {
+            const resolved = resolveNormPath(state.treeRoot, state.selectedPath.length ? state.selectedPath : []);
+            parentPath = Array.isArray(resolved?.namePath) ? resolved!.namePath as string[] : null;
+          }
+        } catch {}
+        coms.sendTo('main', 'openPicker', {
+          mode: 'children',
+          parent: node?.name ?? null,
+          parentPath,
+          children,
+          allowExisting: false,
+        });
+      });
+    }
+    // Wire Add sibling button to duplicate selected node as sibling (handled in main)
+    const addSiblingBtn = topToolbar.querySelector('#btnAddSibling') as HTMLButtonElement | null;
+    if (addSiblingBtn) {
+      addSiblingBtn.addEventListener('click', async () => {
+        const inVariables = renderState.datasetSelectionKindGlobal === 'variable' && !!renderState.datasetSelectedVariableGlobal;
+        if (inVariables && isDocTabActive()) {
+          const selectedName = getDocSelectedElementName();
+          const selectedPath = getDocSelectedPath();
+          if (!selectedName || !selectedPath || !selectedPath.length) return;
+          const rootNode = getCurrentDocTreeRoot();
+          addSiblingInDocTree(rootNode, selectedPath, selectedName);
+          const docTreeArea = document.getElementById('docTreeArea') as HTMLElement | null;
+          if (docTreeArea) renderDocTree(docTreeArea);
+          renderDocMeta(selectedName);
+          updateDocAddButtons();
+          return;
+        }
+        const path = idToPath(state.selectedId);
+        if (!path || path.length === 0) return;
+        try {
+          await ipcRenderer.invoke('add-sibling-node', path);
+        } catch {}
+      });
+    }
+  }
+  applyDatasetToolbarState();
+  renderLabelsArea(null, undefined);
+  renderStatsArea(null, undefined);
+
+
+  function resolveNormPath(root: NormNode, path: number[]): { parent: NormNode | null; index: number; node: NormNode; namePath: string[] } | null {
+    let parent: NormNode | null = null;
+    let cur: NormNode = root;
+    const names: string[] = [cur.name || 'root'];
+    if (!path.length) return { parent: null, index: -1, node: cur, namePath: names };
+    for (let i = 0; i < path.length; i++) {
+      parent = cur;
+      const arr = Array.isArray(parent.children) ? parent.children : [];
+      const idx = path[i];
+      if (idx < 0 || idx >= arr.length) return null;
+      cur = arr[idx];
+      names.push(cur.name || `#${idx}`);
+    }
+    return { parent, index: path[path.length - 1], node: cur, namePath: names };
+  }
+
+  const idToPath = (id: string | null): number[] => {
+    if (!id) return [];
+    const parts = id.split('.').slice(1);
+    const out: number[] = [];
+    for (const p of parts) {
+      const n = parseInt(p, 10);
+      if (!Number.isNaN(n)) out.push(n);
+    }
+    return out;
+  };
+
+  const buildIdFromPath = (path: number[]): string => (path.length ? `root.${path.join('.')}` : 'root');
+
+  function siblingOrder(parent: any, base: string): number[] {
+    if (!parent || !Array.isArray(parent.children)) return [];
+    const out: number[] = [];
+    for (let i = 0; i < parent.children.length; i++) {
+      if (normalizeName(String(parent.children[i]?.name)) === normalizeName(base)) out.push(i);
+    }
+    return out;
+  }
+
+  function swapChildren(parent: any, a: number, b: number) {
+    if (!parent || !parent.children) return;
+    const tmp = parent.children[a]; parent.children[a] = parent.children[b]; parent.children[b] = tmp;
+  }
+
+  function createNormElement(base: string): any {
+    const elMeta = (state.rawElements as any)?.[base] ?? (state.rawElements as any)?.[normalizeName(base)];
+    const hasChildren = (() => {
+      if (!elMeta || typeof elMeta !== 'object') return false;
+      const c = (elMeta as any).children ?? (elMeta as any).subelements ?? (elMeta as any).elements;
+      if (!c) return false;
+      if (Array.isArray(c)) return c.length > 0;
+      if (typeof c === 'object') return Object.keys(c).length > 0;
+      return Boolean(c);
+    })();
+    return hasChildren ? { name: base, children: [] } : { name: base, value: '' };
+  }
+
+  const state = {
+    mode: 'both' as LabelMode,
+    elements: undefined as ElementsIndex,
+    rawElements: undefined as RawElements,
+    monolang: false,
+    globalAttributes: undefined as Record<string, any> | undefined,
+    lastPayload: null as JsonValue | null,
+    treeRoot: null as NormNode | null,
+    selectedId: 'root' as string | null,
+    selectedPath: [] as number[],
+    datasetMissing: false,
+    datasetSelectionKind: null as 'editor' | 'variable' | null,
+    datasetSelectedVariable: null as string | null,
+  };
+
+  const clearTreeState = () => {
+    state.selectedId = null;
+    state.selectedPath = [];
+    updateToolbarButtons(true);
+  };
+
+  const treeMountOptions = () => ({
+    datasetMissing: state.datasetMissing,
+    onTreeSelectionCleared: clearTreeState,
+  });
+
+  const extractTitleFromMeta = (meta: any): string | undefined => {
+    if (!meta) return undefined;
+    if (typeof meta === 'string') return meta;
+    if (typeof meta === 'object') {
+      const candidate = meta.title ?? meta.Title ?? meta.label ?? meta.Label;
+      if (typeof candidate === 'string') return String(candidate);
+    }
+    return undefined;
+  };
+
+  const localizedCodebookTitle = (elementName: string, fallback?: string): string | undefined => {
+    const normalized = normalizeName(elementName);
+    const key = `codebook.${normalized}`;
+    try {
+      const localized = i18n.t(key, undefined, I18N_BASE);
+      if (localized && localized !== key) return localized;
+    } catch {}
+    return fallback;
+  };
+
+  const rebuildElementTitles = () => {
+    if (!state.rawElements) {
+      state.elements = undefined;
+      return;
+    }
+    const titles: { [k: string]: string } = {};
+    const flat = state.rawElements as Record<string, any>;
+    for (const [key, meta] of Object.entries(flat)) {
+      const fallback = extractTitleFromMeta(meta);
+      const translated = localizedCodebookTitle(key, fallback);
+      if (translated) titles[normalizeName(key)] = translated;
+    }
+    state.elements = titles;
+  };
+
+  const formatElementLabel = (name: string): string => {
+    const title = state.elements?.[normalizeName(name)];
+    const mode = state.mode;
+    if (mode === 'name') return name;
+    if (mode === 'title') return title || name;
+    return title ? `${name}: ${title}` : name;
+  };
+
+  const rerenderTreeWithElements = (preserveTreeState = true) => {
+    if (!state.treeRoot) return;
+    const treeData = normToTree(state.treeRoot, state.elements, state.mode, 'root', []);
+    if (!preserveTreeState) treeUiState.delete(container);
+    mountAriaTree(container, treeData, handleTreeSelect, state.selectedId || undefined, treeMountOptions());
+    renderMetadata();
+  };
+
+  const getSelectedNode = (): NormNode | null => {
+    if (!state.treeRoot || !state.selectedId) return null;
+    const keyPath = state.selectedPath.length ? [...state.selectedPath] : idToPath(state.selectedId);
+    const resolved = resolveNormPath(state.treeRoot, keyPath);
+    return resolved?.node ?? null;
+  };
+
+  const allowedChildrenFor = (name?: string | null): string[] => {
+    if (!name || !state.rawElements) return [];
+    const norm = normalizeName(name);
+    const meta = (state.rawElements as any)[norm] ?? (state.rawElements as any)[name];
+    if (!meta || typeof meta !== 'object') return [];
+    const rawChildren = (meta as any).children ?? (meta as any).subelements ?? (meta as any).elements;
+    if (!rawChildren) return [];
+    if (Array.isArray(rawChildren)) {
+      return rawChildren.map((c) => String((c as any)?.name ?? c)).filter(Boolean);
+    }
+    if (typeof rawChildren === 'object') {
+      const names: string[] = [];
+      Object.values(rawChildren).forEach((group: any) => {
+        if (Array.isArray(group)) {
+          group.forEach((c) => {
+            const nm = (c && typeof c === 'object' && 'name' in c) ? (c as any).name : c;
+            if (typeof nm === 'string' && nm) names.push(nm);
+          });
+        } else if (group && typeof group === 'object' && 'name' in group && typeof (group as any).name === 'string') {
+          names.push((group as any).name as string);
+        } else if (typeof group === 'string' && group) {
+          names.push(group);
+        }
+      });
+      return names;
+    }
+    return [];
+  };
+
+  const allowedSubtreeFor = (rootName: string): string[] => {
+    if (!rootName || !state.rawElements) return [];
+    const seen = new Set<string>();
+    const queue: string[] = [rootName];
+    while (queue.length) {
+      const current = queue.shift() as string;
+      const norm = normalizeName(current);
+      if (seen.has(norm)) continue;
+      seen.add(norm);
+      const children = allowedChildrenFor(current);
+      children.forEach((child) => {
+        const childNorm = normalizeName(child);
+        if (!seen.has(childNorm)) queue.push(child);
+      });
+    }
+    seen.delete(normalizeName(rootName));
+    return Array.from(seen);
+  };
+
+  const getElementMeta = (name?: string | null): any | null => {
+    if (!name || !state.rawElements) return null;
+    const norm = normalizeName(name);
+    return (state.rawElements as any)[norm] ?? (state.rawElements as any)[name] ?? null;
+  };
+
+  const getGlobalAttributeSpecsBase = (): DocMetaTypes.AttributeSpec[] => {
+    const meta = state.globalAttributes;
+    if (!meta || typeof meta !== 'object') return [];
+    const out: DocMetaTypes.AttributeSpec[] = [];
+    for (const [k, v] of Object.entries(meta as Record<string, unknown>)) {
+      const spec = buildAttributeSpec(k, v);
+      if (spec) out.push(spec);
+    }
+    return out;
+  };
+
+  const getGlobalAttributeSpecs = (): DocMetaTypes.AttributeSpec[] => {
+    const out = getGlobalAttributeSpecsBase();
+    // In monolingual mode, suppress global xml:lang – only root codeBook owns it
+    if (state.monolang) {
+      return out.filter((attr) => normalizeAttrName(attr.name) !== normalizeAttrName('xml:lang'));
+    }
+    return out;
+  };
+
+  const getDocGlobalAttributeSpecs = (): DocMetaTypes.AttributeSpec[] => {
+    // Use the same monolingual-aware logic as the main tree,
+    // so xml:lang is only available when the document is truly
+    // multi-language (root codeBook has no xml:lang).
+    return getGlobalAttributeSpecs();
+  };
+
+  const getElementLabel = (name?: string | null): string => {
+    if (!name) return '';
+    const norm = normalizeName(name);
+    return state.elements?.[norm] || name;
+  };
+
+  const flushActiveInput = () => {
+    const active = document.activeElement as HTMLElement | null;
+    if (active) {
+      try { active.dispatchEvent(new Event('change', { bubbles: true })); } catch {}
+      try { active.blur(); } catch {}
+    }
+  };
+
+  const normalizeAttrName = (name: string): string => {
+    const lower = name.toLowerCase();
+    if (lower === 'xmlang' || lower === 'xml:lang') return 'xml:lang';
+    if (lower === 'xsi:schemalocation' || lower === 'schemalocation') return 'schemalocation';
+    return lower.replace(/[^a-z0-9]+/gi, '');
+  };
+
+  const flattenAttributeText = (value: unknown): string => {
+    if (typeof value === 'string') return value;
+    if (Array.isArray(value)) return value.map(flattenAttributeText).join(' ');
+    if (value === null || value === undefined) return '';
+    return String(value);
+  };
+
+  const normalizeAttributeValues = (value: unknown): string[] | undefined => {
+    if (Array.isArray(value)) {
+      const out = value.map((entry) => String(entry).trim()).filter(Boolean);
+      return out.length ? out : undefined;
+    }
+    if (value === null || value === undefined) return undefined;
+    const text = String(value).trim();
+    return text ? [text] : undefined;
+  };
+
+  const normalizeAttributeDefault = (value: unknown): string | undefined => {
+    if (value === null || value === undefined) return undefined;
+    const text = String(value).trim();
+    return text ? text : undefined;
+  };
+
+  const buildAttributeSpec = (name: string, raw: unknown): DocMetaTypes.AttributeSpec | null => {
+    const trimmed = String(name || '').trim();
+    if (!trimmed) return null;
+    const def = raw && typeof raw === 'object' ? (raw as Record<string, unknown>) : {};
+    const description = flattenAttributeText((def as any).description ?? (def as any).label ?? '');
+    const values = normalizeAttributeValues((def as any).values);
+    const defaultValue = normalizeAttributeDefault((def as any).default);
+    return {
+      name: trimmed,
+      description,
+      values,
+      default: defaultValue,
+    };
+  };
+
+  const resolveAttributeDefault = (spec?: DocMetaTypes.AttributeSpec | null): string => {
+    if (!spec) return '';
+    if (spec.default) return spec.default;
+    if (spec.values && spec.values.length) return spec.values[0];
+    return '';
+  };
+
+  const docHasXmlLangAttr = (): boolean => {
+    const isXmlLang = (k: string) => normalizeAttrName(k) === normalizeAttrName('xml:lang');
+    return Object.values(renderState.docMetaStateByVariable).some((bucket) =>
+      Object.values(bucket).some((state) =>
+        Object.entries(state.attrs || {}).some(
+          ([name, val]) => isXmlLang(name) && val?.enabled && !!val?.value?.trim()
+        )
+      )
+    );
+  };
+
+  const clearDocXmlLangAttrs = () => {
+    const isXmlLang = (k: string) => normalizeAttrName(k) === normalizeAttrName('xml:lang');
+    Object.values(renderState.docMetaStateByVariable).forEach((bucket) => {
+      Object.values(bucket).forEach((state) => {
+        Object.keys(state.attrs || {}).forEach((name) => {
+          if (isXmlLang(name)) {
+            delete state.attrs[name];
+          }
+        });
+      });
+    });
+  };
+
+  const findExistingAttrKey = (attrs: Record<string, unknown>, specName: string): string | null => {
+    const targetNorm = normalizeAttrName(specName);
+    let exact: string | null = null;
+    let normalizedMatch: string | null = null;
+    for (const key of Object.keys(attrs)) {
+      if (key === specName) {
+        exact = key;
+        break;
+      }
+      if (!normalizedMatch && normalizeAttrName(key) === targetNorm) {
+        normalizedMatch = key;
+      }
+    }
+    return exact ?? normalizedMatch;
+  };
+
+  const allowedAttributesFor = (name?: string | null): DocMetaTypes.AttributeSpec[] => {
+    const meta = getElementMeta(name);
+    if (!meta || typeof meta !== 'object') return [];
+    const attrs = (meta as any).attributes;
+    if (!attrs) return [];
+    if (Array.isArray(attrs)) {
+      return attrs.map((a) => {
+        if (typeof a === 'string') return buildAttributeSpec(a, {});
+        const rawName = String((a as any)?.name ?? (a as any)?.Name ?? '').trim();
+        const specName = rawName || (typeof a === 'string' ? a : '');
+        return specName ? buildAttributeSpec(specName, a) : null;
+      }).filter(Boolean) as DocMetaTypes.AttributeSpec[];
+    }
+    if (typeof attrs === 'object') {
+      return Object.entries(attrs)
+        .map(([k, v]) => buildAttributeSpec(k, v))
+        .filter(Boolean) as DocMetaTypes.AttributeSpec[];
+    }
+    return [];
+  };
+
+  setDocTreeContext({
+    updateDocAddButtons,
+    formatElementLabel,
+  });
+
+  setDocMetaContext({
+    getElementMeta,
+    i18n,
+    getDatasetSelectionKind: () => renderState.datasetSelectionKindGlobal,
+    getDatasetSelectedVariable: () => renderState.datasetSelectedVariableGlobal,
+    docMetaStateByVariable: renderState.docMetaStateByVariable,
+    allowedAttributesFor,
+    getDocGlobalAttributeSpecs,
+    normalizeAttrName,
+    resolveAttributeDefault,
+  });
+
+  const isDataDscrName = (name?: string | null): boolean => {
+    if (!name) return false;
+    return normalizeName(String(name)).toLowerCase() === 'datadscr';
+  };
+
+  const handleTreeSelect = (nodeId: string, pathIdx?: number[]) => {
+    const targetPath = pathIdx && pathIdx.length ? [...pathIdx] : idToPath(nodeId);
+    // Update selection state
+    const prevSelected = state.selectedId;
+    state.selectedId = nodeId;
+    state.selectedPath = targetPath;
+    updateToolbarButtons(true);
+    // When browsing the Codebook tree, bottom Stats/Doc toggle is not applicable
+    const statsBtn = document.getElementById('btnBottomStats') as HTMLButtonElement | null;
+    const docBtn = document.getElementById('btnBottomDoc') as HTMLButtonElement | null;
+    if (statsBtn) statsBtn.disabled = true;
+    if (docBtn) docBtn.disabled = true;
+    // When a tree node is selected, ensure dataset view is hidden
+    const contentArea = document.querySelector('.content') as HTMLElement | null;
+    const wasDataset = !!contentArea?.classList.contains('dataset-view');
+    hideDatasetView();
+    // If we were just leaving dataset view and selection didn't change,
+    // avoid re-rendering metadata to prevent visible delay.
+    if (wasDataset && prevSelected === nodeId) return;
+    renderMetadata();
+  };
+
+  let metadataRenderFrame: number | null = null;
+  let metadataCoverActive = false;
+
+  const cancelPendingMetadataRender = () => {
+    if (metadataRenderFrame !== null) {
+      window.cancelAnimationFrame(metadataRenderFrame);
+      metadataRenderFrame = null;
+    }
+  };
+
+  const ensureMetadataCover = () => {
+    if (!metadataCoverActive) {
+      metadataCoverActive = true;
+      cover.addCover(i18n.t('page.main.rendering'));
+    }
+  };
+
+  const releaseMetadataCover = () => {
+    if (metadataCoverActive) {
+      metadataCoverActive = false;
+      cover.removeCover();
+    }
+  };
+
+  const parseUriList = (raw: string | undefined): string | null => {
+    if (!raw) return null;
+    const lines = raw.split(/[\r\n]+/).map((line) => line.trim()).filter(Boolean);
+    const first = lines.find((line) => /^file:\/\//i.test(line));
+    if (!first) return null;
+    try {
+      const uri = new URL(first);
+      if (process.platform === 'win32') {
+        const pathname = uri.pathname?.replace(/^\//, '') ?? '';
+        return decodeURI(pathname.replace(/\//g, path.sep));
+      }
+      return decodeURI(uri.pathname);
+    } catch {
+      return null;
+    }
+  };
+
+  const sendFileToMain = async (file: File) => {
+    try {
+      const buffer = Buffer.from(await file.arrayBuffer());
+      await ipcRenderer.invoke('load-dropped-file', file.name, buffer);
+    } catch (error) {
+      console.error('[Drop] failed to send file to main', error);
+    }
+  };
+
+  const dispatchFileLoad = async (files: FileList | null | undefined, event?: DragEvent) => {
+    // If metadata is already present, ignore drops (drop-area is hidden)
+    if (renderState.metaArea && renderState.metaArea.classList.contains('has-metadata')) return;
+    // console.log('[Drop] dispatchFileLoad called', files);
+
+    // 1) Prefer a file:// URI from the drag payload (works even when File.path is missing)
+    const uriList = event?.dataTransfer?.getData('text/uri-list') || event?.dataTransfer?.getData('text/plain');
+    const uriPath = parseUriList(uriList);
+    // console.log('[Drop] uri-list payload', uriList, 'parsed path', uriPath);
+    if (uriPath) {
+      coms.sendTo('main', 'loadFile', uriPath);
+      return;
+    }
+
+    // 2) Fall back to the File object's path if present
+    if (!files || files.length === 0) {
+      return; // nothing else usable
+    }
+    const file = files[0];
+    const filePath = (file as File & { path?: string }).path;
+    if (typeof filePath === 'string' && filePath) {
+      coms.sendTo('main', 'loadFile', filePath);
+      return;
+    }
+
+    // 3) Final fallback: send the bytes to main to be written to a temp file
+    await sendFileToMain(file);
+  };
+
+  let dragDepth = 0;
+  const setDragHighlight = (active: boolean) => {
+    if (!dropTarget) return;
+    if (active && !dropTarget.classList.contains('is-dragover')) {
+      dropTarget.classList.add('is-dragover');
+    } else if (!active && dropTarget.classList.contains('is-dragover')) {
+      dropTarget.classList.remove('is-dragover');
+    }
+  };
+
+  if (dropTarget) {
+    const pulse = dropTarget.querySelector('.pulse-icon') as HTMLElement | null;
+    if (pulse) {
+      pulse.tabIndex = 0;
+      const triggerLoadDialog = () => { coms.sendTo('main', 'openLoadDialog'); };
+      pulse.addEventListener('click', (e) => { e.preventDefault(); e.stopPropagation(); triggerLoadDialog(); });
+      pulse.addEventListener('keydown', (e) => {
+        if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); e.stopPropagation(); triggerLoadDialog(); }
+      });
+    }
+
+      dropTarget.addEventListener('dragover', (event) => {
+        event.preventDefault();
+        if (event.dataTransfer) event.dataTransfer.dropEffect = 'copy';
+      });
+
+      dropTarget.addEventListener('dragenter', (event) => {
+        dragDepth += 1;
+        setDragHighlight(true);
+        event.preventDefault();
+      });
+
+      dropTarget.addEventListener('dragleave', (event) => {
+        dragDepth = Math.max(0, dragDepth - 1);
+        if (dragDepth === 0) setDragHighlight(false);
+        event.preventDefault();
+      });
+      dropTarget.addEventListener('drop', (event) => {
+        event.preventDefault();
+        event.stopPropagation();
+        dragDepth = 0;
+        setDragHighlight(false);
+        void dispatchFileLoad(event.dataTransfer?.files ?? null, event);
+      });
+  }
+
+  window.addEventListener('dragover', (event) => {
+    event.preventDefault();
+  });
+
+  window.addEventListener('drop', (event) => {
+    event.preventDefault();
+    dragDepth = 0;
+    setDragHighlight(false);
+    console.log('[Drop] window drop', event.target, event.dataTransfer);
+    console.log('[Drop] drop types', event.dataTransfer?.types);
+    void dispatchFileLoad(event.dataTransfer?.files ?? null, event);
+  });
+
+  const render = (rootJson: unknown) => {
+    if (!rootJson) return;
+    let expandNamePath: string[] | null = null;
+    let expandIdxPath: number[] | null = null;
+    state.lastPayload = rootJson as JsonValue;
+    let treeRoot: NormNode | null = null;
+    let incrementalUpdate = false;
+    // Payload may be wrapped { book, expandPath }
+    if (state.lastPayload && typeof state.lastPayload === 'object') {
+      const obj = state.lastPayload as any;
+      if (obj.book) {
+        incrementalUpdate = true;
+        treeRoot = (obj.book.codeBook || obj.book.Codebook || obj.book) as NormNode;
+        if (Array.isArray(obj.expandPath)) {
+          expandNamePath = obj.expandPath.filter((n: any) => typeof n === 'string') as string[];
+        }
+        if (Array.isArray(obj.expandIdx)) {
+          expandIdxPath = obj.expandIdx.filter((n: any) => Number.isInteger(n)) as number[];
+        }
+      } else {
+        treeRoot = (obj.codeBook || obj.Codebook || obj) as NormNode;
+      }
+    }
+    if (renderState.DEBUG_LABELS) {
+      try {
+        console.log('[Labels] render() payload keys:', typeof state.lastPayload === 'object' && state.lastPayload ? Object.keys(state.lastPayload as any) : '(not object)');
+      } catch {}
+    }
+    if (!treeRoot) {
+      if (renderState.metaArea) renderState.metaArea.classList.remove('has-metadata');
+      return;
+    }
+    if (renderState.metaArea) { renderState.metaArea.classList.add('has-metadata'); }
+    // Inspect root flag to determine if dataset is missing
+    try {
+      const flag = (treeRoot as any)?.dataset_missing;
+      state.datasetMissing = flag === true;
+    } catch { state.datasetMissing = false; }
+    // For full loads (initial or new codebook), reset dataset/variable state.
+    // For incremental codebook updates (e.g., inserting elements), preserve it.
+    if (!incrementalUpdate) {
+      resetVariableCache();
+      hideDatasetView();
+    }
+    const prevSnap = container ? treeUiState.get(container) : null;
+    state.treeRoot = treeRoot;
+    // Preserve previous selection; if we have an expand path, select the leaf
+    let initialSelectedId: string | null = prevSnap?.selectedId ?? state.selectedId ?? 'root';
+    let expandIds: string[] = [];
+    if (expandIdxPath && expandIdxPath.length) {
+      const id = 'root' + expandIdxPath.map((i) => `.${i}`).join('');
+      const parts = id.split('.');
+      const agg: string[] = [];
+      for (let i = 1; i <= parts.length; i++) {
+        agg.push(parts.slice(0, i).join('.'));
+      }
+      expandIds = agg;
+      initialSelectedId = id;
+    } else if (expandNamePath && expandNamePath.length) {
+      const namePathToId = (root: NormNode, names: string[]): string | null => {
+        let cur = root;
+        const idxs: number[] = [];
+        for (const nm of names) {
+          const kids = Array.isArray(cur.children) ? cur.children : [];
+          const idx = kids.findIndex((k) => k && k.name === nm);
+          if (idx < 0) return null;
+          idxs.push(idx);
+          cur = kids[idx];
+        }
+        return 'root' + idxs.map((i) => `.${i}`).join('');
+      };
+      const id = namePathToId(treeRoot, expandNamePath);
+      if (id) {
+        const parts = id.split('.');
+        const agg: string[] = [];
+        for (let i = 1; i <= parts.length; i++) {
+          agg.push(parts.slice(0, i).join('.'));
+        }
+        expandIds = agg;
+        initialSelectedId = id;
+      }
+    }
+    state.selectedId = initialSelectedId || 'root';
+    state.selectedPath = idToPath(state.selectedId);
+    if (renderState.DEBUG_LABELS) {
+      try {
+        console.log('[Labels] render() mode=', state.mode, 'titles.size=', state.elements ? Object.keys(state.elements).length : 0, 'root=', treeRoot?.name);
+      } catch {}
+    }
+    const treeData = normToTree(treeRoot, state.elements, state.mode, 'root', []);
+    lastTreeData = treeData;
+    if (container) {
+      const prevExpanded = prevSnap?.expanded ? new Set(prevSnap.expanded) : new Set<string>(['root']);
+      expandIds.forEach((id) => prevExpanded.add(id));
+      treeUiState.set(container, {
+        expanded: prevExpanded,
+        focusedId: prevSnap?.focusedId ?? state.selectedId ?? 'root',
+        selectedId: state.selectedId ?? 'root',
+        dataset: incrementalUpdate ? prevSnap?.dataset : undefined,
+      });
+    }
+    mountAriaTree(container, treeData, handleTreeSelect, state.selectedId || undefined, treeMountOptions());
+    updateToolbarButtons(true);
+    renderMetadata();
+  };
+
+  // 1) Try immediate fetch
+  // Fetch initial label mode from main
+  ipcRenderer.invoke('get-tree-label-mode').then((mode) => {
+    if (mode === 'name' || mode === 'title' || mode === 'both') state.mode = mode;
+  }).catch(() => {});
+
+  // 1) Try immediate fetch of the last loaded codebook
+  ipcRenderer.invoke('get-xmlcodebook').then((book) => { if (book) { if (renderState.DEBUG_LABELS) console.log('[Labels] got xmlcodebook'); render(book); } else { if (renderState.DEBUG_LABELS) console.log('[Labels] no xmlcodebook'); } }).catch((e) => { if (renderState.DEBUG_LABELS) console.log('[Labels] get-xmlcodebook error', e); });
+
+  // Fetch DDI elements map used for labeling
+  const applyElements = (elements: unknown) => {
+    if (renderState.DEBUG_LABELS) console.log('[Labels] elements type=', typeof elements);
+    if (!elements || typeof elements !== 'object') return;
+    const rawFlat: { [k: string]: any } = {};
+
+    const getChildren = (obj: any): any[] => {
+      const c = obj?.children ?? obj?.Children ?? obj?.subelements ?? obj?.Subelements ?? obj?.subElements ?? obj?.elements ?? obj?.Elements;
+      if (!c) return [];
+      if (Array.isArray(c)) return c;
+      if (typeof c === 'object') return Object.entries(c).map(([k, v]) => ({ __name: k, ...((typeof v === 'object') ? v as any : { title: String(v) }) }));
+      return [];
+    };
+
+    const visitEntry = (name: string, meta: any) => {
+      const key = normalizeName(name);
+      if (meta && typeof meta === 'object') {
+        rawFlat[key] = meta;
+        const kids = getChildren(meta);
+        for (const child of kids) {
+          const childName = (child && typeof child === 'object' && '__name' in child) ? (child as any).__name : (child?.name || child?.Name || '');
+          if (childName) visitEntry(String(childName), child);
+        }
+      } else if (typeof meta === 'string') {
+        if (!rawFlat[key]) rawFlat[key] = { title: meta };
+      }
+    };
+
+    for (const [k, v] of Object.entries(elements as Record<string, unknown>)) visitEntry(String(k), v);
+
+    state.rawElements = rawFlat as RawElements;
+    setDocRepeatableElements(rawFlat);
+    rebuildElementTitles();
+    if (renderState.DEBUG_LABELS && state.elements) {
+      const sampleKeys = Object.keys(state.elements).slice(0, 12);
+      console.log('[Labels] titles count=', Object.keys(state.elements).length, 'sample=', sampleKeys.map(k => `${k}=${state.elements?.[k]}`));
+    }
+    rerenderTreeWithElements();
+  };
+  if (renderState.DEBUG_LABELS) console.log('[Labels] fetching DDI elements...');
+  ipcRenderer.invoke('get-ddi-elements').then((elements) => applyElements(elements)).catch(() => {});
+  // Fetch global attribute specs (shared across elements, excluding root codeBook)
+  ipcRenderer.invoke('get-ddi-global-attributes').then((globals) => {
+    if (globals && typeof globals === 'object') {
+      state.globalAttributes = globals as Record<string, any>;
+      try {
+        if (isDocLayoutInitialized() && isDocTabActive()) {
+          ensureDocLayout();
+          renderDocMeta(getDocSelectedElementName() || 'var');
+        }
+      } catch {}
+    }
+  }).catch(() => {});
+  // Fetch monolingual flag (xml:lang on root codeBook)
+  ipcRenderer.invoke('get-monolang').then((flag) => {
+    state.monolang = flag === true;
+    rerenderTreeWithElements();
+  }).catch(() => {});
+  // Also react to a broadcast once main finishes boot and computes elements
+  coms.on('ddi-elements', (elements: unknown) => applyElements(elements));
+  // React to broadcast of global attribute specs
+  coms.on('ddi-global-attributes', (globals: unknown) => {
+    if (globals && typeof globals === 'object') {
+      state.globalAttributes = globals as Record<string, any>;
+      rerenderTreeWithElements();
+      try {
+        if (isDocLayoutInitialized() && isDocTabActive()) {
+          ensureDocLayout();
+          renderDocMeta(getDocSelectedElementName() || 'var');
+        }
+      } catch {}
+    }
+  });
+
+  // React to monolang flag changes from main (root xml:lang toggled)
+  ipcRenderer.on('monolangChanged', (_e, flag: unknown) => {
+    state.monolang = flag === true;
+    rerenderTreeWithElements();
+    // Also refresh variable-level documentation metadata so global attributes
+    // (including xml:lang) appear/disappear consistently with the main tree.
+    try {
+      if (isDocTabActive()) {
+        ensureDocLayout();
+        const selectedName = getDocSelectedElementName();
+        if (selectedName) {
+          renderDocMeta(selectedName);
+        }
+      }
+    } catch {}
+  });
+
+  // 2) Also listen for a later broadcast
+  coms.on('xmlcodebook', (book: unknown) => render(book));
+
+  // Reset to a new, empty document: hide metadata, show drop overlay, clear tree
+  coms.on('newDocument', () => {
+    try {
+      state.lastPayload = null;
+      state.treeRoot = null;
+      state.selectedId = 'root';
+      state.selectedPath = [];
+      state.datasetMissing = false;
+      if (renderState.metaContent) renderState.metaContent.innerHTML = '';
+      const variableAreaEl = document.getElementById('variableArea') as HTMLElement | null;
+      if (variableAreaEl) variableAreaEl.innerHTML = '';
+      const statsAreaEl = document.getElementById('statsArea') as HTMLElement | null;
+      if (statsAreaEl) statsAreaEl.innerHTML = '';
+      if (renderState.metaArea) { renderState.metaArea.classList.remove('has-metadata'); }
+      const contentArea = document.querySelector('.content') as HTMLElement | null;
+      hideDatasetView();
+      renderLabelsArea(null, undefined);
+      renderStatsArea(null, undefined);
+      // Reset doc layout so we don't show stale documentation from previous file
+      resetDocLayout();
+      setDocSelectedElementName(null);
+      setDocSelectedPath(null);
+      if (renderState.docArea) {
+        renderState.docArea.innerHTML = '';
+        renderState.docArea.classList.remove('is-active');
+        try { renderDocPlaceholder(); } catch {}
+      }
+      if (renderState.statsArea) renderState.statsArea.classList.add('is-active');
+      // Clear tree UI entirely (tree list + dataset indicator)
+      const tw = document.querySelector('.tree-wrapper') as HTMLElement | null;
+      if (tw) tw.innerHTML = '';
+      // Drop any preserved tree UI state so the next codebook starts clean
+      if (container) treeUiState.delete(container);
+      updateToolbarButtons(false);
+      const statsBtn = document.getElementById('btnBottomStats') as HTMLButtonElement | null;
+      const docBtn = document.getElementById('btnBottomDoc') as HTMLButtonElement | null;
+      if (statsBtn) { statsBtn.disabled = true; statsBtn.classList.add('is-active'); }
+      if (docBtn) { docBtn.disabled = true; docBtn.classList.remove('is-active'); }
+      Object.keys(renderState.docMetaStateByVariable).forEach((k) => { delete renderState.docMetaStateByVariable[k]; });
+      Object.keys(renderState.metaUiStateByPath).forEach((k) => { delete renderState.metaUiStateByPath[k]; });
+    } catch {}
+  });
+
+  // React to Tree Label Mode changes from Settings menu
+  coms.on('treeLabelModeChanged', (mode: unknown) => {
+    const m = String(mode);
+    if (m === 'name' || m === 'title' || m === 'both') {
+      if (renderState.DEBUG_LABELS) console.log('[Labels] treeLabelModeChanged ->', m);
+      state.mode = m;
+      rerenderTreeWithElements(); // preserve expansion when switching label mode
+      if (isDocLayoutInitialized()) {
+        const docTreeRoot = document.getElementById('docTreeArea') as HTMLElement | null;
+        if (docTreeRoot) renderDocTree(docTreeRoot);
+      }
+    }
+  });
+
+  coms.on('docInsertVarElement', (payload: unknown) => {
+    try {
+      if (!payload || typeof payload !== 'object') return;
+      const obj = payload as any;
+      const name = typeof obj.name === 'string' ? obj.name : '';
+      if (!name) return;
+      if (renderState.datasetSelectionKindGlobal !== 'variable' || !renderState.datasetSelectedVariableGlobal) return;
+      const rootNode = getCurrentDocTreeRoot();
+      const path = Array.isArray(obj.path)
+        ? (obj.path as unknown[]).filter((s) => typeof s === 'string') as string[]
+        : null;
+      let insertedPath: number[] | null = null;
+      if (path && path.length >= 1) {
+        // Use the explicit lineage from the picker (e.g. ['var','qstn','backward'])
+        const lineage = [...path];
+        let node = rootNode;
+        const idxPath: number[] = [];
+        // Skip first segment (local root, e.g. "var")
+        for (let i = 1; i < lineage.length; i += 1) {
+          const seg = lineage[i];
+          const isLeaf = i === lineage.length - 1;
+          const normSeg = normalizeName(seg);
+          if (!node.children) node.children = [];
+          const kids = node.children;
+          const existingIdx = kids.findIndex((c: DocTreeTypes.DocTreeNode) => normalizeName(c.name).toLowerCase() === normSeg.toLowerCase());
+          if (existingIdx >= 0 && !isLeaf) {
+            node = kids[existingIdx];
+            idxPath.push(existingIdx);
+            continue;
+          }
+          // Determine insertion index based on allowed DDI child order
+          const allowed = allowedChildrenFor(node.name);
+          let insertAt = kids.length;
+          if (Array.isArray(allowed) && allowed.length) {
+            const normAllowed = allowed.map((n) => normalizeName(n).toLowerCase());
+            const targetIdx = normAllowed.indexOf(normSeg.toLowerCase());
+            if (targetIdx >= 0) {
+              for (let j = 0; j < kids.length; j += 1) {
+                const existingName = kids[j].name;
+                const existingIdx = normAllowed.indexOf(normalizeName(existingName).toLowerCase());
+                if (existingIdx >= 0 && existingIdx > targetIdx) {
+                  insertAt = j;
+                  break;
+                }
+              }
+            }
+          }
+          const repeatable = isRepeatable(normSeg);
+          if (existingIdx >= 0 && !repeatable) {
+            node = kids[existingIdx];
+            idxPath.push(existingIdx);
+          } else {
+            const newNode: DocTreeTypes.DocTreeNode = isLeaf ? { name: seg } : { name: seg, children: [] };
+            kids.splice(isLeaf || existingIdx === -1 ? insertAt : existingIdx + 1, 0, newNode);
+            const idx = isLeaf || existingIdx === -1 ? insertAt : existingIdx + 1;
+            node = newNode;
+            idxPath.push(idx);
+          }
+        }
+        insertedPath = idxPath;
+      } else {
+        // Fallback: attach under the currently selected doc element or root "var"
+        const normName = normalizeName(name);
+        const repeatable = isRepeatable(normName);
+        const selectedPath = getDocSelectedPath();
+        if (selectedPath && selectedPath.length) {
+          const loc = getDocLocationByPath(rootNode, selectedPath);
+          if (loc && loc.parent.children) {
+            const parent = loc.parent;
+            const kids = parent.children as DocTreeTypes.DocTreeNode[];
+            const normChild = normName.toLowerCase();
+            const allowed = allowedChildrenFor(parent.name);
+            const normAllowed = Array.isArray(allowed) ? allowed.map((n) => normalizeName(n).toLowerCase()) : [];
+            let insertAt = kids.length;
+            if (normAllowed.length) {
+              const targetIdx = normAllowed.indexOf(normChild);
+              if (targetIdx >= 0) {
+                for (let j = 0; j < kids.length; j += 1) {
+                  const existingName = kids[j].name;
+                  const existingIdx = normAllowed.indexOf(normalizeName(existingName).toLowerCase());
+                  if (existingIdx >= 0 && existingIdx > targetIdx) {
+                    insertAt = j;
+                    break;
+                  }
+                }
+              }
+            }
+            const existingIdx = kids.findIndex((c) => normalizeName(c.name).toLowerCase() === normChild);
+            if (existingIdx >= 0 && !repeatable) {
+              insertedPath = [...selectedPath, existingIdx];
+            } else {
+              const newNode: DocTreeTypes.DocTreeNode = { name };
+              kids.splice(insertAt, 0, newNode);
+              insertedPath = [...selectedPath, insertAt];
+            }
+          }
+        }
+        if (!insertedPath) {
+          const parent = rootNode;
+          if (!parent.children) parent.children = [];
+          const kids = parent.children as DocTreeTypes.DocTreeNode[];
+          const normChild = normName.toLowerCase();
+          const allowed = allowedChildrenFor(parent.name);
+          const normAllowed = Array.isArray(allowed) ? allowed.map((n) => normalizeName(n).toLowerCase()) : [];
+          let insertAt = kids.length;
+          if (normAllowed.length) {
+            const targetIdx = normAllowed.indexOf(normChild);
+            if (targetIdx >= 0) {
+              for (let j = 0; j < kids.length; j += 1) {
+                const existingName = kids[j].name;
+                const existingIdx = normAllowed.indexOf(normalizeName(existingName).toLowerCase());
+                if (existingIdx >= 0 && existingIdx > targetIdx) {
+                  insertAt = j;
+                  break;
+                }
+              }
+            }
+          }
+          const existingIdx = kids.findIndex((c) => normalizeName(c.name).toLowerCase() === normChild);
+          if (existingIdx >= 0 && !repeatable) {
+            insertedPath = [existingIdx];
+          } else {
+            const newNode: DocTreeTypes.DocTreeNode = { name };
+            kids.splice(insertAt, 0, newNode);
+            insertedPath = [insertAt];
+          }
+        }
+      }
+      if (insertedPath) {
+        setDocSelectedElementName(name);
+        setDocSelectedPath(insertedPath);
+      }
+      const docTreeRoot = document.getElementById('docTreeArea') as HTMLElement | null;
+      if (docTreeRoot) renderDocTree(docTreeRoot);
+    } catch {}
+  });
+
+  coms.on('docVarChanged', () => {
+    try {
+      if (!isDocLayoutInitialized()) return;
+      // When switching to a different variable, default selection
+      // in the documentation tree to the local root "var".
+      setDocSelectedElementName('var');
+      setDocSelectedPath([]);
+      const docTreeRoot = document.getElementById('docTreeArea') as HTMLElement | null;
+      if (docTreeRoot) renderDocTree(docTreeRoot);
+      renderDocMeta('var');
+      updateDocAddButtons();
+    } catch {}
+  });
+
+  function renderMetadataImpl() {
+    if (!renderState.metaArea || !renderState.metaContent || !controlsSlot) return;
+    if (!state.treeRoot || !state.selectedId) return;
+
+    const keyPath = state.selectedPath.length ? [...state.selectedPath] : idToPath(state.selectedId);
+    const normRoot = state.treeRoot;
+    if (!normRoot) return;
+    const resolved = resolveNormPath(normRoot, keyPath);
+    if (!resolved) return;
+    const { parent, index, node, namePath } = resolved;
+    if (!node) return;
+    if (renderState.AVOID_DATA_DSCR && isDataDscrName(node.name)) return;
+
+    const prevScroll = renderState.metaContent ? renderState.metaContent.scrollTop : 0;
+    renderState.metaContent.innerHTML = '';
+    controlsSlot.innerHTML = '';
+
+    const pathKey = namePath.join('/');
+    const uiState: MetaUiState = renderState.metaUiStateByPath[pathKey] || { contentHeight: undefined, attrs: {} };
+    renderState.metaUiStateByPath[pathKey] = uiState;
+
+    const syncCodebook = () => {
+      try { coms.sendTo('main', 'updateCodebook', state.treeRoot); } catch {}
+    };
+
+    if (normRoot) {
+      // Helper: build display label based on current mode (name/title/both)
+      const makeLabel = (n: string): string => {
+        const title = state.elements?.[normalizeName(n)];
+        if (state.mode === 'name') return n;
+        if (state.mode === 'title') return title || n;
+        return title ? `${n}: ${title}` : n;
+      };
+
+      // Helper: display-friendly attribute name mapping
+      const displayAttr = (k: string) => {
+        const norm = normalizeAttrName(k);
+        if (norm === normalizeAttrName('xml:lang')) {
+          return 'xml:lang';
+        }
+        if (norm === normalizeAttrName('xsi:schemaLocation')) {
+          return 'xsi:schemaLocation';
+        }
+        return k;
+      };
+
+      const renderTopValueEditor = (target: NormNode, container: HTMLElement) => {
+        Array.from(container.querySelectorAll('.meta-leaf-value-grid, .meta-leaf-no-value')).forEach((el) => el.remove());
+        const hasValueNow = target.value !== undefined && target.value !== null;
+        const anchor = container.querySelector('.meta-leaf-attrs-title, .meta-leaf-attrs-grid') as HTMLElement | null;
+        if (hasValueNow) {
+          const grid = document.createElement('div');
+          grid.className = 'form-grid meta-leaf-value-grid';
+
+          const label = document.createElement('div');
+          label.className = 'form-label';
+          label.setAttribute('data-i18n', 'page.metadata.content');
+          label.textContent = i18n.t('page.metadata.content');
+          grid.appendChild(label);
+
+          const rawValue = target.value === null || target.value === undefined ? '' : String(target.value);
+          const currentStr = rawValue.replace(/^\s+/, '').replace(/\s+$/, '');
+          const input = document.createElement('textarea');
+          input.rows = 1;
+          (input as HTMLTextAreaElement).className = 'form-control';
+          (input as HTMLTextAreaElement).value = currentStr;
+          if (uiState.contentHeight && uiState.contentHeight > 0) {
+            input.style.height = `${uiState.contentHeight}px`;
+          }
+          const apply = () => {
+            const newVal = (input as HTMLTextAreaElement).value;
+            target.value = newVal.replace(/^\s+/, '').replace(/\s+$/, '');
+            syncCodebook();
+          };
+          const persistHeight = () => {
+            const h = input.offsetHeight;
+            if (h && Number.isFinite(h)) {
+              uiState.contentHeight = h;
+              renderState.metaUiStateByPath[pathKey] = uiState;
+            }
+          };
+          input.addEventListener('change', () => { apply(); persistHeight(); });
+          input.addEventListener('blur', () => { apply(); persistHeight(); });
+          input.addEventListener('mouseup', () => { persistHeight(); });
+          grid.appendChild(input);
+          if (anchor && anchor.parentElement === container) {
+            container.insertBefore(grid, anchor);
+          } else {
+            container.appendChild(grid);
+          }
+        } else {
+          const info = document.createElement('div');
+          info.className = 'meta-leaf-no-value';
+          // info.textContent = i18n.t('page.metadata.noTextValue');
+          // info.style.fontSize = '0.85rem';
+          if (anchor && anchor.parentElement === container) {
+            container.insertBefore(info, anchor);
+          } else {
+            container.appendChild(info);
+          }
+        }
+      };
+
+      const renderTopAttributesGrid = (target: NormNode, container: HTMLElement) => {
+        // Clear any previous attributes title/grid
+        Array.from(container.querySelectorAll('.meta-leaf-attrs-title, .meta-leaf-attrs-grid')).forEach((el) => el.remove());
+        if (!target.attributes || typeof target.attributes !== 'object') return;
+        const attrs = target.attributes as Record<string, unknown>;
+        const keys = Object.keys(attrs);
+        if (!keys.length) return;
+
+        const isRootCodeBook = typeof target.name === 'string'
+          && normalizeName(target.name).toLowerCase() === 'codebook';
+        const perElementSpecs = allowedAttributesFor(target.name);
+        let globalSpecs = isRootCodeBook ? [] : getGlobalAttributeSpecs();
+
+        if (globalSpecs.length && perElementSpecs.length) {
+          const perElementNames = new Set(
+            perElementSpecs.map((s) => normalizeAttrName(s.name)),
+          );
+          globalSpecs = globalSpecs.filter(
+            (g) => !perElementNames.has(normalizeAttrName(g.name)),
+          );
+        }
+
+        const attrSpecMap = new Map<string, DocMetaTypes.AttributeSpec>();
+        const addSpecsToMap = (specs: DocMetaTypes.AttributeSpec[]) => {
+          specs.forEach((spec) => {
+            const key = normalizeAttrName(spec.name);
+            if (!attrSpecMap.has(key)) attrSpecMap.set(key, spec);
+          });
+        };
+        addSpecsToMap(perElementSpecs);
+        addSpecsToMap(globalSpecs);
+
+        const pushOrderedKeys = (specs: DocMetaTypes.AttributeSpec[], bucket: string[]) => {
+          specs.forEach((a) => {
+            const matchKey = findExistingAttrKey(attrs, a.name);
+            if (matchKey && !bucket.includes(matchKey)) bucket.push(matchKey);
+          });
+        };
+
+        const elementKeysOrdered: string[] = [];
+        const globalKeysOrdered: string[] = [];
+
+        pushOrderedKeys(perElementSpecs, elementKeysOrdered);
+        pushOrderedKeys(globalSpecs, globalKeysOrdered);
+
+        // Any remaining attributes that weren't covered by specs
+        keys.forEach((ak) => {
+          if (!elementKeysOrdered.includes(ak) && !globalKeysOrdered.includes(ak)) {
+            // If this key matches a known global spec, treat it as global; otherwise element-scoped
+            const normKey = normalizeAttrName(ak);
+            const isGlobal = globalSpecs.some((g) => normalizeAttrName(g.name) === normKey);
+            (isGlobal ? globalKeysOrdered : elementKeysOrdered).push(ak);
+          }
+        });
+
+        const renderGroup = (groupKeys: string[], labelText: string) => {
+          if (!groupKeys.length) return;
+          const attrsTitle = document.createElement('div');
+          attrsTitle.className = 'meta-subtitle meta-leaf-attrs-title';
+          attrsTitle.textContent = labelText;
+          container.appendChild(attrsTitle);
+
+          const table = document.createElement('div');
+          table.className = 'form-grid meta-leaf-attrs-grid';
+
+          groupKeys.forEach((ak) => {
+            const av = attrs[ak];
+            const lab = document.createElement('div');
+            lab.textContent = displayAttr(String(ak));
+            lab.className = 'form-label';
+            const spec = attrSpecMap.get(normalizeAttrName(String(ak)));
+            const values = spec?.values ? Array.from(new Set(spec.values.map((val) => String(val).trim()).filter(Boolean))) : [];
+            if (values.length) {
+              const currentValue = av === null || av === undefined ? '' : String(av);
+              let selectedValue = currentValue || resolveAttributeDefault(spec);
+              if (!selectedValue) selectedValue = values[0] || '';
+              if (selectedValue && !values.includes(selectedValue)) values.unshift(selectedValue);
+              if (selectedValue && selectedValue !== currentValue) {
+                (target.attributes as any)[ak] = selectedValue;
+                syncCodebook();
+              }
+              const select = document.createElement('select');
+              select.className = 'form-control';
+              values.forEach((val) => {
+                const option = document.createElement('option');
+                option.value = val;
+                option.textContent = val;
+                if (val === selectedValue) option.selected = true;
+                select.appendChild(option);
+              });
+              select.addEventListener('change', () => {
+                (target.attributes as any)[ak] = select.value;
+                syncCodebook();
+              });
+              table.appendChild(lab);
+              table.appendChild(select);
+              return;
+            }
+            const inp = document.createElement('textarea') as HTMLTextAreaElement;
+            inp.rows = 1;
+            inp.className = 'form-control';
+            inp.value = av === null || av === undefined ? '' : String(av);
+            const fieldKey = String(ak);
+            const fieldState = uiState.attrs[fieldKey] || {};
+            if (fieldState.height && fieldState.height > 0) {
+              inp.style.height = `${fieldState.height}px`;
+            }
+            inp.addEventListener('change', () => {
+              (target.attributes as any)[ak] = inp.value;
+              syncCodebook();
+              const h = inp.offsetHeight;
+              if (h && Number.isFinite(h)) {
+                uiState.attrs[fieldKey] = { height: h };
+                renderState.metaUiStateByPath[pathKey] = uiState;
+              }
+            });
+            inp.addEventListener('mouseup', () => {
+              const h = inp.offsetHeight;
+              if (h && Number.isFinite(h)) {
+                uiState.attrs[fieldKey] = { height: h };
+                renderState.metaUiStateByPath[pathKey] = uiState;
+              }
+            });
+            table.appendChild(lab);
+            table.appendChild(inp);
+          });
+
+          container.appendChild(table);
+        };
+
+        // Render per-element attributes first
+        renderGroup(
+          elementKeysOrdered,
+          i18n.t('page.metadata.elementAttributes'),
+        );
+        // Then render global attributes separately (for non-root elements)
+        if (!isRootCodeBook && globalKeysOrdered.length) {
+          renderGroup(
+            globalKeysOrdered,
+            i18n.t('page.metadata.globalAttributes'),
+          );
+        }
+      };
+
+      // Title
+      const title = document.createElement('h3');
+      const displayPath = namePath.length > 1 ? namePath.slice(1) : namePath;
+      const own = displayPath[displayPath.length - 1] || '';
+      title.textContent = renderState.FULL_PATH_RENDERING
+        ? displayPath.map(makeLabel).join(' / ')
+        : makeLabel(own);
+      title.style.margin = '12px';
+      // Title will be appended into the top pane so that value editor and attributes share the same scrollable area.
+
+      const isLeaf = !node.children || node.children.length === 0;
+      const hasValue = node.value !== undefined && node.value !== null;
+
+      // Layout containers for element metadata (used for all nodes)
+      let leafTop: HTMLElement | null = null;
+      let leafBottomLeft: HTMLElement | null = null;
+      let leafBottomRight: HTMLElement | null = null;
+      const leaf = document.createElement('div');
+      leaf.className = 'meta-leaf';
+      const topPane = document.createElement('div');
+      topPane.className = 'meta-leaf-top';
+      const splitter = document.createElement('div');
+      splitter.className = 'meta-leaf-splitter';
+      const bottom = document.createElement('div');
+      bottom.className = 'meta-leaf-bottom';
+      const bottomLeft = document.createElement('div');
+      bottomLeft.className = 'meta-leaf-bottom-left';
+      const bottomSplit = document.createElement('div');
+      bottomSplit.className = 'meta-leaf-bottom-splitter';
+      const bottomRight = document.createElement('div');
+      bottomRight.className = 'meta-leaf-bottom-right';
+      bottom.appendChild(bottomLeft);
+      bottom.appendChild(bottomSplit);
+      bottom.appendChild(bottomRight);
+      leaf.appendChild(topPane);
+      leaf.appendChild(splitter);
+      leaf.appendChild(bottom);
+      renderState.metaContent.appendChild(leaf);
+      // Now that topPane exists, place the title at the top of it
+      topPane.appendChild(title);
+      leafTop = topPane;
+      leafBottomLeft = bottomLeft;
+      leafBottomRight = bottomRight;
+      const leafKey = 'global';
+      initLeafSplitter(leaf, splitter, leafKey);
+      initLeafBottomSplitter(bottom, bottomSplit, leafKey);
+
+      const controls = document.createElement('div');
+      controls.style.margin = '0 12px 12px 12px';
+
+      // Value editor (if this element has a text value)
+      renderTopValueEditor(node, controls);
+
+      // Attributes editor for the selected node
+      if (node.attributes && typeof node.attributes === 'object') {
+        renderTopAttributesGrid(node, controls);
+      }
+
+      // Enrich with DDI description, attributes, and examples (like picker)
+      const elementMeta = getElementMeta(node.name);
+      if (leafBottomLeft && leafBottomRight) {
+        // Description (left)
+        const descBody = document.createElement('div');
+        descBody.className = 'meta-leaf-description';
+        const descText = elementMeta && typeof (elementMeta as any).description === 'string'
+          ? String((elementMeta as any).description)
+          : '';
+        descBody.textContent = descText || i18n.t('picker.noDescription', undefined, I18N_BASE);
+        leafBottomLeft.appendChild(descBody);
+
+        // Spec-style controls (right)
+        // Content toggle
+        const contentRow = document.createElement('label');
+        contentRow.className = 'picker__checkbox picker__checkbox--inline';
+        const contentCb = utils.makeCheckbox(hasValue);
+        contentCb.setAttribute('aria-checked', hasValue ? 'true' : 'false');
+        contentRow.appendChild(contentCb);
+        const contentLabel = document.createElement('span');
+        contentLabel.className = 'picker__checkbox-label';
+        contentLabel.textContent = i18n.t('picker.contentToggleLabel', undefined, I18N_BASE);
+        contentRow.appendChild(contentLabel);
+        leafBottomRight.appendChild(contentRow);
+
+        const applyContentToggle = () => {
+          try {
+            const pane = document.querySelector('.meta-leaf-bottom-right') as HTMLElement | null;
+            if (pane) renderState.pendingMetaLeafScroll = pane.scrollTop;
+          } catch {}
+          const on = contentCb.getAttribute('aria-checked') === 'true';
+          if (on) {
+            if (node.value === undefined || node.value === null) node.value = '';
+          } else if ('value' in node) {
+            delete (node as any).value;
+          }
+          renderTopValueEditor(node, controls);
+          syncCodebook();
+        };
+        contentCb.addEventListener('click', (ev) => {
+          ev.stopPropagation();
+          const isOn = contentCb.getAttribute('aria-checked') === 'true';
+          contentCb.setAttribute('aria-checked', isOn ? 'false' : 'true');
+          applyContentToggle();
+        });
+        contentLabel.addEventListener('click', (e) => {
+          e.preventDefault();
+          contentCb.click();
+        });
+
+        const attrsSpecWrap = document.createElement('div');
+        const allowedAttrs = allowedAttributesFor(node.name);
+        let globalSpecs = (!node.name || normalizeName(node.name).toLowerCase() === 'codebook')
+          ? []
+          : getGlobalAttributeSpecs();
+        if (globalSpecs.length && allowedAttrs.length) {
+          const perElementNames = new Set(
+            allowedAttrs.map((a) => normalizeAttrName(a.name)),
+          );
+          globalSpecs = globalSpecs.filter(
+            (g) => !perElementNames.has(normalizeAttrName(g.name)),
+          );
+        }
+        const existingAttrs = (node.attributes && typeof node.attributes === 'object')
+          ? (node.attributes as Record<string, unknown>)
+          : {};
+        const renderAttrSpecGroup = (group: DocMetaTypes.AttributeSpec[], groupLabelKey: string) => {
+          if (!group.length) return;
+          const groupTitle = document.createElement('div');
+          groupTitle.className = 'meta-leaf-section-title';
+          groupTitle.style.marginTop = '10px';
+          groupTitle.textContent = i18n.t(groupLabelKey);
+          attrsSpecWrap.appendChild(groupTitle);
+
+          group.forEach((attr) => {
+            const row = document.createElement('div');
+            row.className = 'meta-leaf-attr-row';
+
+            const label = document.createElement('label');
+            label.className = 'picker__checkbox picker__checkbox--inline';
+            const existingKey = findExistingAttrKey(existingAttrs, attr.name);
+            const hasAttr = !!existingKey;
+            const cb = utils.makeCheckbox(hasAttr);
+            cb.setAttribute('aria-checked', hasAttr ? 'true' : 'false');
+            label.appendChild(cb);
+            const nameSpan = document.createElement('span');
+            nameSpan.className = 'picker__checkbox-label meta-leaf-attr-name';
+            nameSpan.textContent = displayAttr(attr.name);
+            label.appendChild(nameSpan);
+            row.appendChild(label);
+
+            const applyAttrToggle = () => {
+              try {
+                const pane = document.querySelector('.meta-leaf-bottom-right') as HTMLElement | null;
+                if (pane) renderState.pendingMetaLeafScroll = pane.scrollTop;
+              } catch {}
+              const on = cb.getAttribute('aria-checked') === 'true';
+              const enablingRootXmlLang =
+                on &&
+                normalizeName(String(node.name || '')).toLowerCase() === 'codebook' &&
+                normalizeAttrName(attr.name) === normalizeAttrName('xml:lang');
+              if (enablingRootXmlLang && docHasXmlLangAttr()) {
+                const msg = i18n.t('messages.monolang.switch') || 'This attribute will change the document to mono language. All elements will lose their language attribute.';
+                const proceed = window.confirm(msg);
+                if (!proceed) {
+                  cb.setAttribute('aria-checked', 'false');
+                  return;
+                }
+                clearDocXmlLangAttrs();
+                try {
+                  if (isDocLayoutInitialized() && isDocTabActive()) {
+                    ensureDocLayout();
+                    renderDocMeta(getDocSelectedElementName() || 'var');
+                  }
+                } catch {}
+              }
+              if (!node.attributes || typeof node.attributes !== 'object') node.attributes = {};
+              const targetAttrs = node.attributes as Record<string, unknown>;
+              if (on) {
+                // When turning on, normalize to the spec name so future lookups are consistent
+                const key = findExistingAttrKey(targetAttrs, attr.name) ?? attr.name;
+                const defaultValue = resolveAttributeDefault(attr);
+                if (!(key in targetAttrs)) {
+                  targetAttrs[key] = defaultValue;
+                } else if (!String(targetAttrs[key] ?? '').trim() && defaultValue) {
+                  targetAttrs[key] = defaultValue;
+                }
+              } else {
+                const key = findExistingAttrKey(targetAttrs, attr.name);
+                if (key && key in targetAttrs) delete targetAttrs[key];
+              }
+              renderTopAttributesGrid(node, controls);
+              syncCodebook();
+            };
+            cb.addEventListener('click', (ev) => {
+              ev.stopPropagation();
+              const isOn = cb.getAttribute('aria-checked') === 'true';
+              cb.setAttribute('aria-checked', isOn ? 'false' : 'true');
+              applyAttrToggle();
+            });
+            label.addEventListener('click', (e) => {
+              e.preventDefault();
+              cb.click();
+            });
+
+            if (attr.description) {
+              const desc = document.createElement('div');
+              desc.className = 'meta-leaf-attr-desc';
+              desc.textContent = attr.description;
+              row.appendChild(desc);
+            }
+            attrsSpecWrap.appendChild(row);
+          });
+        };
+
+        // Element attributes first, then global attributes (for non-root elements)
+        renderAttrSpecGroup(allowedAttrs, 'page.metadata.elementAttributes');
+        if (globalSpecs.length) {
+          renderAttrSpecGroup(globalSpecs, 'page.metadata.globalAttributes');
+        }
+        leafBottomRight.appendChild(attrsSpecWrap);
+
+        // Examples
+        const examplesTitle = document.createElement('div');
+        examplesTitle.className = 'meta-leaf-section-title';
+        examplesTitle.style.marginTop = '10px';
+        examplesTitle.textContent = i18n.t('picker.scope.examples', undefined, I18N_BASE);
+        leafBottomRight.appendChild(examplesTitle);
+        const examples = elementMeta && Array.isArray((elementMeta as any).examples)
+          ? (elementMeta as any).examples as string[]
+          : [];
+        if (!examples.length) {
+          const none = document.createElement('div');
+          none.className = 'meta-leaf-description';
+          none.textContent = i18n.t('picker.noExamples', undefined, I18N_BASE);
+          leafBottomRight.appendChild(none);
+        } else {
+          examples.forEach((ex) => {
+            const pre = document.createElement('pre');
+            pre.className = 'meta-leaf-spec-example';
+            pre.textContent = prettyXmlExample(ex);
+            leafBottomRight.appendChild(pre);
+          });
+        }
+      }
+
+      const baseName = normalizeName(String(node.name || ''));
+      const repeatable = isRepeatable(baseName);
+
+      const delBtn = document.createElement('button');
+      delBtn.id = 'btnDeleteNode';
+      const deleteSiblingLabel = i18n.t('toolbar.deleteSibling');
+      delBtn.title = deleteSiblingLabel;
+      delBtn.setAttribute('aria-label', deleteSiblingLabel);
+      delBtn.textContent = '−';
+      const isRootSelected = state.selectedId === 'root' || (state.selectedPath.length === 0);
+      if (isRootSelected) delBtn.disabled = true;
+      delBtn.addEventListener('click', () => {
+        const inVariables = renderState.datasetSelectionKindGlobal === 'variable' && !!renderState.datasetSelectedVariableGlobal;
+        if (inVariables && isDocTabActive()) {
+          const selectedName = getDocSelectedElementName();
+          if (!selectedName) return;
+          const normName = normalizeName(selectedName).toLowerCase();
+          if (normName === 'var') return;
+          const rootNode = getCurrentDocTreeRoot();
+          deleteFromDocTreeByPath(rootNode, getDocSelectedPath());
+          const docTreeArea = document.getElementById('docTreeArea') as HTMLElement | null;
+          if (docTreeArea) renderDocTree(docTreeArea);
+          setDocSelectedElementName(null);
+          setDocSelectedPath(null);
+          updateDocAddButtons();
+          const topEl = document.getElementById('docMetaTop') as HTMLElement | null;
+          const descEl = document.getElementById('docMetaDesc') as HTMLElement | null;
+          const rightEl = document.getElementById('docMetaBottomRight') as HTMLElement | null;
+          if (topEl) topEl.innerHTML = '';
+          if (descEl) descEl.innerHTML = '';
+          if (rightEl) rightEl.innerHTML = '';
+          return;
+        }
+        if (isRootSelected) return;
+        if (!parent || typeof index !== 'number') return;
+        const snapshot = container ? treeUiState.get(container) : null;
+        parent.children?.splice(index, 1);
+        if (snapshot?.expanded) {
+          const nextExpanded = new Set(snapshot.expanded);
+          adjustExpandedAfterDeletion(nextExpanded, keyPath);
+          treeUiState.set(container!, { ...snapshot, expanded: nextExpanded });
+        }
+        const treeData = normToTree(state.treeRoot as NormNode, state.elements, state.mode, 'root', []);
+        const childCount = parent.children?.length ?? 0;
+        let nextPath: number[];
+        if (childCount === 0) {
+          nextPath = keyPath.slice(0, -1);
+        } else {
+          const nextIdx = Math.min(index, childCount - 1);
+          nextPath = keyPath.slice(0, -1).concat([nextIdx]);
+        }
+        state.selectedPath = nextPath;
+        state.selectedId = buildIdFromPath(nextPath);
+        mountAriaTree(container!, treeData, handleTreeSelect, state.selectedId || undefined, treeMountOptions());
+        renderMetadata();
+        // Sync updated tree to main
+        try { coms.sendTo('main', 'updateCodebook', state.treeRoot); } catch {}
+      });
+      controlsSlot.appendChild(delBtn);
+
+      const upBtn = document.createElement('button');
+      upBtn.id = 'btnMoveUp';
+      const moveUpLabel = i18n.t('toolbar.moveUp');
+      upBtn.title = moveUpLabel;
+      upBtn.setAttribute('aria-label', moveUpLabel);
+      upBtn.textContent = '↑';
+      const dnBtn = document.createElement('button');
+      dnBtn.id = 'btnMoveDown';
+      const moveDownLabel = i18n.t('toolbar.moveDown');
+      dnBtn.title = moveDownLabel;
+      dnBtn.setAttribute('aria-label', moveDownLabel);
+      dnBtn.textContent = '↓';
+      const order = siblingOrder(parent, baseName);
+      const idxNow = order.indexOf(typeof index === 'number' ? index : -1);
+      upBtn.disabled = !repeatable || idxNow <= 0;
+      dnBtn.disabled = !repeatable || idxNow === -1 || idxNow >= order.length - 1;
+      upBtn.addEventListener('click', () => {
+        const inVariables = renderState.datasetSelectionKindGlobal === 'variable' && !!renderState.datasetSelectedVariableGlobal;
+        if (inVariables && isDocTabActive()) {
+          const selectedName = getDocSelectedElementName();
+          if (!selectedName) return;
+          const selectedPath = getDocSelectedPath();
+          if (!selectedPath || !selectedPath.length) return;
+          const base = normalizeName(selectedName);
+          if (base.toLowerCase() === 'var') return;
+          if (!isRepeatable(base)) return;
+          const rootNode = getCurrentDocTreeRoot();
+          const loc = getDocLocationByPath(rootNode, selectedPath);
+          if (!loc || !loc.parent.children) return;
+          const siblings = loc.parent.children;
+          const normBase = base.toLowerCase();
+          const positions: number[] = [];
+          for (let i = 0; i < siblings.length; i += 1) {
+            const nm = typeof siblings[i].name === 'string' ? siblings[i].name : '';
+            if (nm && normalizeName(nm).toLowerCase() === normBase) positions.push(i);
+          }
+          const posIdx = positions.indexOf(loc.index);
+          if (posIdx > 0) {
+            const a = positions[posIdx - 1];
+            const b = positions[posIdx];
+            swapChildren(loc.parent as any, a, b);
+            setDocSelectedPath([...selectedPath.slice(0, -1), a]);
+            const docTreeArea = document.getElementById('docTreeArea') as HTMLElement | null;
+            if (docTreeArea) renderDocTree(docTreeArea);
+            updateDocAddButtons();
+          }
+          return;
+        }
+        const order = siblingOrder(parent, baseName); const i = order.indexOf(index);
+        if (i > 0) { const a = order[i - 1], b = order[i]; swapChildren(parent, a, b);
+          const treeData = normToTree(state.treeRoot as NormNode, state.elements, state.mode, 'root', []);
+          const p = keyPath.slice(0, -1).concat([a]); state.selectedPath = p; state.selectedId = buildIdFromPath(p);
+          mountAriaTree(container!, treeData, handleTreeSelect, state.selectedId || undefined, treeMountOptions()); renderMetadata(); }
+      });
+      dnBtn.addEventListener('click', () => {
+        const inVariables = renderState.datasetSelectionKindGlobal === 'variable' && !!renderState.datasetSelectedVariableGlobal;
+        if (inVariables && isDocTabActive()) {
+          const selectedName = getDocSelectedElementName();
+          if (!selectedName) return;
+          const selectedPath = getDocSelectedPath();
+          if (!selectedPath || !selectedPath.length) return;
+          const base = normalizeName(selectedName);
+          if (base.toLowerCase() === 'var') return;
+          if (!isRepeatable(base)) return;
+          const rootNode = getCurrentDocTreeRoot();
+          const loc = getDocLocationByPath(rootNode, selectedPath);
+          if (!loc || !loc.parent.children) return;
+          const siblings = loc.parent.children;
+          const normBase = base.toLowerCase();
+          const positions: number[] = [];
+          for (let i = 0; i < siblings.length; i += 1) {
+            const nm = typeof siblings[i].name === 'string' ? siblings[i].name : '';
+            if (nm && normalizeName(nm).toLowerCase() === normBase) positions.push(i);
+          }
+          const posIdx = positions.indexOf(loc.index);
+          if (posIdx !== -1 && posIdx < positions.length - 1) {
+            const a = positions[posIdx];
+            const b = positions[posIdx + 1];
+            swapChildren(loc.parent as any, a, b);
+            setDocSelectedPath([...selectedPath.slice(0, -1), b]);
+            const docTreeArea = document.getElementById('docTreeArea') as HTMLElement | null;
+            if (docTreeArea) renderDocTree(docTreeArea);
+            updateDocAddButtons();
+          }
+          return;
+        }
+        const order = siblingOrder(parent, baseName); const i = order.indexOf(index);
+        if (i !== -1 && i < order.length - 1) { const a = order[i], b = order[i + 1]; swapChildren(parent, a, b);
+          const treeData = normToTree(state.treeRoot as NormNode, state.elements, state.mode, 'root', []);
+          const p = keyPath.slice(0, -1).concat([b]); state.selectedPath = p; state.selectedId = buildIdFromPath(p);
+          mountAriaTree(container!, treeData, handleTreeSelect, state.selectedId || undefined, treeMountOptions()); renderMetadata(); }
+      });
+      controlsSlot.appendChild(upBtn); controlsSlot.appendChild(dnBtn);
+
+      if (leafTop) {
+        leafTop.appendChild(controls);
+      } else {
+        renderState.metaContent.appendChild(controls);
+      }
+
+      if (renderState.pendingMetaLeafScroll !== null) {
+        window.requestAnimationFrame(() => {
+          try {
+            const pane = document.querySelector('.meta-leaf-bottom-right') as HTMLElement | null;
+            if (pane) pane.scrollTop = renderState.pendingMetaLeafScroll!;
+          } catch {}
+        });
+        renderState.pendingMetaLeafScroll = null;
+      } else if (prevScroll && renderState.metaContent) {
+        // Preserve general metadata scroll when possible
+        window.requestAnimationFrame(() => {
+          try { renderState.metaContent!.scrollTop = prevScroll; } catch {}
+        });
+      }
+
+      return; // handled normalized path
+    }
+    // Legacy path fallback removed; normalized path handled above
+  }
+
+  function renderMetadata() {
+    if (!renderState.metaArea || !renderState.metaContent || !controlsSlot) {
+      cancelPendingMetadataRender();
+      releaseMetadataCover();
+      return;
+    }
+    if (!state.treeRoot || !state.selectedId) {
+      cancelPendingMetadataRender();
+      releaseMetadataCover();
+      return;
+    }
+
+    cancelPendingMetadataRender();
+    ensureMetadataCover();
+    metadataRenderFrame = window.requestAnimationFrame(() => {
+      metadataRenderFrame = null;
+      try {
+        renderMetadataImpl();
+      } finally {
+        releaseMetadataCover();
+      }
+    });
+  }
+
+  // Legacy key-path resolver removed; normalized model uses resolveNormPath
+
+  // Legacy sibling helpers removed; normalized model uses siblingOrder/swapChildren + createNormElement
+
+  // Legacy sibling helpers removed; normalized model uses siblingOrder/swapChildren
+  renderState.refreshTreeLabelsForLocaleFn = () => {
+    try {
+      rebuildElementTitles();
+      rerenderTreeWithElements();
+      if (isDocLayoutInitialized()) {
+        const docTreeRoot = document.getElementById('docTreeArea') as HTMLElement | null;
+        if (docTreeRoot) renderDocTree(docTreeRoot);
+      }
+    } catch {}
+  };
+};
+
+const resetVariableCache = () => {
+  renderState.cachedVariableNamesGlobal = null;
+  renderState.cachedVariableMetadataGlobal = null;
+  renderState.datasetSelectionKindGlobal = null;
+  renderState.datasetSelectedVariableGlobal = null;
+  renderState.lastDatasetSelectedVariableGlobal = null;
+  renderState.varsLoading = false;
+  renderState.varsPrefetchPromise = null;
+};

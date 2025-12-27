@@ -1,5 +1,5 @@
 import tippy from 'tippy.js';
-import type { Tooltip } from '../interfaces/tooltip';
+import type { Tooltip } from './tooltip.types';
 
 // Minimal, generic error tooltip/highlight helpers suitable for any app.
 // Expose a single facade object per project conventions.
