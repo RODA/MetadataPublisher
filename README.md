@@ -9,4 +9,3 @@ License: Academic Non-Commercial License (see `LICENSE` for details).
 - `src/library/renderer/` holds renderer-only UI logic and helpers.
 - `src/main.ts` is the Electron main process entry point.
 - `src/preload/` contains preload scripts wiring the renderer to the main process.
-- `src/vendor/` contains ambient module declarations for third-party libs (e.g. lodash, pako).

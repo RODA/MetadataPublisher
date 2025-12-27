@@ -12,7 +12,6 @@ import { ungzip } from "pako";
 import { i18n } from './i18n';
 import * as utils from './library/utils';
 import { settings } from './modules/settings';
-import type { MountArgs } from './main.types';
 import { getOrBuildDDITree, JsonValue, DDIBundle } from './modules/dditree';
 import { resolveBundledRDir } from './modules/appPaths';
 import { NativeRWorker, NativeWorkerInitError } from './modules/nativeWorker';
@@ -442,7 +441,7 @@ async function loadCodebookFile(hostFilePath: string) {
 }
 
 
-async function mount(obj: MountArgs) {
+async function mount(obj: {what: string; where: string}): Promise<void> {
     const webR = getWebR();
     try {
         await webR.FS.unmount(obj.where);
