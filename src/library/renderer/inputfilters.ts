@@ -1,8 +1,8 @@
 import * as utils from '../utils';
-import {SetInputFilter, SetIntegers, SetSignedIntegers, SetDouble, SetSignedDouble} from './inputfilters.types';
+import * as Types from './inputfilters.types';
 
 
-export const setInputFilter: SetInputFilter = (textbox, inputFilter) => {
+export const setInputFilter: Types.SetInputFilter = (textbox, inputFilter) => {
     if (!textbox) return;
     const state = { oldValue: '', oldSelectionStart: 0, oldSelectionEnd: 0 };
     [
@@ -28,7 +28,7 @@ export const setInputFilter: SetInputFilter = (textbox, inputFilter) => {
     });
 };
 
-export const setIntegers: SetIntegers = (items, prefix = 'el') => {
+export const setIntegers: Types.SetIntegers = (items, prefix = 'el') => {
     items.forEach((item) => {
         let element: HTMLInputElement | null = null;
         if (item instanceof HTMLInputElement) element = item; else element = document.getElementById(prefix + item) as HTMLInputElement | null;
@@ -44,9 +44,9 @@ export const setIntegers: SetIntegers = (items, prefix = 'el') => {
             return true;
         });
     });
-}
+};
 
-export const setSignedIntegers: SetSignedIntegers = (items, prefix = 'el') => {
+export const setSignedIntegers: Types.SetSignedIntegers = (items, prefix = 'el') => {
     items.forEach((item) => {
         let element: HTMLInputElement | null = null;
         if (item instanceof HTMLInputElement) element = item; else element = document.getElementById(prefix + item) as HTMLInputElement | null;
@@ -61,9 +61,9 @@ export const setSignedIntegers: SetSignedIntegers = (items, prefix = 'el') => {
             return true;
         });
     });
-}
+};
 
-export const setDouble: SetDouble = (items, prefix = 'el') => {
+export const setDouble: Types.SetDouble = (items, prefix = 'el') => {
     items.forEach((item) => {
         let element: HTMLInputElement | null = null;
         if (item instanceof HTMLInputElement) element = item; else element = document.getElementById(prefix + item) as HTMLInputElement | null;
@@ -74,9 +74,9 @@ export const setDouble: SetDouble = (items, prefix = 'el') => {
             return /^[+]?(?:\d+(?:\.\d*)?|\.\d+)(?:[eE][+-]?\d+)?$/.test(v);
         });
     });
-}
+};
 
-export const setSignedDouble: SetSignedDouble = (items, prefix = 'el') => {
+export const setSignedDouble: Types.SetSignedDouble = (items, prefix = 'el') => {
     items.forEach((item) => {
         let element: HTMLInputElement | null = null;
         if (item instanceof HTMLInputElement) element = item; else element = document.getElementById(prefix + item) as HTMLInputElement | null;
@@ -87,4 +87,12 @@ export const setSignedDouble: SetSignedDouble = (items, prefix = 'el') => {
             return /^[+-]?(?:\d+(?:\.\d*)?|\.\d+)(?:[eE][+-]?\d+)?$/.test(v);
         });
     });
-}
+};
+
+export default {
+    setInputFilter,
+    setIntegers,
+    setSignedIntegers,
+    setDouble,
+    setSignedDouble
+};

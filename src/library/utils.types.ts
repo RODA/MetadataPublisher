@@ -1,5 +1,3 @@
-
-
 export type Missing = (x: unknown) => boolean;
 export type Exists = (x: unknown) => boolean;
 
@@ -37,12 +35,17 @@ export type IsValidColor = (value: string) => boolean;
 export type IsIdentifier = (text: string) => boolean;
 
 export type TextWidth = (text: string, fontSize: number, fontFamily?: string) => number;
-export type EscapeForR = (text: string) => string;
-
 export type ParseJSON = (text: string) => unknown;
 
 // --------------------
 // DOM
 // --------------------
+type VoidPromise = Promise<void>;
 export type Checkbox = (isMissing: boolean) => HTMLDivElement;
-
+export type SanitizeFilename = (name: string) => string;
+export type GetExtension = (filePath: string) => string;
+export type IsSupportedFile = (filePath: string, extensions: string[]) => boolean;
+export type EnsureDropDir = (dir: string) => VoidPromise;
+export type WriteDroppedFile = (dir: string, filename: string, data: Buffer) => Promise<string>;
+export type WriteDiagnosticFile = (dir: string, filename: string, text: string) => Promise<string>;
+export type WindowBounds = () => { width: number; height: number; } | null;

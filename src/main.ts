@@ -1,155 +1,30 @@
 const development = process.env.NODE_ENV === 'development';
-const Windows_OS = process.platform === 'win32';
 
 import { app, BrowserWindow, dialog, ipcMain, Menu } from 'electron';
 import type { MenuItemConstructorOptions } from 'electron';
 import * as path from 'path';
 import * as fs from "fs";
 import * as os from "os";
-import { execFile } from 'child_process';
-import { WebR } from "webr";
-import { ungzip } from "pako";
 import { i18n } from './i18n';
 import * as utils from './library/utils';
-import { settings } from './modules/settings';
-import { getOrBuildDDITree, JsonValue, DDIBundle } from './modules/dditree';
-import { resolveBundledRDir } from './modules/appPaths';
-import { NativeRWorker, NativeWorkerInitError } from './modules/nativeWorker';
-import { buildElementIndex, ElementIndexEntry, SearchOptions } from './modules/elementIndex';
-import { showError } from './modules/coms';
+import { getBackend, type BackendMode } from './modules/backend';
+import * as cdbact from './modules/codebook/codebookActions';
+import { getBackendMode, settings } from './modules/settings';
+import type { JsonValue } from './modules/codebook/dditree.types';
+import type { SearchOptions } from './modules/codebook/codebook.types';
+import * as cdb from './modules/codebook/codebook';
 
 app.setName('MetadataPublisher');
 
-const SUPPORTED_CODEBOOK_EXTENSIONS = [
-    'xml', 'sav', 'por', 'dta', 'rds', 'sas7bdat', 'xls', 'xlsx'
-];
-
-const getExtension = (filePath: string): string => {
-    return path.extname(filePath).replace(/^\./, '').toLowerCase();
-};
-
-const isSupportedCodebookFile = (filePath: string): boolean => {
-    return utils.isElementOf(
-        getExtension(filePath),
-        SUPPORTED_CODEBOOK_EXTENSIONS
-    );
-};
-
-type BackendMode = 'native' | 'webr';
-type NativeInitResult = 'ready' | 'refused';
-
-
-// Static DDI structure (template)
-let dditree: JsonValue | null = null;
-
-// Static elements map associated with the DDI structure
-let ddielements: any | null = null;
-
-// Global DDI attributes (from DDIwR::DDIC_global_attributes)
-let ddiglobalAttributes: JsonValue | null = null;
-
-// In-memory search index for DDI elements
-let ddielementIndex: { byName: Map<string, ElementIndexEntry>; search: (query: string, opts?: SearchOptions) => any[] } | null = null;
-// Template child order map: parent name -> array of child names in order
-let ddiChildOrder: Map<string, string[]> = new Map();
-
-// Mutable currently loaded codebook (from user XML or dataset)
-let loadedCodebook: JsonValue | null = null;
-
-// Whether the current codebook is monolingual (xml:lang set on root codeBook)
-let monolang = false;
-
-const normalizeAttrNameMain = (name: string): string => {
-    const lower = name.toLowerCase();
-    if (lower === 'xmlang' || lower === 'xml:lang') return 'xml:lang';
-    if (lower === 'xsi:schemalocation' || lower === 'schemalocation') return 'schemalocation';
-    return lower.replace(/[^a-z0-9]+/gi, '');
-};
-
-function detectMonolangFromCodebook(root: JsonValue | null): boolean {
-    try {
-        if (!root || typeof root !== 'object') return false;
-        const obj = root as any;
-        const name = String(obj.name || '').toLowerCase();
-        if (name !== 'codebook') return false;
-        const attrs = obj.attributes as Record<string, unknown> | undefined;
-        if (!attrs || typeof attrs !== 'object') return false;
-        const keys = Object.keys(attrs);
-        return keys.some((key) => normalizeAttrNameMain(key) === 'xml:lang');
-    } catch {
-        return false;
-    }
-}
-
-function hasChildXmlLang(root: JsonValue | null): boolean {
-    const visit = (node: any, isRoot: boolean): boolean => {
-        if (!node || typeof node !== 'object') return false;
-        if (!isRoot && node.attributes && typeof node.attributes === 'object') {
-            const attrs = node.attributes as Record<string, unknown>;
-            for (const key of Object.keys(attrs)) {
-                if (normalizeAttrNameMain(key) === 'xml:lang') return true;
-            }
-        }
-        if (Array.isArray(node.children)) {
-            for (const child of node.children) {
-                if (visit(child, false)) return true;
-            }
-        }
-        return false;
-    };
-    return visit(root, true);
-}
-
-function stripChildXmlLang(root: JsonValue | null): void {
-    const visit = (node: any, isRoot: boolean): void => {
-        if (!node || typeof node !== 'object') return;
-        if (!isRoot && node.attributes && typeof node.attributes === 'object') {
-            const attrs = node.attributes as Record<string, unknown>;
-            Object.keys(attrs).forEach((key) => {
-                if (normalizeAttrNameMain(key) === 'xml:lang') {
-                    delete attrs[key];
-                }
-            });
-        }
-        if (Array.isArray(node.children)) {
-            node.children.forEach((child: any) => visit(child, false));
-        }
-    };
-    visit(root, true);
-}
-
-function broadcastMonolang() {
-    try {
-        BrowserWindow.getAllWindows().forEach((win) => {
-            if (!win.isDestroyed()) {
-                win.webContents.send('monolangChanged', monolang);
-            }
-        });
-    } catch {}
-}
+let uiReady = false;
 
 let mainWindow: BrowserWindow;
 let pickerWindow: BrowserWindow | null = null;
 let aboutWindow: BrowserWindow | null = null;
-let webR: WebR | null = null;
-const getWebR = (): WebR => {
-    if (!webR) webR = new WebR({ interactive: false });
-    return webR;
-};
 let pendingPickerOptions: any = null;
 
 let booting = true; // Block UI until R is ready and initial data loaded
-let nativeRscriptPath: string | null = null;
-const nativeRWorker = new NativeRWorker();
-let nativeRInitialized = false;
-let nativeNotFoundNotified = false;
-let nativeMissingPackagesNotified = false;
-let nativeInitFailedNotified = false;
-let webRInitPromise: Promise<void> | null = null;
-let webRInitialized = false;
-let uiReady = false;
 let pendingBootComplete = false;
-let mainWindowShown = false;
 let backendInitStarted = false;
 
 // temp dir for (copying) dropped files
@@ -160,496 +35,52 @@ const windowid: { [key: string]: number } = {
     pickerWindow: 2,
 };
 
-async function ensureDropDir() {
+const codebookActions = cdbact.createCodebookActions({
+    getMainWindow: () => (mainWindow && !mainWindow.isDestroyed() ? mainWindow : null),
+    dropTempDir: DROP_TEMP_DIR,
+});
+
+
+async function initializeBackend() {
+    const backend = getBackend();
     try {
-        await fs.promises.mkdir(DROP_TEMP_DIR, { recursive: true });
-    } catch {}
-}
+        const init = await backend.ensureReady();
+        if (init !== 'ready') return;
 
-function findChildWithIndex(parent: any, childName: string): { child: any | null; index: number } {
-    if (!parent || typeof parent !== 'object' || !Array.isArray(parent.children)) {
-        return { child: null, index: -1 };
-    }
-    const idx = parent.children.findIndex((c: any) => c && c.name === childName);
-    return idx >= 0 ? { child: parent.children[idx], index: idx } : { child: null, index: -1 };
-}
+        const bundle = await cdbact.loadDDIBundle(backend);
+        if (!bundle) return;
 
-function ensureChild(parent: any, childName: string, init?: Record<string, unknown>): { child: any; index: number } | null {
-    if (!parent || typeof parent !== 'object') return null;
-    if (!Array.isArray(parent.children)) parent.children = [];
-    let child = parent.children.find((c: any) => c && c.name === childName);
-    if (child) return { child, index: parent.children.indexOf(child) };
-
-    const order = ddiChildOrder.get(parent.name || '');
-    const newChild: any = { name: childName, ...(init ?? {}) };
-    let indexInserted = parent.children.length;
-
-    if (order && order.length) {
-        const targetIdx = order.indexOf(childName);
-        if (targetIdx >= 0) {
-            let insertAt = parent.children.length;
-            for (let i = 0; i < parent.children.length; i++) {
-                const existing = parent.children[i];
-                const idx = existing && existing.name ? order.indexOf(existing.name) : -1;
-                if (idx >= 0 && idx > targetIdx) {
-                    insertAt = i;
-                    break;
-                }
-            }
-            parent.children.splice(insertAt, 0, newChild);
-            indexInserted = insertAt;
-        } else {
-            parent.children.push(newChild);
-            indexInserted = parent.children.length - 1;
+        cdb.setDDIBundle(bundle);
+        const elements = cdb.getDDIElements();
+        if (elements) {
+            try {
+                BrowserWindow.getAllWindows().forEach((win) => {
+                    if (!win.isDestroyed()) win.webContents.send('ddi-elements', elements);
+                });
+            } catch {}
         }
-    } else {
-        parent.children.push(newChild);
-        indexInserted = parent.children.length - 1;
-    }
-
-    return { child: newChild, index: indexInserted };
-}
-
-function findChild(parent: any, childName: string) {
-    if (!parent || typeof parent !== 'object') return null;
-    if (!Array.isArray(parent.children)) return null;
-    return parent.children.find((c: any) => c && c.name === childName) ?? null;
-}
-
-function getNodeByIdxPath(root: any, idxPath: number[]): { parent: any | null; node: any | null; index: number } {
-    if (!root) return { parent: null, node: null, index: -1 };
-    if (!Array.isArray(idxPath) || idxPath.length === 0) return { parent: null, node: root, index: -1 };
-    let parent: any = null;
-    let cursor: any = root;
-    for (let i = 0; i < idxPath.length; i++) {
-        parent = cursor;
-        const idx = idxPath[i];
-        if (!parent || !Array.isArray(parent.children) || idx < 0 || idx >= parent.children.length) {
-            return { parent: null, node: null, index: -1 };
+        const globals = cdb.getDDIGlobalAttributes();
+        if (globals) {
+            try {
+                BrowserWindow.getAllWindows().forEach((win) => {
+                    if (!win.isDestroyed()) win.webContents.send('ddi-global-attributes', globals);
+                });
+            } catch {}
         }
-        cursor = parent.children[idx];
-    }
-    return { parent, node: cursor, index: idxPath[idxPath.length - 1] };
-}
-
-function buildChildOrder(tree: any): Map<string, string[]> {
-    const map = new Map<string, string[]>();
-    const visit = (node: any) => {
-        if (!node || typeof node !== 'object') return;
-        if (Array.isArray(node.children)) {
-            const names = node.children
-                .map((c: any) => (c && typeof c === 'object' ? c.name : null))
-                .filter((n: any) => typeof n === 'string') as string[];
-            if (typeof node.name === 'string') {
-                map.set(node.name, names);
-            }
-            node.children.forEach((c: any) => visit(c));
-        }
-    };
-    visit(tree);
-    return map;
-}
-
-function unwrapWEM<T = unknown>(raw: string): T {
-    const obj = JSON.parse(raw || '{}') as any;
-    if (obj && obj.ok === false) {
-        dialog.showErrorBox(i18n.t('messages.rerror'), String(obj.error));
-        throw new Error(String(obj.error ?? 'R error'));
-    }
-    return (obj?.result as T);
-}
-
-const sanitizeFilename = (name: string): string => name.replace(/[<>:"/\\|?*\u0000]/g, '_');
-
-const writeDroppedFile = async (name: string, data: Buffer): Promise<string> => {
-    await ensureDropDir();
-    const cleanName = sanitizeFilename(name) || 'dropped-file';
-    const dropPath = path.join(DROP_TEMP_DIR, cleanName);
-    // Overwrite any previous temp file with the same name
-    await fs.promises.writeFile(dropPath, data);
-    return dropPath;
-};
-
-async function notifyNoNativeR(): Promise<void> {
-    if (nativeNotFoundNotified) return;
-    nativeNotFoundNotified = true;
-    try {
-        dialog.showErrorBox(i18n.t('messages.rerror'), i18n.t('messages.native.notfound'));
-    } catch {}
-}
-
-async function notifyNativeMissingPackages(missing: string[]): Promise<void> {
-    if (nativeMissingPackagesNotified) return;
-    nativeMissingPackagesNotified = true;
-    const packages = missing.length ? missing.join(', ') : i18n.t('messages.native.unknownPackages');
-    const message = i18n.t('messages.native.missing', { packages });
-    try {
-        dialog.showErrorBox(i18n.t('messages.rerror'), message);
-    } catch {}
-}
-
-async function notifyNativeInitFailed(errorMessage?: string): Promise<void> {
-    if (nativeInitFailedNotified) return;
-    nativeInitFailedNotified = true;
-    const msg = errorMessage ? `${i18n.t('messages.native.initfailed')}\n\n${errorMessage}` : i18n.t('messages.native.initfailed');
-    try {
-        dialog.showErrorBox(i18n.t('messages.rerror'), msg);
-    } catch {}
-}
-
-async function ensureNativeRInitialized(showCover = false): Promise<NativeInitResult> {
-    if (nativeRInitialized) {
-        return 'ready';
-    }
-
-    if (!nativeRscriptPath) {
-        if (showCover) {
-            try { mainWindow?.webContents.send('addCover', i18n.t('messages.app.locatingR')); } catch {}
-        }
-        try {
-            nativeRscriptPath = await findNativeRscript();
-        } catch {}
-    }
-
-    if (!nativeRscriptPath) {
-        await notifyNoNativeR();
-        return 'refused';
-    }
-
-    try {
-        if (showCover) {
-            try { mainWindow?.webContents.send('addCover', i18n.t('messages.app.initializing')); } catch {}
-        }
-        const nativeRLibraryDir = app.isPackaged
-            ? resolveBundledRDir({ fromDir: __dirname, allowAsar: false })
-            : path.join(__dirname, '../src/library/R');
-        await nativeRWorker.start(nativeRscriptPath, '', nativeRLibraryDir);
-        nativeRInitialized = true;
-        return 'ready';
-    } catch (error) {
-        nativeRInitialized = false;
-        nativeRWorker.stop();
-        const missing = error instanceof NativeWorkerInitError ? error.missingPackages : [];
-        if (missing && missing.length) {
-            await notifyNativeMissingPackages(missing);
-        } else {
-            const errMsg = error instanceof Error ? error.message : String(error);
-            await notifyNativeInitFailed(errMsg);
-        }
-        return 'refused';
-    }
-}
-
-// function to write the json to an external file for diagnostics
-const writeDiagnosticFile = async (label: string, text: string): Promise<string> => {
-    await ensureDropDir();
-    const timestamp = Date.now();
-    const cleanLabel = sanitizeFilename(label) || `native-output-${timestamp}`;
-    const dumpPath = path.join(DROP_TEMP_DIR, `${timestamp}-${cleanLabel}.json`);
-    await fs.promises.writeFile(dumpPath, text, 'utf8');
-    // console.log('[Main] saved native R output to', dumpPath);
-    return dumpPath;
-};
-
-// Persist the currently loaded codebook for inspection
-async function dumpLoadedCodebook(label = 'loaded-codebook'): Promise<string | null> {
-    if (!loadedCodebook) return null;
-    try {
-        const json = JSON.stringify(loadedCodebook, null, 2);
-        const p = await writeDiagnosticFile(label, json);
-        mainWindow.webContents.send('consolog', '[Main] dumped loaded codebook to: ' + p);
-        return p;
-    } catch (err) {
-        try { console.error('[Main] failed to dump loaded codebook', err); } catch {}
-        return null;
-    }
-}
-
-async function loadCodebookFile(hostFilePath: string) {
-    if (!isSupportedCodebookFile(hostFilePath)) {
-        dialog.showErrorBox(
-            i18n.t('messages.load.failed'),
-            i18n.t('messages.load.unsupported')
-        );
-        return;
-    }
-
-    // Send message to renderer to start loader (include filename)
-    if (mainWindow && !mainWindow.isDestroyed()) {
-        try {
-            const fname = path.basename(hostFilePath || '');
-            const msg = fname ? `${i18n.t('page.main.loader')} ${fname}` : i18n.t('page.main.loader');
-            mainWindow.webContents.send('addCover', msg);
-        } catch {
-            mainWindow.webContents.send('addCover', i18n.t('page.main.loader'));
-        }
-    }
-
-    try {
-        const backendMode = settings.get('backendMode');
-        if (backendMode === 'native') {
-            const nativeInitResult = await ensureNativeRInitialized();
-            if (nativeInitResult !== 'ready' || !nativeRscriptPath) {
-                // Do not fall back automatically; user can switch to WebR explicitly.
-                return;
-            }
-
-            console.log('[Main] loading codebook via native R', hostFilePath);
-            let cmd = `codeBook <- getCodebook("${utils.escapeForR(hostFilePath)}", ignore = "dataDscr", dataset = TRUE)`;
-            const initResp = await nativeRWorker.evalRString(`run_cmd('${cmd}', return = FALSE)`);
-            unwrapWEM(initResp); // fires error if failed
-
-            cmd = 'normalize_codebook(codeBook)';
-            const response = await nativeRWorker.evalRString(`run_cmd('${cmd}')`);
-            loadedCodebook = unwrapWEM<JsonValue>(response);
-        } else {
-            await ensureWebRInitialized();
-            const webR = getWebR();
-            console.log('[Main] loading codebook via WebR', hostFilePath);
-
-            const dirname = path.dirname(hostFilePath);
-            const filename = path.basename(hostFilePath);
-
-            console.log('[Main] mounting host directory', dirname);
-
-            // Mount the host directory so WebR can access the file
-            await mount({ what: dirname, where: '/hostfile' });
-
-            const rPath = `/hostfile/${filename}`;
-            let cmd = `codeBook <- getCodebook("${utils.escapeForR(rPath)}", ignore = "dataDscr", dataset = TRUE)`;
-            const initResp = await webR.evalRString(`run_cmd('${cmd}', return = FALSE)`);
-            unwrapWEM(initResp);
-
-            cmd = 'normalize_codebook(codeBook)';
-            const response = await webR.evalRString(`run_cmd('${cmd}')`);
-            loadedCodebook = unwrapWEM<JsonValue>(response);
-        }
-
-        monolang = detectMonolangFromCodebook(loadedCodebook);
-        broadcastMonolang();
-
-        if (mainWindow && !mainWindow.isDestroyed()) {
-            mainWindow.webContents.send('xmlcodebook', loadedCodebook);
-        }
-
-    } finally {
-        // Send message to renderer to clear loader
-        if (mainWindow && !mainWindow.isDestroyed()) {
-            mainWindow.webContents.send('removeCover');
-        }
-    }
-}
-
-
-async function mount(obj: {what: string; where: string}): Promise<void> {
-    const webR = getWebR();
-    try {
-        await webR.FS.unmount(obj.where);
-    } catch (error) {
-        // mainWindow.webContents.send('consolog', obj.where + " directory is not mounted yet.");
-        try {
-            await webR.FS.mkdir(obj.where);
-        } catch (error) {
-            const errorMessage = error instanceof Error ? error.message : String(error);
-            dialog.showErrorBox("Failed to make " + obj.where, errorMessage);
-            throw error;
-        }
-    }
-
-    try {
-        await webR.FS.mount(
-            "NODEFS",
-            { root: obj.what },
-            obj.where
-        );
-    } catch (error) {
-        const errorMessage = error instanceof Error ? error.message : String(error);
-        dialog.showErrorBox("Failed to mount " + obj.what + " to " + obj.where, errorMessage);
-        throw error;
-    }
-}
-
-async function initWebR() {
-    try {
-        const webR = getWebR();
-        if (development) console.log('[Main] WebR init start');
-        await webR.init();
-        if (development) console.log('[Main] WebR core initialized');
-
-        const appRDir = app.isPackaged
-            ? resolveBundledRDir({ fromDir: __dirname, allowAsar: false })
-            : path.join(__dirname, '../src/library/R');
-
-        // mount a virtual filesystem containing contributed R packages
-        const buffer = Buffer.from(ungzip(fs.readFileSync(
-            path.join(appRDir, 'library.data.gz')
-        )));
-        const data = new Blob([buffer]);
-
-        const metadata = JSON.parse(
-            fs.readFileSync(
-                path.join(appRDir, 'library.js.metadata'),
-                'utf-8'
-            )
-        );
-
-        const options = {
-            packages: [{
-                blob: data,
-                metadata: metadata,
-            }]
-        };
-
-        await webR.FS.mkdir('/my-library');
-        await webR.FS.mount(
-            "WORKERFS",
-            options,
-            '/my-library'
-        );
-
-        await mount({ what: appRDir, where: '/app' });
-        await webR.evalRVoid('source("/app/utils.R")');
-
-        await webR.evalRVoid(`.libPaths(c(.libPaths(), "/my-library"))`);
-        await webR.evalRVoid(`library(DDIwR)`);
-        if (development) console.log('[Main] WebR library ready');
-
-        // Source local R helper(s) after R initializes
-        try {
-            const bundle = await (getOrBuildDDITree(async () => {
-                const cmd = 'ddi_tree_elements()';
-                const combined = await webR.evalRString(`run_cmd('${cmd}')`);
-                const jsonresponse = unwrapWEM<JsonValue>(combined);
-                return jsonresponse as DDIBundle;
-            })) as DDIBundle;
-
-            dditree = bundle.tree;
-            ddielements = bundle.elements;
-            ddiglobalAttributes = (bundle as any).global_attributes ?? null;
-            rebuildElementIndex();
-            broadcastDDIElements();
-            broadcastDDIGlobalAttributes();
-        } catch (e) {
-            // Non-fatal in case the source file is missing in some environments
-        }
-
-        finalizeBoot();
-    } catch (error) {
-        throw error;
-    }
-}
-
-function broadcastDDIElements() {
-    if (!ddielements) return;
-    try {
-        BrowserWindow.getAllWindows().forEach((win) => {
-            if (!win.isDestroyed()) win.webContents.send('ddi-elements', ddielements);
-        });
-    } catch {}
-}
-
-function broadcastDDIGlobalAttributes() {
-    if (!ddiglobalAttributes) return;
-    try {
-        BrowserWindow.getAllWindows().forEach((win) => {
-            if (!win.isDestroyed()) win.webContents.send('ddi-global-attributes', ddiglobalAttributes);
-        });
-    } catch {}
-}
-
-function rebuildElementIndex() {
-    if (!ddielements) return;
-    try {
-        ddielementIndex = buildElementIndex(dditree, ddielements);
-        ddiChildOrder = buildChildOrder(dditree);
-    } catch (error) {
-        ddielementIndex = null;
-        ddiChildOrder = new Map();
-        try { console.error('[Main] failed to build DDI element index', error); } catch {}
-    }
-}
-
-function searchDDIElements(query: string, opts?: SearchOptions) {
-    if (!ddielementIndex) rebuildElementIndex();
-    if (!ddielementIndex) return [];
-    try {
-        return ddielementIndex.search(query, opts);
     } catch {
-        return [];
-    }
-}
-
-function getDDIElement(name: string): ElementIndexEntry | null {
-    if (!ddielementIndex) rebuildElementIndex();
-    if (!ddielementIndex) return null;
-    return ddielementIndex.byName.get(name) ?? null;
-}
-
-function finalizeBoot() {
-    booting = false;
-    const mainMenu = Menu.buildFromTemplate(buildMainMenuTemplate());
-    Menu.setApplicationMenu(mainMenu);
-    if (mainWindow && !mainWindow.isDestroyed()) {
-        if (uiReady) {
-            mainWindow.webContents.send('removeCover');
-        } else {
-            pendingBootComplete = true;
+        // keep silent or rethrow; outer caller handles dialog
+    } finally {
+        booting = false;
+        const mainMenu = Menu.buildFromTemplate(buildMainMenuTemplate());
+        Menu.setApplicationMenu(mainMenu);
+        if (mainWindow && !mainWindow.isDestroyed()) {
+            if (uiReady) {
+                mainWindow.webContents.send('removeCover');
+            } else {
+                pendingBootComplete = true;
+            }
         }
     }
-}
-
-async function ensureWebRInitialized() {
-    if (webRInitialized) return;
-    if (!webRInitPromise) {
-        // console.log('[Main] initializing WebR');
-        webRInitPromise = initWebR().then(() => {
-            webRInitialized = true;
-        }).catch((error) => {
-            webRInitPromise = null;
-            throw error;
-        });
-    }
-    return webRInitPromise;
-}
-
-async function initializeRBackend() {
-    const backendMode = settings.get('backendMode');
-    if (backendMode === 'native') {
-        const nativeInitResult = await ensureNativeRInitialized(true);
-        if (nativeInitResult !== 'ready' || !nativeRscriptPath) {
-            finalizeBoot();
-            return;
-        }
-        try {
-            const cmd = 'ddi_tree_elements()';
-            const combined = await nativeRWorker.evalRString(`run_cmd('${cmd}')`);
-            const bundle = unwrapWEM<DDIBundle>(combined);
-            dditree = bundle.tree;
-            ddielements = bundle.elements;
-            ddiglobalAttributes = (bundle as any).global_attributes ?? null;
-            rebuildElementIndex();
-            broadcastDDIElements();
-            broadcastDDIGlobalAttributes();
-            finalizeBoot();
-            return;
-        } catch {
-            // R command failed (not a reason to silently fall back to WebR).
-            finalizeBoot();
-            return;
-        }
-    }
-
-    // backendMode === 'webr'
-    await ensureWebRInitialized();
-}
-
-function startBackendInit() {
-    if (backendInitStarted) return;
-    backendInitStarted = true;
-    initializeRBackend().catch((error) => {
-        const errorMessage = error instanceof Error ? error.message : String(error);
-        dialog.showErrorBox(i18n.t('messages.rerror'), errorMessage);
-    });
 }
 
 function createMainWindow() {
@@ -668,7 +99,7 @@ function createMainWindow() {
         sandbox: false,
         },
     });
-    mainWindowShown = true;
+
     if (development) setTimeout(() => { try { mainWindow.focus(); } catch {} }, 0);
 
     mainWindow.loadFile(path.join(__dirname, '../src/pages/main.html'));
@@ -684,12 +115,20 @@ function createMainWindow() {
                 mainWindow.webContents.send('i18nLanguageChanged', i18n.getLocale());
                 // Always show the startup cover once the DOM is ready to avoid a white flash.
                 try {
-                    const bm = settings.get('backendMode');
-                    const useWebR = (bm === 'webr');
+                    const backend = getBackend();
+                    const useWebR = backend.mode === 'webr';
                     let key = useWebR ? 'messages.app.initializing.webr' : 'messages.app.initializing';
-                    if (!useWebR && !nativeRscriptPath) key = 'messages.app.locatingR';
+                    if (!useWebR && !backend.getExecutablePath?.()) {
+                        key = 'messages.app.locatingR';
+                    }
                     mainWindow.webContents.send('addCover', i18n.t(key));
-                    startBackendInit();
+                    if (!backendInitStarted) {
+                        backendInitStarted = true;
+                        initializeBackend().catch((error) => {
+                            const errorMessage = error instanceof Error ? error.message : String(error);
+                            dialog.showErrorBox(i18n.t('messages.rerror'), errorMessage);
+                        });
+                    }
                     if (pendingBootComplete || !booting) {
                         pendingBootComplete = false;
                         setTimeout(() => {
@@ -865,7 +304,7 @@ function setupIPC() {
             if (channel === 'loadFile') {
                 const filePath = String(args[0] ?? '');
                 if (filePath) {
-                    loadCodebookFile(filePath);
+                    codebookActions.loadCodebookFile(filePath);
                 }
                 return;
             }
@@ -881,19 +320,19 @@ function setupIPC() {
                 return;
             }
             if (channel === 'openLoadDialog') {
-                void promptLoadCodebook();
+                void codebookActions.promptLoadCodebook();
                 return;
             }
             if (channel === 'updateCodebook') {
                 const payload = args[0];
                 if (payload && typeof payload === 'object') {
                     const nextCodebook = payload as JsonValue;
-                    const prevMonolang = monolang;
-                    const nextMonolang = detectMonolangFromCodebook(nextCodebook);
+                    const prevMonolang = cdb.getMonolang();
+                    const nextMonolang = cdb.detectMonolangFromCodebook(nextCodebook);
 
                     // If we are switching from multi-language to monolingual and there are
                     // xml:lang attributes on children, warn the user before stripping them.
-                    if (!prevMonolang && nextMonolang && hasChildXmlLang(nextCodebook)) {
+                    if (!prevMonolang && nextMonolang && cdb.hasChildXmlLang(nextCodebook)) {
                         const message = i18n.t(
                             'messages.monolang.switch',
                             undefined
@@ -911,30 +350,46 @@ function setupIPC() {
                             try {
                                 if (mainWindow && !mainWindow.isDestroyed()) {
                                     // Treat revert as an incremental update so dataset view state is preserved.
-                                    mainWindow.webContents.send('xmlcodebook', { book: loadedCodebook });
+                                    mainWindow.webContents.send('xmlcodebook', { book: cdb.getLoadedCodebook() });
                                 }
                             } catch {}
                             return;
                         }
                         // User accepted – strip child xml:lang attributes
-                        stripChildXmlLang(nextCodebook);
+                        cdb.stripChildXmlLang(nextCodebook);
                     }
 
-                    loadedCodebook = nextCodebook;
-                    monolang = detectMonolangFromCodebook(loadedCodebook);
-                    broadcastMonolang();
+                    cdb.setLoadedCodebook(nextCodebook);
+                    codebookActions.broadcastMonolang();
                     // Push the normalized codebook back to the renderer so local state matches.
                     // Wrap in { book } so the renderer can treat this as an incremental update.
                     try {
                         if (mainWindow && !mainWindow.isDestroyed()) {
-                            mainWindow.webContents.send('xmlcodebook', { book: loadedCodebook });
+                            mainWindow.webContents.send('xmlcodebook', { book: cdb.getLoadedCodebook() });
                         }
                     } catch {}
                 }
                 return;
             }
+            if (channel == "showErrorBox") {
+                dialog.showErrorBox(i18n.t(String(args[0] || '')), String(args[1] || ''));
+                return;
+            }
+            if (channel == "showMessageBox") {
+                dialog.showMessageBox(mainWindow ?? undefined, {
+                    type: args[0],
+                    // title: args[1],
+                    // message: args[2]
+                    // On macOS, 'title' isn't shown for sheet dialogs; use 'message' for the visible header
+                    message: String(args[1] ?? ''),
+                    detail: String(args[2] ?? ''),
+                    // Keep 'title' as a fallback for platforms that display it
+                    title: String(args[1] ?? '')
+                });
+                return;
+            }
 
-            return;
+            return; // just in case
         }
 
         if (window === 'all') {
@@ -952,8 +407,8 @@ function setupIPC() {
 
     // Provide fetch endpoint for late windows to retrieve current loaded codebook
     try {
-        ipcMain.handle('get-xmlcodebook', () => loadedCodebook);
-        ipcMain.handle('get-monolang', () => monolang);
+        ipcMain.handle('get-xmlcodebook', () => cdb.getLoadedCodebook());
+        ipcMain.handle('get-monolang', () => cdb.getMonolang());
         ipcMain.handle('get-font-scale', () => {
             const raw = settings.get('fontScale');
             const n = typeof raw === 'number' ? raw : Number(raw);
@@ -974,24 +429,25 @@ function setupIPC() {
             });
             return clamped;
         });
-        ipcMain.handle('get-ddi-elements', () => ddielements);
-        ipcMain.handle('get-ddi-tree', () => dditree);
-        ipcMain.handle('get-ddi-global-attributes', () => ddiglobalAttributes);
+        ipcMain.handle('get-ddi-elements', () => cdb.getDDIElements());
+        ipcMain.handle('get-ddi-tree', () => cdb.getDDITree());
+        ipcMain.handle('get-ddi-global-attributes', () => cdb.getDDIGlobalAttributes());
         ipcMain.handle('ddi-search-elements', (_event, query: unknown, opts: unknown) => {
             const q = typeof query === 'string' ? query : '';
             const options = (opts && typeof opts === 'object') ? opts as SearchOptions : undefined;
-            return searchDDIElements(q, options);
+            return cdb.searchDDIElements(q, options);
         });
         ipcMain.handle('ddi-get-element', (_event, name: unknown) => {
             const key = typeof name === 'string' ? name : '';
             if (!key) return null;
-            return getDDIElement(key);
+            return cdb.getDDIElement(key);
         });
         ipcMain.handle('ddi-insert-element', (_event, name: unknown, attrs: unknown, includeValue: unknown, allowExisting: unknown, explicitPath: unknown) => {
             const targetName = typeof name === 'string' ? name : '';
             if (!targetName) return { ok: false, reason: 'invalid-name' };
-            if (!loadedCodebook) return { ok: false, reason: 'no-codebook' };
-            const entry = getDDIElement(targetName);
+            const currentCodebook = cdb.getLoadedCodebook();
+            if (!currentCodebook) return { ok: false, reason: 'no-codebook' };
+            const entry = cdb.getDDIElement(targetName);
             if (!entry) return { ok: false, reason: 'not-found' };
             const selectedAttrs = Array.isArray(attrs) ? (attrs as unknown[]).filter((a) => typeof a === 'string') as string[] : [];
             const wantValue = includeValue === undefined ? false : Boolean(includeValue);
@@ -1006,15 +462,15 @@ function setupIPC() {
                 : (entry.allPaths && entry.allPaths.length
                     ? entry.allPaths[0]
                     : (entry.path && entry.path.length ? entry.path : [targetName]));
-            let cursor: any = loadedCodebook;
+            let cursor: any = currentCodebook;
             let existed = false;
             const idxPath: number[] = [];
             // Skip the root if it matches the loaded codebook name
-            const startIndex = (path[0] === (loadedCodebook as any)?.name) ? 1 : 0;
+            const startIndex = (path[0] === (currentCodebook as any)?.name) ? 1 : 0;
             for (let i = startIndex; i < path.length; i++) {
                 const nodeName = path[i];
                 const nextIsLeaf = i === path.length - 1;
-                const { child, index } = findChildWithIndex(cursor, nodeName);
+                const { child, index } = cdb.findChildWithIndex(cursor, nodeName);
                 if (child && index >= 0) {
                     cursor = child;
                     idxPath.push(index);
@@ -1026,7 +482,7 @@ function setupIPC() {
                     if (wantValue) init.value = '';
                     if (selectedAttrs.length) init.attributes = Object.fromEntries(selectedAttrs.map((a) => [a, '']));
                 }
-                const createdRes = ensureChild(cursor, nodeName, init);
+                const createdRes = cdb.ensureChild(cursor, nodeName, init);
                 if (!createdRes) return { ok: false, reason: 'insert-failed' };
                 cursor = createdRes.child;
                 idxPath.push(createdRes.index);
@@ -1079,25 +535,26 @@ function setupIPC() {
                 //     },
                 // });
                 if (mainWindow && !mainWindow.isDestroyed()) {
-                    mainWindow.webContents.send('xmlcodebook', { book: loadedCodebook, expandIdx: idxPath });
+                    mainWindow.webContents.send('xmlcodebook', { book: currentCodebook, expandIdx: idxPath });
                 }
                 return { ok: true, updated: true, path: idxPath };
             }
 
             try {
                 if (mainWindow && !mainWindow.isDestroyed()) {
-                    mainWindow.webContents.send('xmlcodebook', { book: loadedCodebook, expandPath: path, expandIdx: idxPath });
+                    mainWindow.webContents.send('xmlcodebook', { book: currentCodebook, expandPath: path, expandIdx: idxPath });
                 }
             } catch {}
 
             return { ok: true, name: targetName, path };
         });
         ipcMain.handle('add-sibling-node', (_event, idxPath: unknown) => {
-            if (!loadedCodebook) return { ok: false, reason: 'no-codebook' };
+            const currentCodebook = cdb.getLoadedCodebook();
+            if (!currentCodebook) return { ok: false, reason: 'no-codebook' };
             const pathIdx = Array.isArray(idxPath) ? (idxPath as unknown[]).map((n) => Number(n)).filter((n) => Number.isInteger(n)) : [];
             if (!pathIdx.length) return { ok: false, reason: 'invalid-path' };
             // Find target and parent
-            const target = getNodeByIdxPath(loadedCodebook, pathIdx);
+            const target = cdb.getNodeByIdxPath(currentCodebook, pathIdx);
             if (!target.parent || !Array.isArray(target.parent.children) || !target.node) return { ok: false, reason: 'not-found' };
             // Duplicate node name and attribute/value *structure* but clear values
             const newNode: any = { name: target.node.name };
@@ -1121,54 +578,23 @@ function setupIPC() {
             const newIdxPath = [...pathIdx.slice(0, -1), insertAt];
             try {
                 if (mainWindow && !mainWindow.isDestroyed()) {
-                    mainWindow.webContents.send('xmlcodebook', { book: loadedCodebook, expandIdx: newIdxPath });
+                    mainWindow.webContents.send('xmlcodebook', { book: currentCodebook, expandIdx: newIdxPath });
                 }
             } catch {}
             return { ok: true, path: newIdxPath };
         });
         ipcMain.handle('get-variable-names', async () => {
             try {
-                const backendMode = settings.get('backendMode');
-                if (backendMode === 'native') {
-                    const init = await ensureNativeRInitialized();
-                    if (init === 'ready') {
-                        const cmd = 'variable_names()';
-                        const payload = await nativeRWorker.evalRString(`run_cmd('${cmd}')`);
-                        const arr = unwrapWEM<unknown>(payload);
-                        return Array.isArray(arr) ? (arr as string[]) : [];
-                    }
-                    return [] as string[];
-                }
-                await ensureWebRInitialized();
-                const webR = getWebR();
-                const cmd = 'variable_names()';
-                const payloadWB = await webR.evalRString(`run_cmd('${cmd}')`);
-                const arrWB = unwrapWEM<unknown>(payloadWB);
-                return Array.isArray(arrWB) ? (arrWB as string[]) : [];
+                const backend = getBackend();
+                return await cdbact.listVariableNames(backend);
             } catch {
                 return [] as string[];
             }
         });
         ipcMain.handle('get-variable-metadata', async () => {
             try {
-                const backendMode = settings.get('backendMode');
-                const command = 'list_variables()';
-                if (backendMode === 'native') {
-                    const init = await ensureNativeRInitialized();
-                    if (init === 'ready') {
-                        const payload = await nativeRWorker.evalRString(`run_cmd('${command}')`);
-                        const parsed = unwrapWEM<unknown>(payload);
-                        // mainWindow.webContents.send('consolog', parsed);
-                        if (Array.isArray(parsed)) return parsed;
-                    }
-                    return [] as unknown[];
-                }
-                await ensureWebRInitialized();
-                const webR = getWebR();
-                const payloadWB = await webR.evalRString(`run_cmd('${command}')`);
-                const parsedWB = unwrapWEM<unknown>(payloadWB);
-                if (Array.isArray(parsedWB)) return parsedWB;
-                return [] as unknown[];
+                const backend = getBackend();
+                return await cdbact.listVariableMetadata(backend);
             } catch {
                 return [] as unknown[];
             }
@@ -1177,27 +603,9 @@ function setupIPC() {
             const name = typeof variableName === 'string' ? variableName : '';
             if (!name) return null;
 
-            const wt = weightVariableName ? ('"' + utils.escapeForR(weightVariableName) + '"') : 'NULL';
-            const command = `describe_variable("${utils.escapeForR(name)}", wt = ${wt})`;
-            // console.log(command);
-
             try {
-                const backendMode = settings.get('backendMode');
-                if (backendMode === 'native') {
-                    const init = await ensureNativeRInitialized();
-                    if (init === 'ready') {
-                        const payload = await nativeRWorker.evalRString(`run_cmd('${command}')`);
-                        const parsed = unwrapWEM<unknown>(payload);
-                        // mainWindow.webContents.send('consolog', parsed);
-                        if (parsed) return parsed;
-                    }
-                    return null;
-                }
-                await ensureWebRInitialized();
-                const webR = getWebR();
-                const payloadWB = await webR.evalRString(`run_cmd('${command}')`);
-                const parsedWB = unwrapWEM<unknown>(payloadWB);
-                if (parsedWB) return parsedWB;
+                const backend = getBackend();
+                return await cdbact.describeVariable(backend, name, weightVariableName);
             } catch {
                 return null;
             }
@@ -1285,15 +693,15 @@ function setupIPC() {
             const payload = Buffer.isBuffer(data) ? data : Buffer.from(data);
             // Show loader with filename
             try {
-                const cleanName = sanitizeFilename(name) || 'dropped-file';
+                const cleanName = utils.sanitizeFilename(name) || 'text-file';
                 console.log("[Main] handling dropped file", cleanName);
                 const msg = `${i18n.t('page.main.loader')} ${cleanName}`;
                 mainWindow?.webContents.send('addCover', msg);
             } catch {}
-            const filePath = await writeDroppedFile(name, payload);
+            const filePath = await utils.writeDroppedFile(DROP_TEMP_DIR, name, payload);
             try {
-                await loadCodebookFile(filePath);
-                // await dumpLoadedCodebook();
+                await codebookActions.loadCodebookFile(filePath);
+                // await codebookActions.dumpLoadedCodebook();
             } finally {
                 // Cleanup temp file immediately after reading
                 try { await fs.promises.unlink(filePath); } catch {}
@@ -1304,23 +712,6 @@ function setupIPC() {
     } catch { /* noop: handler may already be registered in some hot-reload flows */ }
 }
 
-async function promptLoadCodebook(): Promise<void> {
-    if (!mainWindow || mainWindow.isDestroyed()) return;
-    const { canceled, filePaths } = await dialog.showOpenDialog(mainWindow, {
-        title: i18n.t('menu.file.loadtitle'),
-        filters: [
-            {
-                name: i18n.t('menu.file.loadfilter'),
-                extensions: SUPPORTED_CODEBOOK_EXTENSIONS,
-            },
-        ],
-        properties: ['openFile']
-    });
-    if (canceled || !filePaths || filePaths.length === 0) return;
-    const filePath = filePaths[0];
-    await loadCodebookFile(filePath);
-}
-
 function buildMainMenuTemplate(): MenuItemConstructorOptions[] {
     const fileSubmenu: MenuItemConstructorOptions[] = [
         { // New document (reset)
@@ -1329,7 +720,7 @@ function buildMainMenuTemplate(): MenuItemConstructorOptions[] {
             click: async () => {
                 try {
                     // Clear current loaded codebook and notify renderers to reset UI
-                    loadedCodebook = null;
+                    cdb.setLoadedCodebook(null);
                     BrowserWindow.getAllWindows().forEach((win) => {
                         if (!win.isDestroyed()) win.webContents.send('newDocument');
                     });
@@ -1339,7 +730,7 @@ function buildMainMenuTemplate(): MenuItemConstructorOptions[] {
         { // Load
             label: i18n.t('menu.file.load'),
             accelerator: 'CommandOrControl+L',
-            click: async () => { await promptLoadCodebook(); }
+            click: async () => { await codebookActions.promptLoadCodebook(); }
         },
         { role: 'quit', label: i18n.t('menu.quit') },
     ];
@@ -1432,21 +823,26 @@ function buildMainMenuTemplate(): MenuItemConstructorOptions[] {
         { label: i18n.t('tree.nametitles'), type: 'radio', checked: currentLabelMode === 'both', click: () => setMode('both') },
     ];
 
-    const currentBackendMode = settings.get('backendMode');
+    const currentBackendMode = getBackendMode();
     const setBackend = (mode: BackendMode) => {
         try { settings.set('backendMode', mode); } catch {}
         const mainMenu = Menu.buildFromTemplate(buildMainMenuTemplate());
         Menu.setApplicationMenu(mainMenu);
         if (mode === 'webr') {
             try { mainWindow?.webContents.send('addCover', i18n.t('messages.app.initializing.webr')); } catch {}
-            ensureWebRInitialized()
+            getBackend().ensureReady()
                 .catch(() => { /* ignore; UI will surface on next action if needed */ })
                 .finally(() => { try { mainWindow?.webContents.send('removeCover'); } catch {} });
-        } else if (mode === 'native') {
-            nativeNotFoundNotified = false;
-            nativeMissingPackagesNotified = false;
-            nativeInitFailedNotified = false;
-            ensureNativeRInitialized(true)
+        } else if (mode === 'nativer') {
+            const backend = getBackend();
+            backend.resetNotifications?.();
+            try {
+                const key = backend.getExecutablePath?.()
+                    ? 'messages.app.initializing'
+                    : 'messages.app.locatingR';
+                mainWindow?.webContents.send('addCover', i18n.t(key));
+            } catch {}
+            backend.ensureReady()
                 .catch(() => { /* ignore; UI will surface on next action if needed */ })
                 .finally(() => { try { mainWindow?.webContents.send('removeCover'); } catch {} });
         }
@@ -1456,8 +852,8 @@ function buildMainMenuTemplate(): MenuItemConstructorOptions[] {
         {
             label: i18n.t('settings.backend.native'),
             type: 'radio',
-            checked: currentBackendMode === 'native',
-            click: () => setBackend('native')
+            checked: currentBackendMode === 'nativer',
+            click: () => setBackend('nativer')
         },
         {
             label: i18n.t('settings.backend.webr'),
@@ -1500,98 +896,8 @@ function buildMainMenuTemplate(): MenuItemConstructorOptions[] {
     return template;
 }
 
-async function findNativeRscript(): Promise<string | null> {
-    const exe = Windows_OS ? 'Rscript.exe' : 'Rscript';
-
-    const envCandidates: string[] = [];
-    const envRscript = (process.env.RSCRIPT_PATH || process.env.RSCRIPT || '').trim();
-    if (envRscript) envCandidates.push(envRscript);
-    const envRHome = (process.env.R_HOME || '').trim();
-    if (envRHome) envCandidates.push(path.join(envRHome, 'bin', exe));
-
-    for (const candidate of envCandidates) {
-        if (candidate && fs.existsSync(candidate)) return candidate;
-    }
-
-    const finder = Windows_OS ? 'where' : 'which';
-    const fromPath = await new Promise<string | null>((resolve) => {
-        execFile(finder, ['Rscript'], (error, stdout) => {
-            if (error || !stdout) {
-                resolve(null);
-                return;
-            }
-            const lines = stdout.toString().split(/\r?\n/);
-            const candidate = (lines[0] || '').trim();
-            resolve(candidate || null);
-        });
-    });
-    if (fromPath) return fromPath;
-
-    if (Windows_OS) {
-        const windowsDirs = [
-            process.env.ProgramFiles ? path.join(process.env.ProgramFiles, 'R') : '',
-            process.env['ProgramFiles(x86)'] ? path.join(process.env['ProgramFiles(x86)'] as string, 'R') : '',
-            process.env.LOCALAPPDATA ? path.join(process.env.LOCALAPPDATA, 'Programs', 'R') : '',
-        ].filter(Boolean) as string[];
-        for (const baseDir of windowsDirs) {
-            try {
-                const entries = fs.readdirSync(baseDir, { withFileTypes: true });
-                const versions = entries
-                    .filter((entry) => entry.isDirectory() && /^R-/i.test(entry.name))
-                    .map((entry) => entry.name)
-                    .sort((a, b) => b.localeCompare(a, undefined, { numeric: true }));
-                for (const name of versions) {
-                    const candidate = path.join(baseDir, name, 'bin', exe);
-                    if (fs.existsSync(candidate)) return candidate;
-                }
-            } catch {
-                // ignore missing or inaccessible base dirs
-            }
-        }
-        return null;
-    }
-
-    const unixCandidates = process.platform === 'darwin'
-        ? [
-            '/opt/homebrew/bin/Rscript',
-            '/usr/local/bin/Rscript',
-            '/Library/Frameworks/R.framework/Resources/bin/Rscript',
-            '/Applications/R.app/Contents/Resources/bin/Rscript',
-        ]
-        : [
-            '/usr/bin/Rscript',
-            '/usr/local/bin/Rscript',
-            '/opt/local/bin/Rscript',
-            '/snap/bin/Rscript',
-        ];
-
-    for (const candidate of unixCandidates) {
-        if (fs.existsSync(candidate)) return candidate;
-    }
-
-    return null;
-}
-
-// Persist and restore window size
-function readWindowBounds(): { width: number; height: number } | null {
-    try {
-        const v = settings.get('windowBounds') as any;
-        const w = Number(v?.width) || 0;
-        const h = Number(v?.height) || 0;
-        if (w > 400 && h > 300) return { width: w, height: h };
-    } catch {}
-    return null;
-}
-
-function saveWindowBounds(win: BrowserWindow) {
-    try {
-        const { width, height } = win.getBounds();
-        settings.set('windowBounds', { width, height });
-    } catch {}
-}
-
 app.whenReady().then(async () => {
-  // Initialize i18n with saved language or system locale (best-effort)
+    // Initialize i18n with saved language or system locale (best-effort)
     try {
         const sysLocale = app.getLocale ? app.getLocale() : 'en';
         const short = (sysLocale || 'en').slice(0, 2);
@@ -1609,13 +915,13 @@ app.whenReady().then(async () => {
         i18n.init('en', __dirname);
     }
 
-    const saved = readWindowBounds();
+    const saved = utils.readWindowBounds();
     createMainWindow();
     if (saved) {
         try { mainWindow.setSize(saved.width, saved.height); } catch {}
     }
     try {
-        mainWindow.on('resize', () => saveWindowBounds(mainWindow));
+        mainWindow.on('resize', () => utils.saveWindowBounds(mainWindow));
     } catch {}
     setupIPC();
 
@@ -1625,8 +931,9 @@ app.whenReady().then(async () => {
         if (v !== 'name' && v !== 'title' && v !== 'both') settings.set('treeLabelMode', 'both');
     } catch {}
     try {
-        const backend = settings.get('backendMode');
-        if (backend !== 'native' && backend !== 'webr') settings.set('backendMode', 'native');
+        const raw = settings.get('backendMode');
+        const normalized = getBackendMode();
+        if (raw !== normalized) settings.set('backendMode', normalized);
     } catch {}
 });
 

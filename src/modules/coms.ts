@@ -12,7 +12,13 @@ const messenger = new EventEmitter();
 // Track which channels have been hooked into ipcRenderer
 const registeredChannels = new Set<string>();
 
-export const coms: Communications = {
+// IPC dispatcher
+const handlers: Record<string, string> = {
+    addCover: '../modules/cover',
+    removeCover: '../modules/cover'
+};
+
+export const coms = {
     emit(channel, ...args) {
         messenger.emit(channel, ...args);
     },
@@ -62,16 +68,14 @@ export const coms: Communications = {
     },
 
     // IPC dispatcher
-    handlers: {
-        addCover: '../modules/cover',
-        removeCover: '../modules/cover'
-    },
+    handlers,
 
     fontSize: 12,
     fontFamily: "'Inter', ui-sans-serif, system-ui, -apple-system, 'Segoe UI', Roboto, Helvetica, Arial, 'Noto Sans', 'Liberation Sans', sans-serif",
     maxWidth: 615,
-    maxHeight: 455,
-}
+    maxHeight: 455
+
+} satisfies Communications;
 
 // Template note: automatic dispatch to app-specific handlers is removed.
 // You can register listeners explicitly via coms.on(...) in each window.
@@ -86,9 +90,11 @@ export const showMessage = (
     title: string,
     message: string
 ) => {
-    coms.sendTo('main', 'showDialogMessage', type, title, message);
+    coms.sendTo('main', 'showMessageBox', type, title, message);
 }
 
-export const showError = (message: string) => {
-    coms.sendTo('main', 'showError', message);
+export const showError = (message: string, error: string) => {
+    coms.sendTo('main', 'showErrorBox', message, error);
 }
+
+export default coms;

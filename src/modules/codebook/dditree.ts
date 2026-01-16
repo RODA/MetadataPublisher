@@ -2,11 +2,10 @@ import { app } from 'electron';
 import * as fs from 'fs';
 import * as path from 'path';
 import * as crypto from 'crypto';
-import { resolveBundledRDir } from './appPaths';
+import { resolveBundledRDir } from '../appPaths';
+import type { DDIBundle, JsonValue } from './dditree.types';
 
-export type JsonPrimitive = string | number | boolean | null;
-export type JsonValue = JsonPrimitive | JsonValue[] | { [k: string]: JsonValue };
-export type DDIBundle = { tree: JsonValue; elements: JsonValue; global_attributes?: JsonValue };
+export type { JsonPrimitive, JsonValue, DDIBundle } from './dditree.types';
 
 type Meta = {
     signature: string;

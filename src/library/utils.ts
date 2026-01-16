@@ -3,13 +3,18 @@
 // these do not depend on browser-only APIs, so can be imported
 // in both renderer AND main process.
 
-
-import type * as Utils from './utils.types';
+import { BrowserWindow } from 'electron';
+import * as path from 'path';
+import * as fs from "fs";
+import type * as Types from './utils.types';
+import { settings } from '../modules/settings';
 
 const TRUE_SET = new Set(['true', 't', '1']); // , 'yes', 'y', 'on'
 const FALSE_SET = new Set(['false', 'f', '0']); // , 'no', 'n', 'off'
 const DECIMAL_REGEX = /^[+-]?(?:\d+(?:\.\d*)?|\.\d+)(?:[eE][+-]?\d+)?$/;
 const INT_REGEX = /^[+-]?\d+$/;
+
+
 
 
 
@@ -67,27 +72,27 @@ const INT_REGEX = /^[+-]?\d+$/;
     })();
 // ---- end of necessary inline typing ----
 
-export const missing: Utils.Missing = (x) => {
+export const missing: Types.Missing = (x) => {
     return x === undefined;
 };
 
-export const exists: Utils.Exists = (x) => {
+export const exists: Types.Exists = (x) => {
     return !missing(x);
 };
 
-export const getKeys: Utils.GetKeys = (obj) => {
+export const getKeys: Types.GetKeys = (obj) => {
     if (isNil(obj)) {
         // never[] is assignable to Array<Extract<keyof typeof obj,string>>
         return [] as never[];
     }
     return Object.keys(obj) as Array<Extract<keyof typeof obj, string>>;
 };
-// export const getKeys: Utils.GetKeys = function(obj) {
+// export const getKeys: Types.GetKeys = function(obj) {
 //     if (obj === null) return([]);
 //     return Object.keys(obj);
 // };
 
-export const isNumeric: Utils.IsNumeric = (x) => {
+export const isNumeric: Types.IsNumeric = (x) => {
     // True only for finite number primitives or boxed Number objects.
     if (typeof x === 'number') {
         return Number.isFinite(x);
@@ -106,7 +111,7 @@ export const isNumeric: Utils.IsNumeric = (x) => {
     return false;
 };
 
-export const possibleNumeric: Utils.PossibleNumeric = (x) => {
+export const possibleNumeric: Types.PossibleNumeric = (x) => {
     // Return true only for full-string finite decimal numeric literals (optionally scientific notation)
     // Allowed examples: 42, '42', '  -3.14  ', '+1.0', '1e3', '-2.5E-2', '.5', '5.'
     // Disallowed examples: '5x', '3.2abc', '', 'Infinity', Infinity, true/false, null/undefined, '0x10', '0b1010', '0o77'
@@ -117,14 +122,14 @@ export const possibleNumeric: Utils.PossibleNumeric = (x) => {
     return isFinite(asNumeric(x));
 };
 
-export const possibleInteger: Utils.PossibleInteger = (x) => {
+export const possibleInteger: Types.PossibleInteger = (x) => {
     // True if x is an integer-valued numeric under strict decimal/scientific parsing.
     // Accepts: 3, 3.0, '3', '3.0', '1e3', '+0', '-0', '.0'
     // Rejects: '3.5', '5x', '', 'Infinity', Infinity, NaN, booleans, null/undefined, '0x10', '0b10', '0o7'
     return Number.isInteger(asNumeric(x));
 };
 
-export const asNumeric: Utils.AsNumeric = (x) => {
+export const asNumeric: Types.AsNumeric = (x) => {
     if (isNil(x)) {
         return NaN;
     }
@@ -160,7 +165,7 @@ export const asNumeric: Utils.AsNumeric = (x) => {
     return NaN;
 };
 
-export const asInteger: Utils.AsInteger = (x) => {
+export const asInteger: Types.AsInteger = (x) => {
     if (isNil(x)) {
         return NaN;
     }
@@ -190,11 +195,11 @@ export const asInteger: Utils.AsInteger = (x) => {
     return NaN;
 };
 
-export const ensureNumber: Utils.EnsureNumber = (x, fallback) => {
+export const ensureNumber: Types.EnsureNumber = (x, fallback) => {
     return possibleNumeric(x) ? asNumeric(x) : fallback;
 };
 
-export const isTrue: Utils.IsTrue = (x) => {
+export const isTrue: Types.IsTrue = (x) => {
     if (isNil(x)) {
         return false;
     }
@@ -209,7 +214,7 @@ export const isTrue: Utils.IsTrue = (x) => {
     return false;
 };
 
-export const isFalse: Utils.IsFalse = (x) => {
+export const isFalse: Types.IsFalse = (x) => {
     if (isNil(x)) {
         return false;
     }
@@ -223,31 +228,31 @@ export const isFalse: Utils.IsFalse = (x) => {
     return false;
 };
 
-export const capitalize: Utils.Capitalize = (str) => {
+export const capitalize: Types.Capitalize = (str) => {
     return str.charAt(0).toUpperCase() + str.slice(1);
 };
 
-export const isElementOf: Utils.IsElementOf = (x, set) => {
+export const isElementOf: Types.IsElementOf = (x, set) => {
     if (isNil(x) || isNil(set) || set.length === 0) {
         return false;
     }
     return set.includes(x);
 };
 
-export const isNotElementOf: Utils.IsNotElementOf = (x, set) => {
+export const isNotElementOf: Types.IsNotElementOf = (x, set) => {
     if (isNil(x) || isNil(set) || set.length === 0) {
         return false;
     }
     return !set.includes(x);
 };
 
-export const isValidColor: Utils.IsValidColor = (value) => {
+export const isValidColor: Types.IsValidColor = (value) => {
     const x = new Option().style;
     x.color = value;
     return x.color !== '';
 };
 
-export const isIdentifier: Utils.IsIdentifier = (text) => {
+export const isIdentifier: Types.IsIdentifier = (text) => {
     // Returns true if (and only if) the string is a valid, non-reserved simple JavaScript identifier
     // under a narrow ASCII rule set (letters, digits, _, $) that does NOT start with a digit.
     // Otherwise false.
@@ -274,7 +279,7 @@ export const isIdentifier: Utils.IsIdentifier = (text) => {
     return true;
 };
 
-export const textWidth: Utils.TextWidth = (text, fontSize, fontFamily?) => {
+export const textWidth: Types.TextWidth = (text, fontSize, fontFamily?) => {
     const t = String(text ?? '');
     if (t.length === 0) return 0;
 
@@ -331,12 +336,7 @@ export const textWidth: Utils.TextWidth = (text, fontSize, fontFamily?) => {
     return Math.ceil(t.length * size * 0.6);
 };
 
-export const escapeForR: Utils.EscapeForR = (text) => {
-    // Normalize Windows paths and escape quotes for R
-    return text.replace(/\\/g, '/').replace(/"/g, '\\"');
-};
-
-export const parseJSON: Utils.ParseJSON = (text) => {
+export const parseJSON: Types.ParseJSON = (text) => {
     try {
         return JSON.parse(text);
     } catch {
@@ -344,7 +344,7 @@ export const parseJSON: Utils.ParseJSON = (text) => {
     }
 };
 
-export const makeCheckbox: Utils.Checkbox = (isMissing) => {
+export const makeCheckbox: Types.Checkbox = (isMissing) => {
     const customCheckbox = document.createElement('div');
     customCheckbox.className = 'custom-checkbox ds-labels-table__checkbox';
     customCheckbox.setAttribute('role', 'checkbox');
@@ -369,4 +369,58 @@ export const makeCheckbox: Utils.Checkbox = (isMissing) => {
     svg.appendChild(path);
     customCheckbox.appendChild(svg);
     return customCheckbox;
+}
+
+export const sanitizeFilename: Types.SanitizeFilename = (name) => name.replace(/[<>:"/\\|?*\u0000]/g, '_');
+
+export const getExtension: Types.GetExtension = (filePath) => {
+    return path.extname(filePath).replace(/^\./, '').toLowerCase();
+};
+
+export const isSupportedFile: Types.IsSupportedFile = (filePath, extensions) => {
+    return isElementOf(getExtension(filePath), extensions);
+};
+
+export const ensureDropDir: Types.EnsureDropDir = async (dir) => {
+    try {
+        await fs.promises.mkdir(dir, { recursive: true });
+    } catch {}
+}
+
+export const writeDroppedFile: Types.WriteDroppedFile = async (dir, filename, data) => {
+    await ensureDropDir(dir);
+    const cleanName = sanitizeFilename(filename) || 'dropped-file';
+    const dropPath = path.join(dir, cleanName);
+    // Overwrite any previous temp file with the same name
+    await fs.promises.writeFile(dropPath, data);
+    return dropPath;
+};
+
+export const writeDiagnosticFile: Types.WriteDiagnosticFile = async (dir, filename, text) => {
+    await ensureDropDir(dir);
+    const timestamp = Date.now();
+    const cleanLabel = sanitizeFilename(filename) || `output-${timestamp}`;
+    const dumpPath = path.join(dir, `${timestamp}-${cleanLabel}.json`);
+    await fs.promises.writeFile(dumpPath, text, 'utf8');
+    // console.log('Saved output to', dumpPath);
+    return dumpPath;
+};
+
+// Persist and restore window size
+export const readWindowBounds: Types.WindowBounds = () => {
+    try {
+        const v = settings.get('windowBounds') as any;
+        const w = Number(v?.width) || 0;
+        const h = Number(v?.height) || 0;
+        if (w > 400 && h > 300) return { width: w, height: h };
+    } catch {}
+    return null;
+}
+
+export const saveWindowBounds = (win: BrowserWindow | null) => {
+    if (!win) return;
+    try {
+        const { width, height } = win.getBounds();
+        settings.set('windowBounds', { width, height });
+    } catch {}
 }
