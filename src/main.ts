@@ -7,22 +7,22 @@ import * as fs from "fs";
 import * as os from "os";
 import { i18n } from './i18n';
 import * as utils from './library/utils';
-import { getBackend, type BackendMode } from './modules/backend';
-import * as cdbact from './modules/codebook/codebookActions';
+import * as cdbact from './modules/metadata/codebookActions';
 import { getBackendMode, settings } from './modules/settings';
-import type { JsonValue } from './modules/codebook/dditree.types';
-import type { SearchOptions } from './modules/codebook/codebook.types';
-import * as cdb from './modules/codebook/codebook';
+import { getBackend, type BackendMode } from './modules/backend';
+import type { JsonValue } from './modules/metadata/dditree.types';
+import type { SearchOptions } from './modules/metadata/codebook.types';
+import * as cdb from './modules/metadata/codebook';
 
 app.setName('MetadataPublisher');
 
-let uiReady = false;
 
 let mainWindow: BrowserWindow;
 let pickerWindow: BrowserWindow | null = null;
 let aboutWindow: BrowserWindow | null = null;
 let pendingPickerOptions: any = null;
 
+let uiReady = false;
 let booting = true; // Block UI until R is ready and initial data loaded
 let pendingBootComplete = false;
 let backendInitStarted = false;
@@ -31,8 +31,9 @@ let backendInitStarted = false;
 const DROP_TEMP_DIR = path.join(os.tmpdir(), 'metadata-publisher-drops');
 
 const windowid: { [key: string]: number } = {
-    mainWindow: 1,
-    pickerWindow: 2,
+    mainWindow: 1,  // these numbers are just placeholders
+    aboutWindow: 2, // until the windows are created
+    pickerWindow: 3
 };
 
 const codebookActions = cdbact.createCodebookActions({
@@ -100,7 +101,7 @@ function createMainWindow() {
         },
     });
 
-    if (development) setTimeout(() => { try { mainWindow.focus(); } catch {} }, 0);
+    if (development) setTimeout(() => { mainWindow.focus(); }, 0);
 
     mainWindow.loadFile(path.join(__dirname, '../src/pages/main.html'));
 
@@ -110,67 +111,64 @@ function createMainWindow() {
     // Ensure renderer picks up current language on first load
     try {
         mainWindow.webContents.on('dom-ready', () => {
-            try {
-                uiReady = true;
-                mainWindow.webContents.send('i18nLanguageChanged', i18n.getLocale());
-                // Always show the startup cover once the DOM is ready to avoid a white flash.
-                try {
-                    const backend = getBackend();
-                    const useWebR = backend.mode === 'webr';
-                    let key = useWebR ? 'messages.app.initializing.webr' : 'messages.app.initializing';
-                    if (!useWebR && !backend.getExecutablePath?.()) {
-                        key = 'messages.app.locatingR';
-                    }
-                    mainWindow.webContents.send('addCover', i18n.t(key));
-                    if (!backendInitStarted) {
-                        backendInitStarted = true;
-                        initializeBackend().catch((error) => {
-                            const errorMessage = error instanceof Error ? error.message : String(error);
-                            dialog.showErrorBox(i18n.t('messages.rerror'), errorMessage);
-                        });
-                    }
-                    if (pendingBootComplete || !booting) {
-                        pendingBootComplete = false;
-                        setTimeout(() => {
-                            try { mainWindow.webContents.send('removeCover'); } catch {}
-                        }, 200);
-                    }
-                } catch {}
-            } catch {}
+            uiReady = true;
+            mainWindow.webContents.send('i18nLanguageChanged', i18n.getLocale());
+            // Always show the startup cover once the DOM is ready to avoid a white flash.
+            const backend = getBackend();
+            const useWebR = backend.mode === 'webr';
+            let key = useWebR ? 'messages.app.initializing.webr' : 'messages.app.initializing';
+            if (!useWebR && !backend.getExecutablePath?.()) {
+                key = 'messages.app.locatingR';
+            }
+
+            mainWindow.webContents.send('addCover', i18n.t(key));
+
+            if (!backendInitStarted) {
+                backendInitStarted = true;
+                initializeBackend().catch((error) => {
+                    const errorMessage = error instanceof Error ? error.message : String(error);
+                    dialog.showErrorBox(i18n.t('messages.rerror'), errorMessage);
+                });
+            }
+
+            if (pendingBootComplete || !booting) {
+                pendingBootComplete = false;
+                setTimeout(() => {
+                    mainWindow.webContents.send('removeCover');
+                }, 200);
+            }
         });
     } catch {}
 
     if (development) {
         mainWindow.webContents.openDevTools();
         // Ensure focus returns to the main window after DevTools opens
-        try {
-            setTimeout(() => {
-                try {
-                    if (mainWindow && !mainWindow.isDestroyed()) {
-                        mainWindow.focus();
-                    }
-                } catch {}
-            }, 400);
-        } catch {}
+        setTimeout(() => {
+            if (mainWindow && !mainWindow.isDestroyed()) {
+                mainWindow.focus();
+            }
+        }, 400);
     }
 
     windowid.mainWindow = mainWindow.id;
 }
 
 function createPickerWindow() {
-        if (pickerWindow && !pickerWindow.isDestroyed()) {
-            try {
-                if (mainWindow && !mainWindow.isDestroyed()) {
-                    mainWindow.webContents.send('addCover');
-                }
-            } catch {}
-            if (pendingPickerOptions) {
-                try { pickerWindow.webContents.send('pickerOptions', pendingPickerOptions); } catch {}
-                pendingPickerOptions = null;
+    if (pickerWindow && !pickerWindow.isDestroyed()) {
+        try {
+            if (mainWindow && !mainWindow.isDestroyed()) {
+                mainWindow.webContents.send('addCover');
             }
-            pickerWindow.focus();
-            return;
+        } catch {}
+
+        if (pendingPickerOptions) {
+            try { pickerWindow.webContents.send('pickerOptions', pendingPickerOptions); } catch {}
+            pendingPickerOptions = null;
         }
+
+        pickerWindow.focus();
+        return;
+    }
 
     pickerWindow = new BrowserWindow({
         width: 1000,
@@ -189,55 +187,49 @@ function createPickerWindow() {
     });
 
     pickerWindow.on('closed', () => {
-        try {
-            if (mainWindow && !mainWindow.isDestroyed()) {
-                mainWindow.webContents.send('removeCover');
-            }
-        } catch {}
+        if (mainWindow && !mainWindow.isDestroyed()) {
+            mainWindow.webContents.send('removeCover');
+        }
         pickerWindow = null;
     });
 
-    try {
-        if (mainWindow && !mainWindow.isDestroyed()) {
-            mainWindow.webContents.send('addCover');
-        }
-    } catch {}
+    if (mainWindow && !mainWindow.isDestroyed()) {
+        mainWindow.webContents.send('addCover');
+    }
 
     pickerWindow.loadFile(path.join(__dirname, '../src/pages/picker.html'));
     pickerWindow.webContents.once('did-finish-load', () => {
-        try {
-            // Ensure picker starts in the same language as the main window
-            pickerWindow?.webContents.send('i18nLanguageChanged', i18n.getLocale());
-        } catch {}
+
+        // Ensure picker starts in the same language as the main window
+        pickerWindow?.webContents.send('i18nLanguageChanged', i18n.getLocale());
+
         if (pendingPickerOptions) {
-            try { pickerWindow?.webContents.send('pickerOptions', pendingPickerOptions); } catch {}
+            pickerWindow?.webContents.send('pickerOptions', pendingPickerOptions);
             pendingPickerOptions = null;
         }
 
         // After content is ready, focus the picker window
-        try {
-            setTimeout(() => {
-                try {
-                    if (pickerWindow && !pickerWindow.isDestroyed()) {
-                        pickerWindow.focus();
-                    }
-                } catch {}
-            }, 200);
-        } catch {}
+        setTimeout(() => {
+            try {
+                if (pickerWindow && !pickerWindow.isDestroyed()) {
+                    pickerWindow.focus();
+                }
+            } catch {}
+        }, 200);
+
     });
 
     if (development) {
         pickerWindow.webContents.openDevTools({ mode: 'detach' });
+
         // Ensure focus returns to the picker after DevTools opens
-        try {
-            setTimeout(() => {
-                try {
-                    if (pickerWindow && !pickerWindow.isDestroyed()) {
-                        pickerWindow.focus();
-                    }
-                } catch {}
-            }, 400);
-        } catch {}
+        setTimeout(() => {
+            try {
+                if (pickerWindow && !pickerWindow.isDestroyed()) {
+                    pickerWindow.focus();
+                }
+            } catch {}
+        }, 400);
     }
 
     windowid.pickerWindow = pickerWindow.id;
@@ -273,10 +265,10 @@ function createAboutWindow() {
 
     aboutWindow.loadFile(path.join(__dirname, '../src/pages/about.html'));
     aboutWindow.webContents.once('did-finish-load', () => {
-        try {
-            aboutWindow?.webContents.send('i18nLanguageChanged', i18n.getLocale());
-        } catch {}
+        aboutWindow?.webContents.send('i18nLanguageChanged', i18n.getLocale());
     });
+
+    windowid.aboutWindow = aboutWindow.id;
 }
 
 function setupIPC() {
@@ -920,9 +912,11 @@ app.whenReady().then(async () => {
     if (saved) {
         try { mainWindow.setSize(saved.width, saved.height); } catch {}
     }
+
     try {
         mainWindow.on('resize', () => utils.saveWindowBounds(mainWindow));
     } catch {}
+
     setupIPC();
 
     // Ensure a default label mode exists

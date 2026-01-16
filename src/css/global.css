@@ -156,3 +156,29 @@ textarea.form-control {
     font-size: 0.9rem;
     margin: 8px 0 6px 0;
 }
+
+
+.loader {
+    font-size: 1.5rem;
+    font-weight: 500;
+    color: #ffffff;
+    position: fixed;
+    z-index: 1050;
+    left: 50%;
+    top: 50%;
+    transform: translate(-50%, -50%);
+    display: inline-flex;
+    justify-content: center;
+    align-items: center;
+    text-align: center;
+}
+
+.cover {
+    top: 0;
+    display: block;
+    position: fixed;
+    width: 100%;
+    height: 100%;
+    background-color: rgba(0, 0, 0, 0.7);
+    z-index: 1040;
+}

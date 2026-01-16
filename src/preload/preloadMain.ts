@@ -53,32 +53,32 @@ coms.on('i18nLanguageChanged', (langUnknown: unknown) => {
 });
 
 // Auto-translate once DOM is ready, but defer heavy init until after first paint.
-  try {
-    const scheduleInitialUI = () => {
-      const run = () => {
-        try { i18n.translateDocument(document, I18N_BASE); } catch {}
-        try { renderer.initSplitter(); } catch {}
-        try { renderer.initTree(); } catch {}
-        try { renderer.initDatasetSplitters(); } catch {}
-      };
-
-      const ric = (window as any).requestIdleCallback as (
-        (
-          cb: () => void,
-          opts?: { timeout?: number }
-        ) => void
-      ) | undefined;
-
-      const schedule = () => {
-        if (typeof ric === 'function') ric(run, { timeout: 800 });
-        else setTimeout(run, 0);
-      };
-      requestAnimationFrame(schedule);
+try {
+  const scheduleInitialUI = () => {
+    const run = () => {
+      i18n.translateDocument(document, I18N_BASE);
+      renderer.initSplitter();
+      renderer.initTree();
+      renderer.initDatasetSplitters();
     };
 
-    if (document.readyState === 'loading') {
-      document.addEventListener('DOMContentLoaded', scheduleInitialUI);
-    } else {
-      scheduleInitialUI();
-    }
-  } catch {}
+    const ric = (window as any).requestIdleCallback as (
+      (
+        cb: () => void,
+        opts?: { timeout?: number }
+      ) => void
+    ) | undefined;
+
+    const schedule = () => {
+      if (typeof ric === 'function') ric(run, { timeout: 800 });
+      else setTimeout(run, 0);
+    };
+    requestAnimationFrame(schedule);
+  };
+
+  if (document.readyState === 'loading') {
+    document.addEventListener('DOMContentLoaded', scheduleInitialUI);
+  } else {
+    scheduleInitialUI();
+  }
+} catch {}
