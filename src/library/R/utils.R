@@ -136,6 +136,249 @@ env$normalize_codebook <- function(cb) {
     return(node)
 }
 
+env$apply_cmd <- function(cmd_json) {
+    if (missing(cmd_json) || is.null(cmd_json) || !is.character(cmd_json)) {
+        admisc::stopError("Command JSON is missing.")
+    }
+
+    if (!exists("codeBook", envir = env, inherits = FALSE)) {
+        admisc::stopError("No codeBook loaded.")
+    }
+
+    `%||%` <- function(a, b) if (!is.null(a)) a else b
+
+    parse_segment <- function(s) {
+        m <- regexec("^([^\\[]+)(\\[(\\d+)\\])?$", s)
+        r <- regmatches(s, m)[[1]]
+        if (length(r) == 0) return(NULL)
+        name <- r[2]
+        idx <- NA_integer_
+        if (length(r) >= 4 && nchar(r[4]) > 0) {
+            idx <- as.integer(r[4])
+        }
+        list(name = name, index = idx)
+    }
+
+    resolve_path <- function(root, xpath) {
+        segs <- unlist(strsplit(xpath, split = "/"))
+        segs <- segs[nzchar(segs)]
+        if (length(segs) == 0) {
+            admisc::stopError("Path is empty.")
+        }
+
+        if (identical(segs[1], root$.extra$name)) {
+            segs <- segs[-1]
+        }
+
+        current <- root
+        full <- root$.extra$name
+
+        for (seg in segs) {
+            info <- parse_segment(seg)
+            if (is.null(info) || is.na(info$name)) {
+                admisc::stopError("Invalid path segment.")
+            }
+            positions <- indexChildren(current, info$name)
+            if (length(positions) == 0) {
+                admisc::stopError("No such child element in path.")
+            }
+            idx <- info$index
+            if (is.na(idx)) {
+                # Default to the first matching element
+                idx <- 1L
+            }
+            if (idx < 1 || idx > length(positions)) {
+                admisc::stopError("Index out of range in path.")
+            }
+            current <- current[[positions[idx]]]
+            current$.extra$index <- idx
+            full <- paste0(full, "/", info$name, "[", idx, "]")
+        }
+
+        list(node = current, canonical = full)
+    }
+
+    build_element <- function(node) {
+        if (is.null(node) || !is.list(node)) {
+            admisc::stopError("Child element should be an object.")
+        }
+        name <- node$name
+        if (is.null(name) || !is.character(name) || length(name) != 1) {
+            admisc::stopError("Child element name is missing.")
+        }
+        attrs <- node$attrs
+        if (is.list(attrs) && !is.atomic(attrs)) {
+            attrs <- unlist(attrs, recursive = FALSE, use.names = TRUE)
+        }
+        if (!is.null(attrs) && !is.atomic(attrs)) {
+            admisc::stopError("Child attributes should be a named vector.")
+        }
+        value <- node$value
+        children <- node$children
+        el <- makeElement(name, content = value, attributes = attrs)
+        if (!is.null(children) && is.list(children)) {
+            ch <- lapply(children, build_element)
+            addChildren(ch, to = el, overwrite = FALSE)
+        }
+        return(el)
+    }
+
+    replace_at <- function(canonical, node) {
+        if (identical(canonical, codeBook$.extra$name)) {
+            codeBook <<- node
+            return(invisible(node))
+        }
+        replaceChild(canonical, with = node, overwrite = TRUE)
+        invisible(node)
+    }
+
+    apply_one <- function(cmd) {
+        op <- cmd$op %||% cmd$fn
+        if (is.null(op) || !is.character(op) || length(op) != 1) {
+            admisc::stopError("Command op is missing.")
+        }
+
+        xpath <- cmd$xpath %||% cmd$path
+        value <- cmd$value
+        attrs <- cmd$attrs
+        if (is.list(attrs) && !is.atomic(attrs)) {
+            attrs <- unlist(attrs, recursive = FALSE, use.names = TRUE)
+        }
+        with <- cmd$with
+        child <- cmd$child
+        from <- cmd$from
+        to <- cmd$to
+
+        if (identical(op, "makePath")) {
+            makePath(xpath, from = codeBook, overwrite = TRUE)
+            return(NULL)
+        }
+
+        if (identical(op, "moveChild")) {
+            moveChild(xpath, from = from, to = to, overwrite = TRUE)
+            return(NULL)
+        }
+
+        if (identical(op, "replaceChild")) {
+            target <- with %||% child
+            el <- build_element(target)
+            replaceChild(xpath, with = el, overwrite = TRUE)
+            return(NULL)
+        }
+
+        if (is.null(xpath) || !is.character(xpath) || length(xpath) != 1) {
+            admisc::stopError("Command path is missing.")
+        }
+
+        resolved <- resolve_path(codeBook, xpath)
+        node <- resolved$node
+        canonical <- resolved$canonical
+
+        if (identical(op, "addChildren")) {
+            el <- build_element(with %||% child %||% value)
+            parent <- node
+            parent <- addChildren(el, to = parent, overwrite = FALSE)
+            replace_at(canonical, parent)
+            return(NULL)
+        }
+
+        if (identical(op, "removeChildren")) {
+            # if xpath points to a specific child, remove only that one
+            segs <- unlist(strsplit(xpath, split = "/"))
+            segs <- segs[nzchar(segs)]
+            last <- segs[length(segs)]
+            info <- parse_segment(last)
+            if (!is.null(info) && !is.na(info$index)) {
+                parent_path <- paste(segs[-length(segs)], collapse = "/")
+                parent_res <- resolve_path(codeBook, parent_path)
+                parent <- parent_res$node
+                positions <- indexChildren(parent, info$name)
+                if (info$index < 1 || info$index > length(positions)) {
+                    admisc::stopError("Index out of range for removeChildren.")
+                }
+                parent[[positions[info$index]]] <- NULL
+                attrbs <- attributes(parent)
+                attrbs$names <- names(parent)
+                attributes(parent) <- attrbs
+                replace_at(parent_res$canonical, parent)
+            } else {
+                if (is.null(info) || is.null(info$name)) {
+                    admisc::stopError("Child name is missing for removeChildren.")
+                }
+                parent <- node
+                parent <- removeChildren(info$name, from = parent, overwrite = FALSE)
+                replace_at(canonical, parent)
+            }
+            return(NULL)
+        }
+
+        if (identical(op, "addAttributes")) {
+            if (is.null(attrs)) {
+                admisc::stopError("Attributes are missing.")
+            }
+            node <- addAttributes(attrs, to = xpath, overwrite = TRUE)
+            return(NULL)
+        }
+
+        if (identical(op, "changeAttributes")) {
+            if (is.null(attrs)) {
+                admisc::stopError("Attributes are missing.")
+            }
+            node <- changeAttributes(attrs, from = xpath, overwrite = TRUE)
+            return(NULL)
+        }
+
+        if (identical(op, "removeAttributes")) {
+            if (is.null(attrs)) {
+                admisc::stopError("Attributes are missing.")
+            }
+            if (!is.null(names(attrs))) {
+                attrs <- names(attrs)
+            }
+            node <- removeAttributes(attrs, from = xpath, overwrite = TRUE)
+            return(NULL)
+        }
+
+        if (identical(op, "addContent")) {
+            node <- addContent(value, to = xpath, overwrite = TRUE)
+            return(NULL)
+        }
+
+        if (identical(op, "changeContent")) {
+            node <- changeContent(value, to = xpath, overwrite = TRUE)
+            return(NULL)
+        }
+
+        if (identical(op, "removeContent")) {
+            node <- removeContent(from = xpath, overwrite = TRUE)
+            return(NULL)
+        }
+
+        admisc::stopError(sprintf("Unknown op: %s", op))
+    }
+
+    cmd <- NULL
+    tryCatch({
+        cmd <- jsonlite::fromJSON(cmd_json, simplifyVector = FALSE)
+    }, error = function(e) {
+        cmd <<- NULL
+    })
+
+    if (is.null(cmd)) {
+        admisc::stopError("Failed to parse command JSON.")
+    }
+
+    backup <- unserialize(serialize(codeBook, NULL))
+
+    tryCatch({
+        apply_one(cmd)
+        TRUE
+    }, error = function(e) {
+        codeBook <<- backup
+        admisc::stopError(conditionMessage(e))
+    })
+}
+
 env$make_DDI_tree <- function(root = "codeBook") {
     DDIC <- get("DDIC", envir = DDIwR::getEnv())
 

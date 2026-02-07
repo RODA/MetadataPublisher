@@ -424,6 +424,28 @@ function setupIPC() {
         ipcMain.handle('get-ddi-elements', () => cdb.getDDIElements());
         ipcMain.handle('get-ddi-tree', () => cdb.getDDITree());
         ipcMain.handle('get-ddi-global-attributes', () => cdb.getDDIGlobalAttributes());
+        ipcMain.handle('apply-codebook-command', async (_event, cmdJson: unknown) => {
+            const payload = typeof cmdJson === 'string' ? cmdJson : '';
+            if (!payload) return { ok: false, reason: 'invalid-command' };
+            try {
+                const backend = getBackend();
+                const result = await cdbact.applyCodebookCommand(backend, payload);
+                if (!result.ok || !result.updated) {
+                    return { ok: false, reason: 'apply-failed', error: result.error };
+                }
+                cdb.setLoadedCodebook(result.updated);
+                try {
+                    BrowserWindow.getAllWindows().forEach((win) => {
+                        if (!win.isDestroyed()) {
+                            win.webContents.send('xmlcodebook', { book: cdb.getLoadedCodebook() });
+                        }
+                    });
+                } catch {}
+                return { ok: true };
+            } catch {
+                return { ok: false, reason: 'apply-failed' };
+            }
+        });
         ipcMain.handle('ddi-search-elements', (_event, query: unknown, opts: unknown) => {
             const q = typeof query === 'string' ? query : '';
             const options = (opts && typeof opts === 'object') ? opts as SearchOptions : undefined;
@@ -842,7 +864,7 @@ function buildMainMenuTemplate(): MenuItemConstructorOptions[] {
 
     const backendSubmenu: MenuItemConstructorOptions[] = [
         {
-            label: i18n.t('settings.backend.native'),
+            label: i18n.t('settings.backend.nativer'),
             type: 'radio',
             checked: currentBackendMode === 'nativer',
             click: () => setBackend('nativer')

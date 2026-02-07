@@ -1,7 +1,7 @@
 import * as path from 'path';
 import { ipcRenderer } from 'electron';
 import { i18n } from '../../../i18n';
-import { coms } from '../../../modules/coms';
+import { coms, showMessage } from '../../../modules/coms';
 import { cover } from '../../../modules/cover';
 import type * as DocMetaTypes from '../docMeta.types';
 import type * as DocTreeTypes from '../docTree.types';
@@ -40,6 +40,7 @@ import { renderLabelsArea } from '../labels';
 import { renderState, type MetaUiState } from '../state';
 import { renderStatsArea } from '../stats';
 import { normalizeName, prettyXmlExample } from '../shared';
+import { applyCodebookCommand } from '../codebookCommands';
 import { initLeafBottomSplitter, initLeafSplitter } from '../splitters';
 import { adjustExpandedAfterDeletion, mountAriaTree, treeUiState } from './ariaTree';
 import { updateDocAddButtons } from './toolbar';
@@ -494,6 +495,27 @@ export const initTree: InitTree = () => {
   };
 
   const buildIdFromPath = (path: number[]): string => (path.length ? `root.${path.join('.')}` : 'root');
+
+  const idxPathToDdiPath = (root: NormNode | null, idxPath: number[]): string | null => {
+    if (!root) return null;
+    const parts: string[] = [root.name || 'codeBook'];
+    let cur: NormNode = root;
+    for (const idx of idxPath) {
+      const kids = Array.isArray(cur.children) ? cur.children : [];
+      if (idx < 0 || idx >= kids.length) return null;
+      const child = kids[idx];
+      const name = child?.name ? String(child.name) : '';
+      if (!name) return null;
+      let count = 0;
+      for (let i = 0; i <= idx; i++) {
+        const nm = kids[i]?.name ? String(kids[i].name) : '';
+        if (normalizeName(nm) === normalizeName(name)) count += 1;
+      }
+      parts.push(`${name}[${count}]`);
+      cur = child as NormNode;
+    }
+    return parts.join('/');
+  };
 
   function siblingOrder(parent: any, base: string): number[] {
     if (!parent || !Array.isArray(parent.children)) return [];
@@ -1434,8 +1456,10 @@ export const initTree: InitTree = () => {
     const uiState: MetaUiState = renderState.metaUiStateByPath[pathKey] || { contentHeight: undefined, attrs: {} };
     renderState.metaUiStateByPath[pathKey] = uiState;
 
-    const syncCodebook = () => {
-      try { coms.sendTo('main', 'updateCodebook', state.treeRoot); } catch {}
+    const reportOutOfSync = (reason: string) => {
+      const msg = `Cannot apply change to R (out of sync): ${reason}`;
+      try { console.error(msg, { reason, selectedId: state.selectedId, selectedPath: keyPath }); } catch {}
+      try { showMessage('error', 'Out of Sync', msg); } catch {}
     };
 
     if (normRoot) {
@@ -1474,18 +1498,37 @@ export const initTree: InitTree = () => {
           grid.appendChild(label);
 
           const rawValue = target.value === null || target.value === undefined ? '' : String(target.value);
-          const currentStr = rawValue.replace(/^\s+/, '').replace(/\s+$/, '');
+          let lastValue = rawValue.replace(/^\s+/, '').replace(/\s+$/, '');
           const input = document.createElement('textarea');
           input.rows = 1;
           (input as HTMLTextAreaElement).className = 'form-control';
-          (input as HTMLTextAreaElement).value = currentStr;
+          (input as HTMLTextAreaElement).value = lastValue;
           if (uiState.contentHeight && uiState.contentHeight > 0) {
             input.style.height = `${uiState.contentHeight}px`;
           }
           const apply = () => {
-            const newVal = (input as HTMLTextAreaElement).value;
-            target.value = newVal.replace(/^\s+/, '').replace(/\s+$/, '');
-            syncCodebook();
+            const newVal = (input as HTMLTextAreaElement).value.replace(/^\s+/, '').replace(/\s+$/, '');
+            if (newVal === lastValue) return;
+            lastValue = newVal;
+            target.value = newVal;
+            const ddiPath = idxPathToDdiPath(state.treeRoot, keyPath);
+            if (!ddiPath) {
+              reportOutOfSync('missing xpath for content update');
+              return;
+            }
+            const missingFlag = (target as any)._mp_valueWasMissing === true;
+            if (newVal === '') {
+              if (!missingFlag) {
+                applyCodebookCommand({ op: 'removeContent', xpath: ddiPath });
+              }
+              return;
+            }
+            if (missingFlag) {
+              applyCodebookCommand({ op: 'addContent', xpath: ddiPath, value: newVal });
+              (target as any)._mp_valueWasMissing = false;
+            } else {
+              applyCodebookCommand({ op: 'changeContent', xpath: ddiPath, value: newVal });
+            }
           };
           const persistHeight = () => {
             const h = input.offsetHeight;
@@ -1523,6 +1566,9 @@ export const initTree: InitTree = () => {
         const attrs = target.attributes as Record<string, unknown>;
         const keys = Object.keys(attrs);
         if (!keys.length) return;
+        const ddiPath = idxPathToDdiPath(state.treeRoot, keyPath);
+        const attrMissing: Record<string, boolean> = (target as any)._mp_attrWasMissing || {};
+        (target as any)._mp_attrWasMissing = attrMissing;
 
         const isRootCodeBook = typeof target.name === 'string'
           && normalizeName(target.name).toLowerCase() === 'codebook';
@@ -1593,9 +1639,11 @@ export const initTree: InitTree = () => {
               let selectedValue = currentValue || resolveAttributeDefault(spec);
               if (!selectedValue) selectedValue = values[0] || '';
               if (selectedValue && !values.includes(selectedValue)) values.unshift(selectedValue);
+              if (!currentValue.trim()) {
+                attrMissing[String(ak)] = true;
+              }
               if (selectedValue && selectedValue !== currentValue) {
                 (target.attributes as any)[ak] = selectedValue;
-                syncCodebook();
               }
               const select = document.createElement('select');
               select.className = 'form-control';
@@ -1607,8 +1655,26 @@ export const initTree: InitTree = () => {
                 select.appendChild(option);
               });
               select.addEventListener('change', () => {
-                (target.attributes as any)[ak] = select.value;
-                syncCodebook();
+                const newVal = String(select.value || '').trim();
+                const wasMissing = !!attrMissing[String(ak)];
+                (target.attributes as any)[ak] = newVal;
+                if (!ddiPath) {
+                  reportOutOfSync('missing xpath for attribute update');
+                  return;
+                }
+                if (!newVal) {
+                  if (!wasMissing) {
+                    applyCodebookCommand({ op: 'removeAttributes', xpath: ddiPath, attrs: [String(ak)] });
+                  }
+                  attrMissing[String(ak)] = true;
+                  return;
+                }
+                if (wasMissing) {
+                  applyCodebookCommand({ op: 'addAttributes', xpath: ddiPath, attrs: { [String(ak)]: newVal } });
+                  attrMissing[String(ak)] = false;
+                } else {
+                  applyCodebookCommand({ op: 'changeAttributes', xpath: ddiPath, attrs: { [String(ak)]: newVal } });
+                }
               });
               table.appendChild(lab);
               table.appendChild(select);
@@ -1618,14 +1684,31 @@ export const initTree: InitTree = () => {
             inp.rows = 1;
             inp.className = 'form-control';
             inp.value = av === null || av === undefined ? '' : String(av);
+            if (!String(inp.value || '').trim()) {
+              attrMissing[String(ak)] = true;
+            }
             const fieldKey = String(ak);
             const fieldState = uiState.attrs[fieldKey] || {};
             if (fieldState.height && fieldState.height > 0) {
               inp.style.height = `${fieldState.height}px`;
             }
             inp.addEventListener('change', () => {
-              (target.attributes as any)[ak] = inp.value;
-              syncCodebook();
+              const newVal = String(inp.value || '').trim();
+              const wasMissing = !!attrMissing[String(ak)];
+              (target.attributes as any)[ak] = newVal;
+              if (!ddiPath) {
+                reportOutOfSync('missing xpath for attribute update');
+              } else if (!newVal) {
+                if (!wasMissing) {
+                  applyCodebookCommand({ op: 'removeAttributes', xpath: ddiPath, attrs: [String(ak)] });
+                }
+                attrMissing[String(ak)] = true;
+              } else if (wasMissing) {
+                applyCodebookCommand({ op: 'addAttributes', xpath: ddiPath, attrs: { [String(ak)]: newVal } });
+                attrMissing[String(ak)] = false;
+              } else {
+                applyCodebookCommand({ op: 'changeAttributes', xpath: ddiPath, attrs: { [String(ak)]: newVal } });
+              }
               const h = inp.offsetHeight;
               if (h && Number.isFinite(h)) {
                 uiState.attrs[fieldKey] = { height: h };
@@ -1750,12 +1833,20 @@ export const initTree: InitTree = () => {
           } catch {}
           const on = contentCb.getAttribute('aria-checked') === 'true';
           if (on) {
-            if (node.value === undefined || node.value === null) node.value = '';
+            if (node.value === undefined || node.value === null) {
+              (node as any)._mp_valueWasMissing = true;
+              node.value = '';
+            }
           } else if ('value' in node) {
+            const ddiPath = idxPathToDdiPath(state.treeRoot, keyPath);
+            if (ddiPath) {
+              applyCodebookCommand({ op: 'removeContent', xpath: ddiPath });
+            } else {
+              reportOutOfSync('missing xpath for content removal');
+            }
             delete (node as any).value;
           }
           renderTopValueEditor(node, controls);
-          syncCodebook();
         };
         contentCb.addEventListener('click', (ev) => {
           ev.stopPropagation();
@@ -1850,7 +1941,6 @@ export const initTree: InitTree = () => {
                 if (key && key in targetAttrs) delete targetAttrs[key];
               }
               renderTopAttributesGrid(node, controls);
-              syncCodebook();
             };
             cb.addEventListener('click', (ev) => {
               ev.stopPropagation();

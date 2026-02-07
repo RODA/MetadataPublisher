@@ -104,6 +104,21 @@ export const describeVariable: Types.DescribeVariable = async (
     }
 };
 
+export const applyCodebookCommand: Types.ApplyCodebookCommand = async (backend, cmdJson) => {
+    const ready = await ensureBackendReady(backend);
+    if (!ready) return { ok: false, error: 'backend-not-ready', updated: null };
+
+    try {
+        const payload = escapeForR(cmdJson);
+        await runOrThrow(backend, `apply_cmd("${payload}")`, { returnValue: false });
+        const normalized = await runOrThrow(backend, 'normalize_codebook(codeBook)');
+        return { ok: true, updated: normalized as JsonValue };
+    } catch (err) {
+        const message = err instanceof Error ? err.message : String(err);
+        return { ok: false, error: message, updated: null };
+    }
+};
+
 type CodebookActionsDeps = {
     getMainWindow: () => BrowserWindow | null;
     dropTempDir: string;
