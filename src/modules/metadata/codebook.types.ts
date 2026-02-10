@@ -79,3 +79,21 @@ export type ApplyCodebookCommand = (
     backend: Backend,
     cmdJson: string
 ) => Promise<{ ok: boolean; error?: string; updated?: JsonValue | null }>;
+
+export type UpdateVariableMeta = (
+    backend: Backend,
+    name: string,
+    patch: Record<string, unknown>
+) => Promise<{ ok: boolean; error?: string; name?: string }>;
+
+export type UpdateVariableCategories = (
+    backend: Backend,
+    name: string,
+    payload: Record<string, unknown>
+) => Promise<{ ok: boolean; error?: string }>;
+
+export type UpdateVariableDocState = (
+    backend: Backend,
+    name: string,
+    docState: Record<string, unknown>
+) => Promise<{ ok: boolean; error?: string }>;

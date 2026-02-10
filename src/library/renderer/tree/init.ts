@@ -21,6 +21,7 @@ import {
 } from '../docLayout';
 import {
   addSiblingInDocTree,
+  buildDocTreeFromVarXml,
   deleteFromDocTreeByPath,
   getCurrentDocTreeRoot,
   getDocLocationByPath,
@@ -29,6 +30,9 @@ import {
   isDocTabActive,
   isRepeatable,
   renderDocTree,
+  docIdxPathToRelXpath,
+  formatDocTreeNodeLabel,
+  setDocTreeForVariable,
   setDocMetaContext,
   setDocRepeatableElements,
   setDocSelectedPath,
@@ -40,7 +44,8 @@ import { renderLabelsArea } from '../labels';
 import { renderState, type MetaUiState } from '../state';
 import { renderStatsArea } from '../stats';
 import { normalizeName, prettyXmlExample } from '../shared';
-import { applyCodebookCommand } from '../codebookCommands';
+import { extractVariableCategoriesFromVarXml } from '../varXml';
+import { applyCodebookCommand, applyVariableDocCommand } from '../codebookCommands';
 import { initLeafBottomSplitter, initLeafSplitter } from '../splitters';
 import { adjustExpandedAfterDeletion, mountAriaTree, treeUiState } from './ariaTree';
 import { updateDocAddButtons } from './toolbar';
@@ -74,6 +79,81 @@ function normToTree(
 export const initTree: InitTree = () => {
   const container = document.querySelector('.tree-wrapper') as HTMLElement | null;
   if (!container) return;
+
+  // Global UX: Enter commits the current edit (blur), Shift+Enter inserts a newline in textareas.
+  // This mirrors spreadsheet-like behavior and reduces accidental multi-line content.
+  if (!renderState.enterCommitListenerInstalled) {
+    renderState.enterCommitListenerInstalled = true;
+    // Track "value at focus" so Escape can revert edits before blurring.
+    document.addEventListener('focusin', (e: FocusEvent) => {
+      try {
+        const el = e.target as Element | null;
+        if (!el) return;
+        const inDoc = !!el.closest('#docArea');
+        const inMeta = !!el.closest('.meta-content');
+        const inDataset = !!el.closest('#datasetArea');
+        if (!inDoc && !inMeta && !inDataset) return;
+        const isTextArea = el instanceof HTMLTextAreaElement;
+        const isInput = el instanceof HTMLInputElement;
+        const isSelect = el instanceof HTMLSelectElement;
+        if (!isTextArea && !isInput && !isSelect) return;
+        (el as any).dataset = (el as any).dataset || {};
+        (el as any).dataset.mpEscValue = String((el as any).value ?? '');
+      } catch {}
+    }, true);
+    document.addEventListener('keydown', (e: KeyboardEvent) => {
+      try {
+        if (e.defaultPrevented || (e as any).isComposing) return;
+        if (e.key !== 'Enter' && e.key !== 'Escape') return;
+        const el = document.activeElement as Element | null;
+        if (!el) return;
+        const inDoc = !!el.closest('#docArea');
+        const inMeta = !!el.closest('.meta-content');
+        const inDataset = !!el.closest('#datasetArea');
+        if (!inDoc && !inMeta && !inDataset) return;
+
+        const isTextArea = el instanceof HTMLTextAreaElement;
+        const isInput = el instanceof HTMLInputElement;
+        const isSelect = el instanceof HTMLSelectElement;
+        if (!isTextArea && !isInput && !isSelect) return;
+
+        if (e.key === 'Escape') {
+          e.preventDefault();
+          e.stopPropagation();
+          // Skip commit on the resulting blur/change.
+          renderState.suppressCommitUntil = Date.now() + 250;
+          // Revert to value at focus, if captured.
+          try {
+            const prev = (el as any).dataset?.mpEscValue;
+            if (prev !== undefined) {
+              (el as any).value = String(prev);
+              // Keep UI mirrors in sync with the reverted value.
+              try { (el as any).dispatchEvent(new Event('input', { bubbles: true })); } catch {}
+            }
+          } catch {}
+          (el as any).blur?.();
+          return;
+        }
+
+        // Allow explicit newline insertion in textareas.
+        if (isTextArea && e.shiftKey) return;
+
+        // Let buttons, links, and custom widgets handle Enter normally.
+        if (isInput) {
+          const t = String(el.type || '').toLowerCase();
+          const ok = t === '' || t === 'text' || t === 'search' || t === 'number' || t === 'url' || t === 'email';
+          if (!ok) return;
+        }
+
+        e.preventDefault();
+        e.stopPropagation();
+        (el as any).blur?.();
+      } catch {
+        // ignore
+      }
+    }, true);
+  }
+
   renderState.metaArea = document.querySelector('.metadata-area') as HTMLElement | null;
   const contentArea = document.querySelector('.content') as HTMLElement | null;
   renderState.metaContent = document.querySelector('.meta-content') as HTMLElement | null;
@@ -100,6 +180,171 @@ export const initTree: InitTree = () => {
   const topToolbar = document.getElementById('toolbar') as HTMLElement | null;
   // Slot inside top toolbar to host context controls
   let controlsSlot: HTMLElement | null = null;
+  const syncCurrentVariableDocState = async () => {
+    const varName = renderState.datasetSelectedVariableGlobal;
+    if (renderState.datasetSelectionKindGlobal !== 'variable' || !varName) return;
+    try {
+      const selectedPath = renderState.docSelectedPath ? [...renderState.docSelectedPath] : null;
+      const selectedName = renderState.docSelectedElementName || null;
+      const payload = { selectedPath, selectedName };
+      const res = await ipcRenderer.invoke('update-variable-doc-state', String(varName), payload);
+      if (!res || typeof res !== 'object' || (res as any).ok !== true) {
+        const msg = (res as any)?.error || (res as any)?.reason || 'apply failed';
+        try { showMessage('error', 'Update Failed', String(msg)); } catch {}
+      }
+    } catch {}
+  };
+
+  const preserveDocScroll = () => {
+    try {
+      const topEl = document.getElementById('docMetaTop') as HTMLElement | null;
+      const descEl = document.getElementById('docMetaDesc') as HTMLElement | null;
+      const rightEl = document.getElementById('docMetaBottomRight') as HTMLElement | null;
+      const treeEl = document.getElementById('docTreeArea') as HTMLElement | null;
+      renderState.pendingDocScrollRestore = {
+        top: topEl?.scrollTop ?? 0,
+        desc: descEl?.scrollTop ?? 0,
+        right: rightEl?.scrollTop ?? 0,
+        tree: treeEl?.scrollTop ?? 0,
+      };
+    } catch {
+      renderState.pendingDocScrollRestore = null;
+    }
+  };
+
+  const restoreDocScroll = () => {
+    const pending = renderState.pendingDocScrollRestore;
+    if (!pending) return;
+    const restore = () => {
+      try {
+        const topEl = document.getElementById('docMetaTop') as HTMLElement | null;
+        const descEl = document.getElementById('docMetaDesc') as HTMLElement | null;
+        const rightEl = document.getElementById('docMetaBottomRight') as HTMLElement | null;
+        const treeEl = document.getElementById('docTreeArea') as HTMLElement | null;
+        if (topEl) topEl.scrollTop = pending.top;
+        if (descEl) descEl.scrollTop = pending.desc;
+        if (rightEl) rightEl.scrollTop = pending.right;
+        if (treeEl) treeEl.scrollTop = pending.tree;
+      } catch {}
+      renderState.pendingDocScrollRestore = null;
+    };
+    requestAnimationFrame(() => requestAnimationFrame(() => restore()));
+  };
+
+  const applyDocVarCmd = async (cmd: any) => {
+    const varName = renderState.datasetSelectedVariableGlobal;
+    if (renderState.datasetSelectionKindGlobal !== 'variable' || !varName) {
+      return { ok: false, reason: 'no-variable' };
+    }
+    return await applyVariableDocCommand(String(varName), cmd);
+  };
+
+  const moveSelectedDocSibling = async (direction: -1 | 1) => {
+    const inVariables = renderState.datasetSelectionKindGlobal === 'variable' && !!renderState.datasetSelectedVariableGlobal;
+    if (!inVariables || !isDocTabActive()) return;
+    const selectedName = getDocSelectedElementName();
+    if (!selectedName) return;
+    const selectedPath = getDocSelectedPath();
+    if (!selectedPath || !selectedPath.length) return;
+    const base = normalizeName(selectedName);
+    if (base.toLowerCase() === 'var') return;
+    if (!isRepeatable(base)) return;
+
+    const rootNode = getCurrentDocTreeRoot();
+    const loc = getDocLocationByPath(rootNode, selectedPath);
+    if (!loc || !loc.parent.children) return;
+    const node: any = loc.node;
+    const siblings = loc.parent.children;
+    const normBase = base.toLowerCase();
+    const positions: number[] = [];
+    for (let i = 0; i < siblings.length; i += 1) {
+      const nm = typeof siblings[i].name === 'string' ? siblings[i].name : '';
+      if (nm && normalizeName(nm).toLowerCase() === normBase) positions.push(i);
+    }
+    const posIdx = positions.indexOf(loc.index);
+    if (posIdx === -1) return;
+    if (direction === -1 && posIdx <= 0) return;
+    if (direction === 1 && posIdx >= positions.length - 1) return;
+
+    preserveDocScroll();
+
+    // Persist to backend first if this node exists in XML (materialized).
+    let appliedXml: string | null = null;
+    if (node?.mp?.materialized) {
+      const relXpath = docIdxPathToRelXpath(rootNode, selectedPath);
+      if (relXpath) {
+        const to = direction === -1 ? posIdx : (posIdx + 2); // 1-based position within same-name group
+        setUiBusy(true);
+        try {
+          const res = await applyDocVarCmd({ op: 'moveChild', xpath: relXpath, to });
+          if (!res || typeof res !== 'object' || (res as any).ok !== true) {
+            try { showMessage('error', 'Move Failed', (res as any)?.error || (res as any)?.reason || 'apply failed'); } catch {}
+            return;
+          }
+          if (typeof (res as any).xml === 'string') appliedXml = String((res as any).xml);
+        } finally {
+          setUiBusy(false);
+        }
+      }
+    }
+
+    // Update the in-memory doc tree to match the move.
+    const a = direction === -1 ? positions[posIdx - 1] : positions[posIdx];
+    const b = direction === -1 ? positions[posIdx] : positions[posIdx + 1];
+    swapChildren(loc.parent as any, a, b);
+    const newIndex = direction === -1 ? a : b;
+    setDocSelectedPath([...selectedPath.slice(0, -1), newIndex]);
+
+    const docTreeArea = document.getElementById('docTreeArea') as HTMLElement | null;
+    if (docTreeArea) renderDocTree(docTreeArea);
+    try { renderDocMeta(getDocSelectedElementName() || 'var'); } catch {}
+    updateDocAddButtons();
+    void syncCurrentVariableDocState();
+
+    // If we moved categories, reflect the new order in the Labels area too.
+    // Use the in-memory doc tree order (source of truth for the UI) instead of waiting on XML.
+    try {
+      const varName = String(renderState.datasetSelectedVariableGlobal || '');
+      if (varName && normBase === 'catgry') {
+        const root = getCurrentDocTreeRoot() as any;
+        const norm = (s: string) => normalizeName(String(s || '')).toLowerCase();
+        const childByName = (node: any, name: string) => {
+          const kids = Array.isArray(node?.children) ? node.children : [];
+          const key = norm(name);
+          return kids.find((c: any) => c && norm(c.name) === key) ?? null;
+        };
+        const catNodes = Array.isArray(root.children) ? root.children.filter((c: any) => c && norm(c.name) === 'catgry') : [];
+        const values: string[] = [];
+        const labels: string[] = [];
+        const naValues: string[] = [];
+        catNodes.forEach((cg: any) => {
+          const cv = childByName(cg, 'catValu');
+          const v = cv?.mp?.text !== undefined ? String(cv.mp.text).trim() : '';
+          const hasCv = !!cv;
+          const lab = childByName(cg, 'labl');
+          const l = lab?.mp?.text !== undefined ? String(lab.mp.text) : '';
+          const miss = String(cg?.mp?.attrValues?.missing ?? '').trim().toUpperCase() === 'Y';
+          if (miss && v) naValues.push(v);
+          if (hasCv) {
+            values.push(v); // may be empty during edits
+            labels.push(l);
+          }
+        });
+        // invalrng/range min/max
+        let naRange: { min: string; max: string } | null = null;
+        try {
+          const inval = childByName(root, 'invalrng');
+          const rng = inval ? childByName(inval, 'range') : null;
+          const mn = String(rng?.mp?.attrValues?.min ?? '').trim();
+          const mx = String(rng?.mp?.attrValues?.max ?? '').trim();
+          if (mn && mx) naRange = { min: mn, max: mx };
+        } catch {}
+        renderLabelsArea(varName, { values, labels, na_values: Array.from(new Set(naValues)), na_range: naRange });
+      }
+    } catch {}
+
+    restoreDocScroll();
+  };
 
   const updateToolbarButtons = (codebookLoaded: boolean) => {
     const { addElement, addChild, addSibling, deleteNode, ctrlButtons } = getToolbarButtons();
@@ -180,6 +425,9 @@ export const initTree: InitTree = () => {
           mode: 'docChildren',
           root: 'var',
           children: names,
+          docInsertMode: 'element',
+          listOnly: false,
+          docParentIdxPath: [],
         });
         return;
       }
@@ -402,6 +650,29 @@ export const initTree: InitTree = () => {
       renderMetadata();
     });
 
+    // Documentation-only move controls (repeatables inside the <var> subtree).
+    const ensureDocMoveButton = (id: string, glyph: string, titleKey: 'toolbar.moveUp' | 'toolbar.moveDown', delta: -1 | 1) => {
+      let btn = topToolbar.querySelector(`#${id}`) as HTMLButtonElement | null;
+      if (!btn) {
+        btn = document.createElement('button');
+        btn.id = id;
+        btn.type = 'button';
+        btn.className = 'toolbar-btn-square';
+        btn.textContent = glyph;
+        btn.disabled = true;
+        controlsSlot?.appendChild(btn);
+      }
+      const label = i18n.t(titleKey as any);
+      btn.title = label;
+      btn.setAttribute('aria-label', label);
+      if (!btn.dataset.wired) {
+        btn.dataset.wired = 'true';
+        btn.addEventListener('click', () => { void moveSelectedDocSibling(delta); });
+      }
+    };
+    ensureDocMoveButton('btnDocMoveUp', '↑', 'toolbar.moveUp', -1);
+    ensureDocMoveButton('btnDocMoveDown', '↓', 'toolbar.moveDown', 1);
+
     const addChildBtn = topToolbar.querySelector('#btnAddChild') as HTMLButtonElement | null;
     if (addChildBtn && !addChildBtn.dataset.wired) {
       addChildBtn.dataset.wired = 'true';
@@ -411,10 +682,14 @@ export const initTree: InitTree = () => {
           // Documentation mode: show only valid children of the selected docTree element
           const parentName = getDocSelectedElementName() || 'var';
           const childrenNames = allowedChildrenFor(parentName);
+          const docParentIdxPath = getDocSelectedPath() || [];
           coms.sendTo('main', 'openPicker', {
             mode: 'docChildren',
-            root: 'var',
+            root: parentName,
             children: childrenNames,
+            docInsertMode: 'child',
+            listOnly: true,
+            docParentIdxPath,
           });
           return;
         }
@@ -447,18 +722,110 @@ export const initTree: InitTree = () => {
           const selectedPath = getDocSelectedPath();
           if (!selectedName || !selectedPath || !selectedPath.length) return;
           const rootNode = getCurrentDocTreeRoot();
+          // Update in-memory tree immediately for responsiveness.
           addSiblingInDocTree(rootNode, selectedPath, selectedName);
+          // Select the newly inserted sibling (last in its same-name group).
+          try {
+            const parentPath = selectedPath.slice(0, -1);
+            const loc = getDocLocationByPath(rootNode, parentPath);
+            const siblings = loc?.node?.children;
+            if (siblings && Array.isArray(siblings)) {
+              const normBase = normalizeName(selectedName).toLowerCase();
+              let lastIdx = -1;
+              for (let i = 0; i < siblings.length; i += 1) {
+                const nm = typeof siblings[i]?.name === 'string' ? siblings[i].name : '';
+                if (nm && normalizeName(nm).toLowerCase() === normBase) lastIdx = i;
+              }
+              if (lastIdx >= 0) {
+                setDocSelectedElementName(selectedName);
+                setDocSelectedPath([...parentPath, lastIdx]);
+              }
+            }
+          } catch {}
           const docTreeArea = document.getElementById('docTreeArea') as HTMLElement | null;
           if (docTreeArea) renderDocTree(docTreeArea);
           renderDocMeta(selectedName);
           updateDocAddButtons();
+          void syncCurrentVariableDocState();
+          // Jump-scroll to the newly added sibling.
+          try {
+            if (docTreeArea) {
+              const sel = docTreeArea.querySelector('.tree__item.is-selected') as HTMLElement | null;
+              if (sel) sel.scrollIntoView({ block: 'nearest', inline: 'nearest', behavior: 'auto' });
+            }
+          } catch {}
+
+          // Persist the sibling insertion to the underlying <var> fragment so subsequent
+          // edits compute stable XPaths and don't accidentally target an existing sibling.
+          try {
+            const parentPath = selectedPath.slice(0, -1);
+            const parentXpath = docIdxPathToRelXpath(rootNode, parentPath) || 'var';
+            setUiBusy(true);
+            try {
+              const res = await applyDocVarCmd({ op: 'addChildren', xpath: parentXpath, with: { name: selectedName } });
+              if (!res || typeof res !== 'object' || (res as any).ok !== true) {
+                try { showMessage('error', 'Add Sibling Failed', (res as any)?.error || (res as any)?.reason || 'apply failed'); } catch {}
+              } else {
+                // Update labels-area from the updated <var> XML (best-effort).
+                try {
+                  const varName = String(renderState.datasetSelectedVariableGlobal || '');
+                  const xml = typeof (res as any).xml === 'string' ? String((res as any).xml) : '';
+                  if (varName && xml && renderState.labelsState.currentVar === varName) {
+                    const cats = extractVariableCategoriesFromVarXml(xml);
+                    renderLabelsArea(varName, cats);
+                  }
+                } catch {}
+              }
+            } finally {
+              setUiBusy(false);
+            }
+          } catch {}
           return;
         }
-        const path = idToPath(state.selectedId);
-        if (!path || path.length === 0) return;
+        const idxPath = idToPath(state.selectedId);
+        if (!idxPath || idxPath.length === 0) return;
+        if (!state.treeRoot) return;
+        const resolved = resolveNormPath(state.treeRoot, idxPath);
+        if (!resolved || !resolved.parent || !resolved.node) return;
+        const parentIdxPath = idxPath.slice(0, -1);
+        const parentXpath = idxPathToDdiPath(state.treeRoot, parentIdxPath);
+        if (!parentXpath) {
+          reportOutOfSync('missing xpath for add sibling', { selectedPath: idxPath });
+          return;
+        }
+        const name = resolved.node.name ? String(resolved.node.name) : '';
+        if (!name) return;
+        const withNode: any = { name };
+        if ('value' in resolved.node) withNode.value = '';
+        if (resolved.node.attributes && typeof resolved.node.attributes === 'object') {
+          const keys = Object.keys(resolved.node.attributes as Record<string, unknown>);
+          if (keys.length) {
+            withNode.attrs = Object.fromEntries(keys.map((k) => [k, '']));
+          }
+        }
+        setUiBusy(true);
         try {
-          await ipcRenderer.invoke('add-sibling-node', path);
-        } catch {}
+          const resAdd = await applyCodebookCommand({ op: 'addChildren', xpath: parentXpath, with: withNode });
+          if (!resAdd.ok) {
+            try { showMessage('error', 'Add Sibling Failed', resAdd.error || resAdd.reason || 'apply failed'); } catch {}
+            return;
+          }
+          const baseName = normalizeName(name);
+          const order = siblingOrder(resolved.parent, baseName);
+          const idxNow = order.indexOf(resolved.index);
+          if (idxNow < 0) return;
+          const newIndex = order.length + 1; // new element appended at end of same-name group
+          const targetIndex = idxNow + 2; // 1-based index after the current element
+          if (targetIndex > 0 && targetIndex !== newIndex) {
+            const newXpath = `${parentXpath}/${name}[${newIndex}]`;
+            const resMove = await applyCodebookCommand({ op: 'moveChild', xpath: newXpath, to: targetIndex });
+            if (!resMove.ok) {
+              try { showMessage('error', 'Reorder Failed', resMove.error || resMove.reason || 'apply failed'); } catch {}
+            }
+          }
+        } finally {
+          setUiBusy(false);
+        }
       });
     }
   }
@@ -506,15 +873,60 @@ export const initTree: InitTree = () => {
       const child = kids[idx];
       const name = child?.name ? String(child.name) : '';
       if (!name) return null;
+      // DDIwR xpath resolution has a quirk: for singleton segments, including `[1]`
+      // can break resolution (because it won't strip the segment when recursing).
+      // Only include an index when there are multiple siblings with the same name.
+      const base = normalizeName(name).toLowerCase();
+      let total = 0;
       let count = 0;
-      for (let i = 0; i <= idx; i++) {
+      for (let i = 0; i < kids.length; i += 1) {
         const nm = kids[i]?.name ? String(kids[i].name) : '';
-        if (normalizeName(nm) === normalizeName(name)) count += 1;
+        if (normalizeName(nm).toLowerCase() !== base) continue;
+        total += 1;
+        if (i <= idx) count += 1;
       }
-      parts.push(`${name}[${count}]`);
+      if (total > 1) {
+        parts.push(`${name}[${count}]`);
+      } else {
+        parts.push(name);
+      }
       cur = child as NormNode;
     }
     return parts.join('/');
+  };
+
+  const reportOutOfSync = (reason: string, extra?: Record<string, unknown>) => {
+    const msg = `Cannot apply change to R (out of sync): ${reason}`;
+    try { console.error(msg, { reason, selectedId: state.selectedId, selectedPath: state.selectedPath, ...extra }); } catch {}
+    try { showMessage('error', 'Out of Sync', msg); } catch {}
+  };
+
+  let uiBusyCount = 0;
+  let uiBusyActive = false;
+  const setUiBusy = (busy: boolean) => {
+    uiBusyCount = Math.max(0, uiBusyCount + (busy ? 1 : -1));
+    const active = uiBusyCount > 0;
+    if (active === uiBusyActive) return;
+    uiBusyActive = active;
+    try { document.body.classList.toggle('is-codebook-busy', active); } catch {}
+    const nodes = document.querySelectorAll<HTMLElement>(
+      '.toolbar button, .meta-content button, .meta-content input, .meta-content textarea, .meta-content select'
+    );
+    nodes.forEach((el) => {
+      const ctrl = el as HTMLButtonElement;
+      if (active) {
+        if (el.dataset.prevDisabled === undefined) {
+          el.dataset.prevDisabled = ctrl.disabled ? '1' : '0';
+        }
+        ctrl.disabled = true;
+        return;
+      }
+      const prev = el.dataset.prevDisabled;
+      if (prev !== undefined) {
+        ctrl.disabled = prev === '1';
+        delete el.dataset.prevDisabled;
+      }
+    });
   };
 
   function siblingOrder(parent: any, base: string): number[] {
@@ -738,18 +1150,62 @@ export const initTree: InitTree = () => {
   };
 
   const normalizeAttributeValues = (value: unknown): string[] | undefined => {
+    const normalizeEntry = (entry: unknown): string => {
+      if (entry === null || entry === undefined) return '';
+      if (typeof entry === 'string' || typeof entry === 'number' || typeof entry === 'boolean') {
+        return String(entry).trim();
+      }
+      if (Array.isArray(entry)) {
+        // Flatten nested arrays defensively.
+        return entry.map(normalizeEntry).filter(Boolean).join(' ').trim();
+      }
+      if (typeof entry === 'object') {
+        const obj = entry as Record<string, unknown>;
+        const pick = (k: string) => (k in obj ? obj[k] : undefined);
+        const candidates = [
+          pick('value'), pick('Value'),
+          pick('name'), pick('Name'),
+          pick('id'), pick('Id'), pick('ID'),
+          pick('code'), pick('Code'),
+          pick('key'), pick('Key'),
+        ];
+        for (const c of candidates) {
+          const v = normalizeEntry(c);
+          if (v) return v;
+        }
+        // If it's a single-key object, use that value.
+        const ks = Object.keys(obj);
+        if (ks.length === 1) {
+          const v = normalizeEntry(obj[ks[0]]);
+          if (v) return v;
+        }
+        return '';
+      }
+      return String(entry).trim();
+    };
+
     if (Array.isArray(value)) {
-      const out = value.map((entry) => String(entry).trim()).filter(Boolean);
+      const out = value.map((entry) => normalizeEntry(entry)).filter(Boolean);
       return out.length ? out : undefined;
     }
     if (value === null || value === undefined) return undefined;
-    const text = String(value).trim();
+    const text = normalizeEntry(value);
     return text ? [text] : undefined;
   };
 
   const normalizeAttributeDefault = (value: unknown): string | undefined => {
     if (value === null || value === undefined) return undefined;
-    const text = String(value).trim();
+    const text = ((): string => {
+      if (typeof value === 'string' || typeof value === 'number' || typeof value === 'boolean') {
+        return String(value).trim();
+      }
+      if (typeof value === 'object') {
+        // Reuse value extraction logic from normalizeAttributeValues()
+        const arr = normalizeAttributeValues([value]);
+        return (arr && arr.length) ? String(arr[0]).trim() : '';
+      }
+      return String(value).trim();
+    })();
     return text ? text : undefined;
   };
 
@@ -1056,6 +1512,8 @@ export const initTree: InitTree = () => {
       const flag = (treeRoot as any)?.dataset_missing;
       state.datasetMissing = flag === true;
     } catch { state.datasetMissing = false; }
+    // Expose globally so Documentation can adjust read-only behavior.
+    try { (renderState as any).datasetMissingGlobal = !!state.datasetMissing; } catch {}
     // For full loads (initial or new codebook), reset dataset/variable state.
     // For incremental codebook updates (e.g., inserting elements), preserve it.
     if (!incrementalUpdate) {
@@ -1235,6 +1693,7 @@ export const initTree: InitTree = () => {
       state.selectedId = 'root';
       state.selectedPath = [];
       state.datasetMissing = false;
+      try { (renderState as any).datasetMissingGlobal = false; } catch {}
       if (renderState.metaContent) renderState.metaContent.innerHTML = '';
       const variableAreaEl = document.getElementById('variableArea') as HTMLElement | null;
       if (variableAreaEl) variableAreaEl.innerHTML = '';
@@ -1284,7 +1743,7 @@ export const initTree: InitTree = () => {
     }
   });
 
-  coms.on('docInsertVarElement', (payload: unknown) => {
+  coms.on('docInsertVarElement', async (payload: unknown) => {
     try {
       if (!payload || typeof payload !== 'object') return;
       const obj = payload as any;
@@ -1292,10 +1751,25 @@ export const initTree: InitTree = () => {
       if (!name) return;
       if (renderState.datasetSelectionKindGlobal !== 'variable' || !renderState.datasetSelectedVariableGlobal) return;
       const rootNode = getCurrentDocTreeRoot();
-      const path = Array.isArray(obj.path)
-        ? (obj.path as unknown[]).filter((s) => typeof s === 'string') as string[]
+
+      // Preserve Documentation scroll position while inserting + rerendering.
+      preserveDocScroll();
+
+      const insertMode = typeof obj.insertMode === 'string' ? String(obj.insertMode) : null;
+      const includeContent = Boolean(obj.includeContent);
+      const pickedAttrs = Array.isArray(obj.attrs)
+        ? (obj.attrs as unknown[]).filter((s) => typeof s === 'string') as string[]
+        : [];
+      const explicitParentIdxPath = Array.isArray(obj.parentIdxPath)
+        ? (obj.parentIdxPath as unknown[]).filter((n) => Number.isInteger(n)) as number[]
         : null;
+      const path = (insertMode && insertMode.toLowerCase() === 'child')
+        ? null
+        : (Array.isArray(obj.path)
+        ? (obj.path as unknown[]).filter((s) => typeof s === 'string') as string[]
+        : null);
       let insertedPath: number[] | null = null;
+      let parentIdxPathForInsert: number[] | null = null;
       if (path && path.length >= 1) {
         // Use the explicit lineage from the picker (e.g. ['var','qstn','backward'])
         const lineage = [...path];
@@ -1345,93 +1819,528 @@ export const initTree: InitTree = () => {
         }
         insertedPath = idxPath;
       } else {
-        // Fallback: attach under the currently selected doc element or root "var"
+        // Fallback:
+        // - insertMode=child: attach under the currently selected doc element (or root var)
+        // - insertMode=element (or unknown): attach under root var
         const normName = normalizeName(name);
         const repeatable = isRepeatable(normName);
         const selectedPath = getDocSelectedPath();
-        if (selectedPath && selectedPath.length) {
+
+        let parentNode: any = rootNode;
+        let parentIdxPath: number[] = [];
+        // Prefer the explicit parent path from the picker (stable even if selection changes).
+        if (insertMode && insertMode.toLowerCase() === 'child' && explicitParentIdxPath) {
+          const loc = getDocLocationByPath(rootNode, explicitParentIdxPath);
+          if (loc && loc.node) {
+            parentNode = loc.node;
+            parentIdxPath = [...explicitParentIdxPath];
+          }
+        } else if (insertMode && insertMode.toLowerCase() === 'child' && selectedPath) {
           const loc = getDocLocationByPath(rootNode, selectedPath);
-          if (loc && loc.parent.children) {
-            const parent = loc.parent;
-            const kids = parent.children as DocTreeTypes.DocTreeNode[];
-            const normChild = normName.toLowerCase();
-            const allowed = allowedChildrenFor(parent.name);
-            const normAllowed = Array.isArray(allowed) ? allowed.map((n) => normalizeName(n).toLowerCase()) : [];
-            let insertAt = kids.length;
-            if (normAllowed.length) {
-              const targetIdx = normAllowed.indexOf(normChild);
-              if (targetIdx >= 0) {
-                for (let j = 0; j < kids.length; j += 1) {
-                  const existingName = kids[j].name;
-                  const existingIdx = normAllowed.indexOf(normalizeName(existingName).toLowerCase());
-                  if (existingIdx >= 0 && existingIdx > targetIdx) {
-                    insertAt = j;
-                    break;
-                  }
-                }
+          if (loc && loc.node) {
+            parentNode = loc.node;
+            parentIdxPath = [...selectedPath];
+          }
+        }
+        parentIdxPathForInsert = [...parentIdxPath];
+
+        if (!parentNode.children) parentNode.children = [];
+        const kids = parentNode.children as DocTreeTypes.DocTreeNode[];
+        const normChild = normName.toLowerCase();
+        const allowed = allowedChildrenFor(parentNode.name);
+        const normAllowed = Array.isArray(allowed) ? allowed.map((n) => normalizeName(n).toLowerCase()) : [];
+        let insertAt = kids.length;
+        if (normAllowed.length) {
+          const targetIdx = normAllowed.indexOf(normChild);
+          if (targetIdx >= 0) {
+            for (let j = 0; j < kids.length; j += 1) {
+              const existingName = kids[j].name;
+              const existingIdx = normAllowed.indexOf(normalizeName(existingName).toLowerCase());
+              if (existingIdx >= 0 && existingIdx > targetIdx) {
+                insertAt = j;
+                break;
               }
-            }
-            const existingIdx = kids.findIndex((c) => normalizeName(c.name).toLowerCase() === normChild);
-            if (existingIdx >= 0 && !repeatable) {
-              insertedPath = [...selectedPath, existingIdx];
-            } else {
-              const newNode: DocTreeTypes.DocTreeNode = { name };
-              kids.splice(insertAt, 0, newNode);
-              insertedPath = [...selectedPath, insertAt];
             }
           }
         }
-        if (!insertedPath) {
-          const parent = rootNode;
-          if (!parent.children) parent.children = [];
-          const kids = parent.children as DocTreeTypes.DocTreeNode[];
-          const normChild = normName.toLowerCase();
-          const allowed = allowedChildrenFor(parent.name);
-          const normAllowed = Array.isArray(allowed) ? allowed.map((n) => normalizeName(n).toLowerCase()) : [];
-          let insertAt = kids.length;
-          if (normAllowed.length) {
-            const targetIdx = normAllowed.indexOf(normChild);
-            if (targetIdx >= 0) {
-              for (let j = 0; j < kids.length; j += 1) {
-                const existingName = kids[j].name;
-                const existingIdx = normAllowed.indexOf(normalizeName(existingName).toLowerCase());
-                if (existingIdx >= 0 && existingIdx > targetIdx) {
-                  insertAt = j;
-                  break;
-                }
-              }
-            }
+        const existingIdx = kids.findIndex((c) => normalizeName(c.name).toLowerCase() === normChild);
+        if (existingIdx >= 0 && !repeatable) {
+          insertedPath = [...parentIdxPath, existingIdx];
+        } else {
+          const newNode: DocTreeTypes.DocTreeNode = { name };
+          // Apply picker-provided defaults: selected attributes get enabled, but content remains a UI toggle.
+          if (pickedAttrs.length) {
+            (newNode as any).mp = (newNode as any).mp || {};
+            (newNode as any).mp.materialized = false;
+            (newNode as any).mp.attrs = (newNode as any).mp.attrs || {};
+            (newNode as any).mp.attrValues = (newNode as any).mp.attrValues || {};
+            (newNode as any).mp.hasTextNode = false;
+            pickedAttrs.forEach((k) => {
+              const key = String(k || '').trim();
+              if (!key) return;
+              (newNode as any).mp.attrs[key] = true;
+              (newNode as any).mp.attrValues[key] = (newNode as any).mp.attrValues[key] ?? '';
+            });
           }
-          const existingIdx = kids.findIndex((c) => normalizeName(c.name).toLowerCase() === normChild);
-          if (existingIdx >= 0 && !repeatable) {
-            insertedPath = [existingIdx];
-          } else {
-            const newNode: DocTreeTypes.DocTreeNode = { name };
-            kids.splice(insertAt, 0, newNode);
-            insertedPath = [insertAt];
-          }
+          kids.splice(insertAt, 0, newNode);
+          insertedPath = [...parentIdxPath, insertAt];
         }
       }
       if (insertedPath) {
         setDocSelectedElementName(name);
         setDocSelectedPath(insertedPath);
+
+        // If the picker asked for editable content, persist the toggle in per-variable docMeta state.
+        // (We don't force mp.content=true until content is actually written to XML.)
+        if (includeContent) {
+          try {
+            const varName = String(renderState.datasetSelectedVariableGlobal || '');
+            const varKey = varName ? varName : '__default__';
+            const bucket = (renderState.docMetaStateByVariable[varKey] ||= {});
+            const pathKey = insertedPath.length ? insertedPath.join('/') : '';
+            const metaKey = `${name}|${pathKey}`;
+            bucket[metaKey] = {
+              ...(bucket[metaKey] || {}),
+              hasContent: true,
+              content: (bucket[metaKey] && typeof (bucket[metaKey] as any).content === 'string') ? (bucket[metaKey] as any).content : '',
+              attrs: (bucket[metaKey] && (bucket[metaKey] as any).attrs) ? (bucket[metaKey] as any).attrs : {},
+            } as any;
+          } catch {}
+        }
+
+        // Persist child insertions immediately so subsequent edits get stable XPaths.
+        try {
+          if (insertMode && insertMode.toLowerCase() === 'child') {
+            const parentXpath = docIdxPathToRelXpath(rootNode, parentIdxPathForInsert || []) || 'var';
+            const withNode: any = { name };
+            if (pickedAttrs.length) {
+              withNode.attrs = Object.fromEntries(pickedAttrs.map((k) => [k, '']));
+            }
+            setUiBusy(true);
+            try {
+              const res = await applyDocVarCmd({ op: 'addChildren', xpath: parentXpath, with: withNode });
+              if (!res || typeof res !== 'object' || (res as any).ok !== true) {
+                try { showMessage('error', 'Add Child Failed', (res as any)?.error || (res as any)?.reason || 'apply failed'); } catch {}
+              } else {
+                // Update labels-area from the updated <var> XML (best-effort).
+                try {
+                  const varName = String(renderState.datasetSelectedVariableGlobal || '');
+                  const xml = typeof (res as any).xml === 'string' ? String((res as any).xml) : '';
+                  if (varName && xml && renderState.labelsState.currentVar === varName) {
+                    const cats = extractVariableCategoriesFromVarXml(xml);
+                    renderLabelsArea(varName, cats);
+                  }
+                } catch {}
+              }
+            } finally {
+              setUiBusy(false);
+            }
+          }
+        } catch {}
+
+        // Special case: catStat content is normally read-only (dataset-derived), but for a newly
+        // added category that has no data counterpart we still want a sensible default.
+        try {
+          const loc = getDocLocationByPath(rootNode, insertedPath);
+          const n: any = loc?.node;
+          if (n && normalizeName(String(n.name || '')).toLowerCase() === 'catstat') {
+            if (!n.mp) n.mp = {};
+            if (!n.mp.attrs) n.mp.attrs = {};
+            if (!n.mp.attrValues) n.mp.attrValues = {};
+            n.mp.materialized = true;
+            n.mp.content = true;
+            if (typeof n.mp.text !== 'string' || !String(n.mp.text).trim()) n.mp.text = '0';
+            if (!n.mp.attrs.type) {
+              n.mp.attrs.type = true;
+              n.mp.attrValues.type = n.mp.attrValues.type || 'freq';
+            }
+          }
+        } catch {}
       }
       const docTreeRoot = document.getElementById('docTreeArea') as HTMLElement | null;
       if (docTreeRoot) renderDocTree(docTreeRoot);
+      try { renderDocMeta(getDocSelectedElementName() || 'var'); } catch {}
+      void syncCurrentVariableDocState();
+
+      restoreDocScroll();
     } catch {}
   });
 
   coms.on('docVarChanged', () => {
+    // Async: we must rebuild the tree before rendering, otherwise users see the default skeleton.
+    void (async () => {
+      try {
+        if (!isDocLayoutInitialized()) return;
+        const varName = renderState.datasetSelectedVariableGlobal;
+        const key = renderState.datasetSelectionKindGlobal === 'variable' && varName ? String(varName) : '__default__';
+        const prevVarName = (renderState as any).lastDocVarName as string | undefined;
+        const sameVar = !!(varName && prevVarName && String(prevVarName) === String(varName));
+        // Preserve scroll only when refreshing the same variable (e.g. after edits).
+        if (sameVar) {
+          try {
+            const topEl = document.getElementById('docMetaTop') as HTMLElement | null;
+            const descEl = document.getElementById('docMetaDesc') as HTMLElement | null;
+            const rightEl = document.getElementById('docMetaBottomRight') as HTMLElement | null;
+            const treeEl = document.getElementById('docTreeArea') as HTMLElement | null;
+            renderState.pendingDocScrollRestore = {
+              top: topEl?.scrollTop ?? 0,
+              desc: descEl?.scrollTop ?? 0,
+              right: rightEl?.scrollTop ?? 0,
+              tree: treeEl?.scrollTop ?? 0,
+            };
+          } catch {
+            renderState.pendingDocScrollRestore = null;
+          }
+        } else {
+          renderState.pendingDocScrollRestore = null;
+        }
+
+        if (renderState.datasetSelectionKindGlobal === 'variable' && varName) {
+          try {
+            const res = await ipcRenderer.invoke('get-variable-xml-fragment', String(varName));
+            if (res && typeof res === 'object' && (res as any).ok === true) {
+              const xml = String((res as any).xml ?? '');
+              const xmlns = String((res as any).xmlns ?? '');
+              if (xml) setDocTreeForVariable(String(varName), buildDocTreeFromVarXml(xml, xmlns));
+            }
+          } catch {}
+        }
+
+        (renderState as any).lastDocVarKey = key;
+        (renderState as any).lastDocVarName = (renderState.datasetSelectionKindGlobal === 'variable' && varName) ? String(varName) : undefined;
+
+        // When switching to a different variable, default selection in the documentation tree to "var".
+        // When refreshing the same variable (e.g. labels edits), keep current selection if possible.
+        if (!sameVar) {
+          setDocSelectedElementName('var');
+          setDocSelectedPath([]);
+        }
+        const docTreeRoot = document.getElementById('docTreeArea') as HTMLElement | null;
+        if (docTreeRoot) renderDocTree(docTreeRoot);
+        renderDocMeta(getDocSelectedElementName() || 'var');
+        updateDocAddButtons();
+        void syncCurrentVariableDocState();
+
+        // Restore scroll after the re-render settles.
+        const pending = renderState.pendingDocScrollRestore;
+        if (pending) {
+          const restore = () => {
+            try {
+              const topEl = document.getElementById('docMetaTop') as HTMLElement | null;
+              const descEl = document.getElementById('docMetaDesc') as HTMLElement | null;
+              const rightEl = document.getElementById('docMetaBottomRight') as HTMLElement | null;
+              const treeEl = document.getElementById('docTreeArea') as HTMLElement | null;
+              if (topEl) topEl.scrollTop = pending.top;
+              if (descEl) descEl.scrollTop = pending.desc;
+              if (rightEl) rightEl.scrollTop = pending.right;
+              if (treeEl) treeEl.scrollTop = pending.tree;
+            } catch {}
+            // Clear after restoring so normal selection clicks reset scroll as before.
+            renderState.pendingDocScrollRestore = null;
+          };
+          // Double-rAF so layout + scrollHeight are stable.
+          requestAnimationFrame(() => requestAnimationFrame(() => restore()));
+        }
+      } catch {}
+    })();
+  });
+
+  // Fast path: when editing value labels in Labels area, patch the in-memory Documentation tree
+  // immediately so users see the change without waiting for the backend debounce/apply roundtrip.
+  coms.on('docPatchVariableCategories', (payload: unknown) => {
     try {
-      if (!isDocLayoutInitialized()) return;
-      // When switching to a different variable, default selection
-      // in the documentation tree to the local root "var".
-      setDocSelectedElementName('var');
-      setDocSelectedPath([]);
-      const docTreeRoot = document.getElementById('docTreeArea') as HTMLElement | null;
-      if (docTreeRoot) renderDocTree(docTreeRoot);
-      renderDocMeta('var');
-      updateDocAddButtons();
+      if (!isDocLayoutInitialized() || !isDocTabActive()) return;
+      if (!payload || typeof payload !== 'object') return;
+      const obj = payload as any;
+      const targetVar = typeof obj.varName === 'string' ? obj.varName : '';
+      if (!targetVar) return;
+      if (renderState.datasetSelectionKindGlobal !== 'variable' || renderState.datasetSelectedVariableGlobal !== targetVar) return;
+
+      // Preserve scroll while we patch + rerender tree labels.
+      try {
+        const topEl = document.getElementById('docMetaTop') as HTMLElement | null;
+        const descEl = document.getElementById('docMetaDesc') as HTMLElement | null;
+        const rightEl = document.getElementById('docMetaBottomRight') as HTMLElement | null;
+        const treeEl = document.getElementById('docTreeArea') as HTMLElement | null;
+        renderState.pendingDocScrollRestore = {
+          top: topEl?.scrollTop ?? 0,
+          desc: descEl?.scrollTop ?? 0,
+          right: rightEl?.scrollTop ?? 0,
+          tree: treeEl?.scrollTop ?? 0,
+        };
+      } catch {
+        renderState.pendingDocScrollRestore = null;
+      }
+
+      const p = (obj.payload && typeof obj.payload === 'object') ? obj.payload as any : null;
+      if (!p) return;
+      const valuesRaw = Array.isArray(p.values) ? p.values : [];
+      const labelsRaw = Array.isArray(p.labels) ? p.labels : [];
+      const missingRaw = Array.isArray(p.missing_values) ? p.missing_values : [];
+      const missingSet = new Set(missingRaw.map((v: any) => String(v ?? '').trim()).filter(Boolean));
+
+      const map = new Map<string, { label: string; missing: boolean }>();
+      const n = Math.max(valuesRaw.length, labelsRaw.length);
+      for (let i = 0; i < n; i += 1) {
+        const v = String(valuesRaw[i] ?? '').trim();
+        if (!v) continue;
+        const l = String(labelsRaw[i] ?? '');
+        map.set(v, { label: l, missing: missingSet.has(v) });
+      }
+
+      const rootNode = getCurrentDocTreeRoot();
+      const norm = (s: string) => normalizeName(String(s || '')).toLowerCase();
+      const childByName = (node: any, name: string) => {
+        const kids = Array.isArray(node?.children) ? node.children : [];
+        const key = norm(name);
+        return kids.find((c: any) => c && norm(c.name) === key) ?? null;
+      };
+
+      const cats = Array.isArray(rootNode.children) ? rootNode.children.filter((c) => c && norm(c.name) === 'catgry') : [];
+      cats.forEach((cg: any) => {
+        const cv = childByName(cg, 'catValu');
+        const v = cv?.mp?.text !== undefined ? String(cv.mp.text).trim() : '';
+        if (!v) return;
+        const entry = map.get(v);
+        if (!entry) return;
+        const lab = childByName(cg, 'labl');
+        if (lab) {
+          if (!lab.mp) lab.mp = {};
+          lab.mp.materialized = true;
+          lab.mp.content = true;
+          lab.mp.text = entry.label;
+        }
+        if (!cg.mp) cg.mp = {};
+        if (!cg.mp.attrValues) cg.mp.attrValues = {};
+        if (!cg.mp.attrs) cg.mp.attrs = {};
+        if (entry.missing) {
+          cg.mp.attrValues.missing = 'Y';
+          cg.mp.attrs.missing = true;
+        } else {
+          delete cg.mp.attrValues.missing;
+          delete cg.mp.attrs.missing;
+        }
+      });
+
+      // Patch invalrng range min/max if present in the Labels editor.
+      try {
+        const mr = p.missing_range;
+        if (mr && typeof mr === 'object') {
+          const mn = String((mr as any).min ?? '').trim();
+          const mx = String((mr as any).max ?? '').trim();
+          const inval = childByName(rootNode, 'invalrng');
+          const range = inval ? childByName(inval, 'range') : null;
+          if (range) {
+            if (!range.mp) range.mp = {};
+            if (!range.mp.attrValues) range.mp.attrValues = {};
+            if (!range.mp.attrs) range.mp.attrs = {};
+            if (mn) { range.mp.attrValues.min = mn; range.mp.attrs.min = true; }
+            if (mx) { range.mp.attrValues.max = mx; range.mp.attrs.max = true; }
+          }
+        }
+      } catch {}
+
+      // If the currently selected Documentation node is the catgry/labl we're patching, re-render
+      // docMeta so its textarea updates immediately (without changing selection/scroll).
+      try {
+        const selName = getDocSelectedElementName();
+        const selPath = getDocSelectedPath();
+        if (selName && selPath && norm(selName) === 'labl') {
+          let parent: any = null;
+          let cursor: any = rootNode;
+          for (const idx of selPath) {
+            if (!cursor || !Array.isArray(cursor.children) || idx < 0 || idx >= cursor.children.length) { cursor = null; break; }
+            parent = cursor;
+            cursor = cursor.children[idx];
+          }
+          if (cursor && parent && norm(parent.name) === 'catgry') {
+            const cv = childByName(parent, 'catValu');
+            const v = cv?.mp?.text !== undefined ? String(cv.mp.text).trim() : '';
+            if (v && map.has(v)) {
+              renderDocMeta(selName);
+            }
+          }
+        }
+      } catch {}
+
+      // Update the visible Documentation tree labels immediately (no backend wait).
+      try {
+        const docTreeRoot = document.getElementById('docTreeArea') as HTMLElement | null;
+        if (docTreeRoot) renderDocTree(docTreeRoot);
+      } catch {}
+
+      // Restore scroll after the re-render settles.
+      const pending = renderState.pendingDocScrollRestore;
+      if (pending) {
+        const restore = () => {
+          try {
+            const topEl = document.getElementById('docMetaTop') as HTMLElement | null;
+            const descEl = document.getElementById('docMetaDesc') as HTMLElement | null;
+            const rightEl = document.getElementById('docMetaBottomRight') as HTMLElement | null;
+            const treeEl = document.getElementById('docTreeArea') as HTMLElement | null;
+            if (topEl) topEl.scrollTop = pending.top;
+            if (descEl) descEl.scrollTop = pending.desc;
+            if (rightEl) rightEl.scrollTop = pending.right;
+            if (treeEl) treeEl.scrollTop = pending.tree;
+          } catch {}
+          renderState.pendingDocScrollRestore = null;
+        };
+        requestAnimationFrame(() => requestAnimationFrame(() => restore()));
+      }
+    } catch {}
+  });
+
+  // Fast path: while typing a variable name in Variables area, mirror it into Documentation var@name.
+  coms.on('docPatchVarName', (payload: unknown) => {
+    try {
+      if (!isDocLayoutInitialized() || !isDocTabActive()) return;
+      if (!payload || typeof payload !== 'object') return;
+      const obj = payload as any;
+      const targetVar = typeof obj.varName === 'string' ? obj.varName : '';
+      if (!targetVar) return;
+      if (renderState.datasetSelectionKindGlobal !== 'variable' || renderState.datasetSelectedVariableGlobal !== targetVar) return;
+      const nextName = String(obj.name ?? '');
+
+      const rootNode: any = getCurrentDocTreeRoot();
+      if (!rootNode.mp) rootNode.mp = {};
+      if (!rootNode.mp.attrValues) rootNode.mp.attrValues = {};
+      if (!rootNode.mp.attrs) rootNode.mp.attrs = {};
+      rootNode.mp.attrValues.name = nextName;
+      rootNode.mp.attrs.name = true;
+
+      // Patch docMeta attribute field in-place (if rendered), but don't steal focus.
+      try {
+        const active = document.activeElement as Element | null;
+        const editingThis = !!(
+          active &&
+          active.closest &&
+          active.closest('#docMetaTop') &&
+          (active as any).dataset &&
+          (active as any).dataset.attrName === 'name'
+        );
+        if (!editingThis) {
+          const el = document.querySelector('#docMetaTop [data-attr-name="name"]') as (HTMLInputElement | HTMLTextAreaElement | HTMLSelectElement | null);
+          if (el) (el as any).value = nextName;
+        }
+      } catch {}
+    } catch {}
+  });
+
+  // Fast path: while typing Decimals in Variables area, mirror it into Documentation var@dcml.
+  coms.on('docPatchVarDcml', (payload: unknown) => {
+    try {
+      if (!isDocLayoutInitialized() || !isDocTabActive()) return;
+      if (!payload || typeof payload !== 'object') return;
+      const obj = payload as any;
+      const targetVar = typeof obj.varName === 'string' ? obj.varName : '';
+      if (!targetVar) return;
+      if (renderState.datasetSelectionKindGlobal !== 'variable' || renderState.datasetSelectedVariableGlobal !== targetVar) return;
+      const nextDcmlRaw = String(obj.dcml ?? '');
+      const nextDcml = String(nextDcmlRaw).trim();
+
+      const rootNode: any = getCurrentDocTreeRoot();
+      if (!rootNode.mp) rootNode.mp = {};
+      if (!rootNode.mp.attrValues) rootNode.mp.attrValues = {};
+      if (!rootNode.mp.attrs) rootNode.mp.attrs = {};
+
+      if (!nextDcml) {
+        delete rootNode.mp.attrValues.dcml;
+        delete rootNode.mp.attrs.dcml;
+      } else {
+        rootNode.mp.attrValues.dcml = nextDcml;
+        rootNode.mp.attrs.dcml = true;
+      }
+
+      // Patch docMeta attribute field in-place (if rendered), but don't steal focus.
+      try {
+        const active = document.activeElement as Element | null;
+        const editingThis = !!(
+          active &&
+          active.closest &&
+          active.closest('#docMetaTop') &&
+          (active as any).dataset &&
+          (active as any).dataset.attrName === 'dcml'
+        );
+        if (!editingThis) {
+          const el = document.querySelector('#docMetaTop [data-attr-name="dcml"]') as (HTMLInputElement | HTMLTextAreaElement | HTMLSelectElement | null);
+          if (el) (el as any).value = nextDcmlRaw;
+        }
+      } catch {}
+    } catch {}
+  });
+
+  // Fast path: while typing a variable label in Variables area, mirror it into Documentation var/labl
+  // so docMeta + doc tree label update without waiting for the backend apply.
+  coms.on('docPatchVarLabel', (payload: unknown) => {
+    try {
+      if (!isDocLayoutInitialized() || !isDocTabActive()) return;
+      if (!payload || typeof payload !== 'object') return;
+      const obj = payload as any;
+      const targetVar = typeof obj.varName === 'string' ? obj.varName : '';
+      if (!targetVar) return;
+      if (renderState.datasetSelectionKindGlobal !== 'variable' || renderState.datasetSelectedVariableGlobal !== targetVar) return;
+      const nextLabel = String(obj.label ?? '');
+
+      const rootNode = getCurrentDocTreeRoot();
+      const norm = (s: string) => normalizeName(String(s || '')).toLowerCase();
+
+      // Update direct child <labl> nodes under <var> (variable label).
+      const kids = Array.isArray(rootNode.children) ? rootNode.children : [];
+      const lablIdxs: number[] = [];
+      kids.forEach((c: any, idx: number) => {
+        if (c && norm(c.name) === 'labl') lablIdxs.push(idx);
+      });
+      lablIdxs.forEach((idx) => {
+        const node: any = kids[idx];
+        if (!node) return;
+        if (!node.mp) node.mp = {};
+        node.mp.materialized = true;
+        node.mp.content = true;
+        node.mp.text = nextLabel;
+      });
+
+      // Update the visible doc tree label for var/labl nodes even if they're not selected.
+      // (Without this, the label only updates after Enter triggers a full docVarChanged rerender.)
+      try {
+        const fmt = renderState.docTreeContext?.formatElementLabel
+          ? renderState.docTreeContext.formatElementLabel
+          : ((n: string) => String(n));
+        lablIdxs.forEach((idx) => {
+          const node: any = kids[idx];
+          const labelEl = document.querySelector(
+            `#docTreeArea .tree__item[data-doc-path="${CSS.escape(String(idx))}"] > .tree__row .tree__label-text`
+          ) as HTMLElement | null;
+          if (labelEl && node) labelEl.textContent = formatDocTreeNodeLabel(node, fmt);
+        });
+      } catch {}
+
+      // If the selected Documentation node is var/labl, update docMeta textarea + selected tree label in-place.
+      try {
+        const selName = getDocSelectedElementName();
+        const selPath = getDocSelectedPath();
+        const isVarLabl = selName && selPath && selPath.length === 1 && norm(selName) === 'labl' && lablIdxs.includes(selPath[0]);
+        if (isVarLabl) {
+          // Update docMeta content textarea (avoid stomping if user is currently editing it).
+          try {
+            const active = document.activeElement as Element | null;
+            const editingDocMeta = !!(active && active.closest && active.closest('#docMetaTop'));
+            if (!editingDocMeta) {
+              const ta = document.querySelector('#docMetaTop .meta-leaf-value-grid textarea.form-control') as HTMLTextAreaElement | null;
+              if (ta) ta.value = nextLabel;
+            }
+          } catch {}
+
+          // Update selected doc tree row label without full rerender (keeps scroll/caret).
+          try {
+            const fmt = renderState.docTreeContext?.formatElementLabel
+              ? renderState.docTreeContext.formatElementLabel
+              : ((n: string) => String(n));
+            const node: any = kids[selPath![0]];
+            const labelEl = document.querySelector('#docTreeArea .tree__item.is-selected > .tree__row .tree__label-text') as HTMLElement | null;
+            if (labelEl && node) labelEl.textContent = formatDocTreeNodeLabel(node, fmt);
+          } catch {}
+        }
+      } catch {}
     } catch {}
   });
 
@@ -1455,12 +2364,6 @@ export const initTree: InitTree = () => {
     const pathKey = namePath.join('/');
     const uiState: MetaUiState = renderState.metaUiStateByPath[pathKey] || { contentHeight: undefined, attrs: {} };
     renderState.metaUiStateByPath[pathKey] = uiState;
-
-    const reportOutOfSync = (reason: string) => {
-      const msg = `Cannot apply change to R (out of sync): ${reason}`;
-      try { console.error(msg, { reason, selectedId: state.selectedId, selectedPath: keyPath }); } catch {}
-      try { showMessage('error', 'Out of Sync', msg); } catch {}
-    };
 
     if (normRoot) {
       // Helper: build display label based on current mode (name/title/both)
@@ -1506,28 +2409,52 @@ export const initTree: InitTree = () => {
           if (uiState.contentHeight && uiState.contentHeight > 0) {
             input.style.height = `${uiState.contentHeight}px`;
           }
-          const apply = () => {
+          const apply = async () => {
             const newVal = (input as HTMLTextAreaElement).value.replace(/^\s+/, '').replace(/\s+$/, '');
             if (newVal === lastValue) return;
+            const prevValue = target.value;
+            const prevLastValue = lastValue;
             lastValue = newVal;
+            const prevMissing = (target as any)._mp_valueWasMissing === true;
             target.value = newVal;
             const ddiPath = idxPathToDdiPath(state.treeRoot, keyPath);
             if (!ddiPath) {
+              target.value = prevValue;
+              (target as any)._mp_valueWasMissing = prevMissing;
+              lastValue = prevLastValue;
+              renderTopValueEditor(target, container);
               reportOutOfSync('missing xpath for content update');
               return;
             }
             const missingFlag = (target as any)._mp_valueWasMissing === true;
-            if (newVal === '') {
-              if (!missingFlag) {
-                applyCodebookCommand({ op: 'removeContent', xpath: ddiPath });
+            setUiBusy(true);
+            try {
+              let res: { ok: boolean; reason?: string; error?: string } | null = null;
+              if (newVal === '') {
+                if (!missingFlag) {
+                  res = await applyCodebookCommand({ op: 'removeContent', xpath: ddiPath });
+                }
+              } else if (missingFlag) {
+                res = await applyCodebookCommand({ op: 'addContent', xpath: ddiPath, value: newVal });
+                (target as any)._mp_valueWasMissing = false;
+              } else {
+                res = await applyCodebookCommand({ op: 'changeContent', xpath: ddiPath, value: newVal });
               }
-              return;
-            }
-            if (missingFlag) {
-              applyCodebookCommand({ op: 'addContent', xpath: ddiPath, value: newVal });
-              (target as any)._mp_valueWasMissing = false;
-            } else {
-              applyCodebookCommand({ op: 'changeContent', xpath: ddiPath, value: newVal });
+              if (res && !res.ok) {
+                target.value = prevValue;
+                (target as any)._mp_valueWasMissing = prevMissing;
+                lastValue = prevLastValue;
+                renderTopValueEditor(target, container);
+                try { showMessage('error', 'Apply Failed', res.error || res.reason || 'apply failed'); } catch {}
+              }
+            } catch {
+              target.value = prevValue;
+              (target as any)._mp_valueWasMissing = prevMissing;
+              lastValue = prevLastValue;
+              renderTopValueEditor(target, container);
+              try { showMessage('error', 'Apply Failed', 'apply failed'); } catch {}
+            } finally {
+              setUiBusy(false);
             }
           };
           const persistHeight = () => {
@@ -1537,8 +2464,8 @@ export const initTree: InitTree = () => {
               renderState.metaUiStateByPath[pathKey] = uiState;
             }
           };
-          input.addEventListener('change', () => { apply(); persistHeight(); });
-          input.addEventListener('blur', () => { apply(); persistHeight(); });
+          input.addEventListener('change', async () => { await apply(); persistHeight(); });
+          input.addEventListener('blur', async () => { await apply(); persistHeight(); });
           input.addEventListener('mouseup', () => { persistHeight(); });
           grid.appendChild(input);
           if (anchor && anchor.parentElement === container) {
@@ -1654,26 +2581,46 @@ export const initTree: InitTree = () => {
                 if (val === selectedValue) option.selected = true;
                 select.appendChild(option);
               });
-              select.addEventListener('change', () => {
+              select.addEventListener('change', async () => {
                 const newVal = String(select.value || '').trim();
                 const wasMissing = !!attrMissing[String(ak)];
+                const prevAttrs = { ...(target.attributes as any) };
+                const prevMissing = { ...attrMissing };
                 (target.attributes as any)[ak] = newVal;
                 if (!ddiPath) {
+                  target.attributes = prevAttrs;
+                  (target as any)._mp_attrWasMissing = prevMissing;
+                  renderTopAttributesGrid(target, container);
                   reportOutOfSync('missing xpath for attribute update');
                   return;
                 }
-                if (!newVal) {
-                  if (!wasMissing) {
-                    applyCodebookCommand({ op: 'removeAttributes', xpath: ddiPath, attrs: [String(ak)] });
+                setUiBusy(true);
+                try {
+                  let res: { ok: boolean; reason?: string; error?: string } | null = null;
+                  if (!newVal) {
+                    if (!wasMissing) {
+                      res = await applyCodebookCommand({ op: 'removeAttributes', xpath: ddiPath, attrs: [String(ak)] });
+                    }
+                    attrMissing[String(ak)] = true;
+                  } else if (wasMissing) {
+                    res = await applyCodebookCommand({ op: 'addAttributes', xpath: ddiPath, attrs: { [String(ak)]: newVal } });
+                    attrMissing[String(ak)] = false;
+                  } else {
+                    res = await applyCodebookCommand({ op: 'changeAttributes', xpath: ddiPath, attrs: { [String(ak)]: newVal } });
                   }
-                  attrMissing[String(ak)] = true;
-                  return;
-                }
-                if (wasMissing) {
-                  applyCodebookCommand({ op: 'addAttributes', xpath: ddiPath, attrs: { [String(ak)]: newVal } });
-                  attrMissing[String(ak)] = false;
-                } else {
-                  applyCodebookCommand({ op: 'changeAttributes', xpath: ddiPath, attrs: { [String(ak)]: newVal } });
+                  if (res && !res.ok) {
+                    target.attributes = prevAttrs;
+                    (target as any)._mp_attrWasMissing = prevMissing;
+                    renderTopAttributesGrid(target, container);
+                    try { showMessage('error', 'Apply Failed', res.error || res.reason || 'apply failed'); } catch {}
+                  }
+                } catch {
+                  target.attributes = prevAttrs;
+                  (target as any)._mp_attrWasMissing = prevMissing;
+                  renderTopAttributesGrid(target, container);
+                  try { showMessage('error', 'Apply Failed', 'apply failed'); } catch {}
+                } finally {
+                  setUiBusy(false);
                 }
               });
               table.appendChild(lab);
@@ -1692,22 +2639,76 @@ export const initTree: InitTree = () => {
             if (fieldState.height && fieldState.height > 0) {
               inp.style.height = `${fieldState.height}px`;
             }
-            inp.addEventListener('change', () => {
+            inp.addEventListener('change', async () => {
               const newVal = String(inp.value || '').trim();
               const wasMissing = !!attrMissing[String(ak)];
+              const prevAttrs = { ...(target.attributes as any) };
+              const prevMissing = { ...attrMissing };
               (target.attributes as any)[ak] = newVal;
               if (!ddiPath) {
+                target.attributes = prevAttrs;
+                (target as any)._mp_attrWasMissing = prevMissing;
+                renderTopAttributesGrid(target, container);
                 reportOutOfSync('missing xpath for attribute update');
               } else if (!newVal) {
-                if (!wasMissing) {
-                  applyCodebookCommand({ op: 'removeAttributes', xpath: ddiPath, attrs: [String(ak)] });
+                setUiBusy(true);
+                try {
+                  let res: { ok: boolean; reason?: string; error?: string } | null = null;
+                  if (!wasMissing) {
+                    res = await applyCodebookCommand({ op: 'removeAttributes', xpath: ddiPath, attrs: [String(ak)] });
+                  }
+                  attrMissing[String(ak)] = true;
+                  if (res && !res.ok) {
+                    target.attributes = prevAttrs;
+                    (target as any)._mp_attrWasMissing = prevMissing;
+                    renderTopAttributesGrid(target, container);
+                    try { showMessage('error', 'Apply Failed', res.error || res.reason || 'apply failed'); } catch {}
+                  }
+                } catch {
+                  target.attributes = prevAttrs;
+                  (target as any)._mp_attrWasMissing = prevMissing;
+                  renderTopAttributesGrid(target, container);
+                  try { showMessage('error', 'Apply Failed', 'apply failed'); } catch {}
+                } finally {
+                  setUiBusy(false);
                 }
-                attrMissing[String(ak)] = true;
               } else if (wasMissing) {
-                applyCodebookCommand({ op: 'addAttributes', xpath: ddiPath, attrs: { [String(ak)]: newVal } });
-                attrMissing[String(ak)] = false;
+                setUiBusy(true);
+                try {
+                  const res = await applyCodebookCommand({ op: 'addAttributes', xpath: ddiPath, attrs: { [String(ak)]: newVal } });
+                  attrMissing[String(ak)] = false;
+                  if (!res.ok) {
+                    target.attributes = prevAttrs;
+                    (target as any)._mp_attrWasMissing = prevMissing;
+                    renderTopAttributesGrid(target, container);
+                    try { showMessage('error', 'Apply Failed', res.error || res.reason || 'apply failed'); } catch {}
+                  }
+                } catch {
+                  target.attributes = prevAttrs;
+                  (target as any)._mp_attrWasMissing = prevMissing;
+                  renderTopAttributesGrid(target, container);
+                  try { showMessage('error', 'Apply Failed', 'apply failed'); } catch {}
+                } finally {
+                  setUiBusy(false);
+                }
               } else {
-                applyCodebookCommand({ op: 'changeAttributes', xpath: ddiPath, attrs: { [String(ak)]: newVal } });
+                setUiBusy(true);
+                try {
+                  const res = await applyCodebookCommand({ op: 'changeAttributes', xpath: ddiPath, attrs: { [String(ak)]: newVal } });
+                  if (!res.ok) {
+                    target.attributes = prevAttrs;
+                    (target as any)._mp_attrWasMissing = prevMissing;
+                    renderTopAttributesGrid(target, container);
+                    try { showMessage('error', 'Apply Failed', res.error || res.reason || 'apply failed'); } catch {}
+                  }
+                } catch {
+                  target.attributes = prevAttrs;
+                  (target as any)._mp_attrWasMissing = prevMissing;
+                  renderTopAttributesGrid(target, container);
+                  try { showMessage('error', 'Apply Failed', 'apply failed'); } catch {}
+                } finally {
+                  setUiBusy(false);
+                }
               }
               const h = inp.offsetHeight;
               if (h && Number.isFinite(h)) {
@@ -1826,12 +2827,15 @@ export const initTree: InitTree = () => {
         contentRow.appendChild(contentLabel);
         leafBottomRight.appendChild(contentRow);
 
-        const applyContentToggle = () => {
+        const applyContentToggle = async () => {
           try {
             const pane = document.querySelector('.meta-leaf-bottom-right') as HTMLElement | null;
             if (pane) renderState.pendingMetaLeafScroll = pane.scrollTop;
           } catch {}
           const on = contentCb.getAttribute('aria-checked') === 'true';
+          const prevOn = !on;
+          const prevValue = node.value;
+          const prevMissing = (node as any)._mp_valueWasMissing === true;
           if (on) {
             if (node.value === undefined || node.value === null) {
               (node as any)._mp_valueWasMissing = true;
@@ -1840,11 +2844,29 @@ export const initTree: InitTree = () => {
           } else if ('value' in node) {
             const ddiPath = idxPathToDdiPath(state.treeRoot, keyPath);
             if (ddiPath) {
-              applyCodebookCommand({ op: 'removeContent', xpath: ddiPath });
+              setUiBusy(true);
+              try {
+                const res = await applyCodebookCommand({ op: 'removeContent', xpath: ddiPath });
+                if (!res.ok) {
+                  node.value = prevValue;
+                  (node as any)._mp_valueWasMissing = prevMissing;
+                  contentCb.setAttribute('aria-checked', prevOn ? 'true' : 'false');
+                  try { showMessage('error', 'Apply Failed', res.error || res.reason || 'apply failed'); } catch {}
+                } else {
+                  delete (node as any).value;
+                }
+              } catch {
+                node.value = prevValue;
+                (node as any)._mp_valueWasMissing = prevMissing;
+                contentCb.setAttribute('aria-checked', prevOn ? 'true' : 'false');
+                try { showMessage('error', 'Apply Failed', 'apply failed'); } catch {}
+              } finally {
+                setUiBusy(false);
+              }
             } else {
+              contentCb.setAttribute('aria-checked', prevOn ? 'true' : 'false');
               reportOutOfSync('missing xpath for content removal');
             }
-            delete (node as any).value;
           }
           renderTopValueEditor(node, controls);
         };
@@ -1852,7 +2874,7 @@ export const initTree: InitTree = () => {
           ev.stopPropagation();
           const isOn = contentCb.getAttribute('aria-checked') === 'true';
           contentCb.setAttribute('aria-checked', isOn ? 'false' : 'true');
-          applyContentToggle();
+          void applyContentToggle();
         });
         contentLabel.addEventListener('click', (e) => {
           e.preventDefault();
@@ -2005,7 +3027,7 @@ export const initTree: InitTree = () => {
       delBtn.textContent = '−';
       const isRootSelected = state.selectedId === 'root' || (state.selectedPath.length === 0);
       if (isRootSelected) delBtn.disabled = true;
-      delBtn.addEventListener('click', () => {
+      delBtn.addEventListener('click', async () => {
         const inVariables = renderState.datasetSelectionKindGlobal === 'variable' && !!renderState.datasetSelectedVariableGlobal;
         if (inVariables && isDocTabActive()) {
           const selectedName = getDocSelectedElementName();
@@ -2013,12 +3035,28 @@ export const initTree: InitTree = () => {
           const normName = normalizeName(selectedName).toLowerCase();
           if (normName === 'var') return;
           const rootNode = getCurrentDocTreeRoot();
-          deleteFromDocTreeByPath(rootNode, getDocSelectedPath());
+          const selPath = getDocSelectedPath();
+          const relXpath = docIdxPathToRelXpath(rootNode, selPath);
+          const loc = getDocLocationByPath(rootNode, selPath);
+          const node: any = loc?.node;
+          const wasMaterialized = !!node?.mp?.materialized;
+          deleteFromDocTreeByPath(rootNode, selPath);
           const docTreeArea = document.getElementById('docTreeArea') as HTMLElement | null;
           if (docTreeArea) renderDocTree(docTreeArea);
           setDocSelectedElementName(null);
           setDocSelectedPath(null);
           updateDocAddButtons();
+          if (wasMaterialized && relXpath) {
+            setUiBusy(true);
+            try {
+              const res = await applyDocVarCmd({ op: 'removeChildren', xpath: relXpath });
+              if (!res.ok) {
+                try { showMessage('error', 'Delete Failed', (res as any).error || (res as any).reason || 'apply failed'); } catch {}
+              }
+            } finally {
+              setUiBusy(false);
+            }
+          }
           const topEl = document.getElementById('docMetaTop') as HTMLElement | null;
           const descEl = document.getElementById('docMetaDesc') as HTMLElement | null;
           const rightEl = document.getElementById('docMetaBottomRight') as HTMLElement | null;
@@ -2028,29 +3066,20 @@ export const initTree: InitTree = () => {
           return;
         }
         if (isRootSelected) return;
-        if (!parent || typeof index !== 'number') return;
-        const snapshot = container ? treeUiState.get(container) : null;
-        parent.children?.splice(index, 1);
-        if (snapshot?.expanded) {
-          const nextExpanded = new Set(snapshot.expanded);
-          adjustExpandedAfterDeletion(nextExpanded, keyPath);
-          treeUiState.set(container!, { ...snapshot, expanded: nextExpanded });
+        const ddiPath = idxPathToDdiPath(state.treeRoot, keyPath);
+        if (!ddiPath) {
+          reportOutOfSync('missing xpath for delete', { selectedPath: keyPath });
+          return;
         }
-        const treeData = normToTree(state.treeRoot as NormNode, state.elements, state.mode, 'root', []);
-        const childCount = parent.children?.length ?? 0;
-        let nextPath: number[];
-        if (childCount === 0) {
-          nextPath = keyPath.slice(0, -1);
-        } else {
-          const nextIdx = Math.min(index, childCount - 1);
-          nextPath = keyPath.slice(0, -1).concat([nextIdx]);
+        setUiBusy(true);
+        try {
+          const res = await applyCodebookCommand({ op: 'removeChildren', xpath: ddiPath });
+          if (!res.ok) {
+            try { showMessage('error', 'Delete Failed', res.error || res.reason || 'apply failed'); } catch {}
+          }
+        } finally {
+          setUiBusy(false);
         }
-        state.selectedPath = nextPath;
-        state.selectedId = buildIdFromPath(nextPath);
-        mountAriaTree(container!, treeData, handleTreeSelect, state.selectedId || undefined, treeMountOptions());
-        renderMetadata();
-        // Sync updated tree to main
-        try { coms.sendTo('main', 'updateCodebook', state.treeRoot); } catch {}
       });
       controlsSlot.appendChild(delBtn);
 
@@ -2070,81 +3099,55 @@ export const initTree: InitTree = () => {
       const idxNow = order.indexOf(typeof index === 'number' ? index : -1);
       upBtn.disabled = !repeatable || idxNow <= 0;
       dnBtn.disabled = !repeatable || idxNow === -1 || idxNow >= order.length - 1;
-      upBtn.addEventListener('click', () => {
+      upBtn.addEventListener('click', async () => {
         const inVariables = renderState.datasetSelectionKindGlobal === 'variable' && !!renderState.datasetSelectedVariableGlobal;
         if (inVariables && isDocTabActive()) {
-          const selectedName = getDocSelectedElementName();
-          if (!selectedName) return;
-          const selectedPath = getDocSelectedPath();
-          if (!selectedPath || !selectedPath.length) return;
-          const base = normalizeName(selectedName);
-          if (base.toLowerCase() === 'var') return;
-          if (!isRepeatable(base)) return;
-          const rootNode = getCurrentDocTreeRoot();
-          const loc = getDocLocationByPath(rootNode, selectedPath);
-          if (!loc || !loc.parent.children) return;
-          const siblings = loc.parent.children;
-          const normBase = base.toLowerCase();
-          const positions: number[] = [];
-          for (let i = 0; i < siblings.length; i += 1) {
-            const nm = typeof siblings[i].name === 'string' ? siblings[i].name : '';
-            if (nm && normalizeName(nm).toLowerCase() === normBase) positions.push(i);
-          }
-          const posIdx = positions.indexOf(loc.index);
-          if (posIdx > 0) {
-            const a = positions[posIdx - 1];
-            const b = positions[posIdx];
-            swapChildren(loc.parent as any, a, b);
-            setDocSelectedPath([...selectedPath.slice(0, -1), a]);
-            const docTreeArea = document.getElementById('docTreeArea') as HTMLElement | null;
-            if (docTreeArea) renderDocTree(docTreeArea);
-            updateDocAddButtons();
-          }
+          void moveSelectedDocSibling(-1);
           return;
         }
         const order = siblingOrder(parent, baseName); const i = order.indexOf(index);
-        if (i > 0) { const a = order[i - 1], b = order[i]; swapChildren(parent, a, b);
-          const treeData = normToTree(state.treeRoot as NormNode, state.elements, state.mode, 'root', []);
-          const p = keyPath.slice(0, -1).concat([a]); state.selectedPath = p; state.selectedId = buildIdFromPath(p);
-          mountAriaTree(container!, treeData, handleTreeSelect, state.selectedId || undefined, treeMountOptions()); renderMetadata(); }
+        if (i > 0) {
+          const ddiPath = idxPathToDdiPath(state.treeRoot, keyPath);
+          if (!ddiPath) {
+            reportOutOfSync('missing xpath for move up', { selectedPath: keyPath });
+            return;
+          }
+          const targetIndex = i; // 1-based index after move
+          setUiBusy(true);
+          try {
+            const res = await applyCodebookCommand({ op: 'moveChild', xpath: ddiPath, to: targetIndex });
+            if (!res.ok) {
+              try { showMessage('error', 'Move Failed', res.error || res.reason || 'apply failed'); } catch {}
+            }
+          } finally {
+            setUiBusy(false);
+          }
+        }
       });
-      dnBtn.addEventListener('click', () => {
+      dnBtn.addEventListener('click', async () => {
         const inVariables = renderState.datasetSelectionKindGlobal === 'variable' && !!renderState.datasetSelectedVariableGlobal;
         if (inVariables && isDocTabActive()) {
-          const selectedName = getDocSelectedElementName();
-          if (!selectedName) return;
-          const selectedPath = getDocSelectedPath();
-          if (!selectedPath || !selectedPath.length) return;
-          const base = normalizeName(selectedName);
-          if (base.toLowerCase() === 'var') return;
-          if (!isRepeatable(base)) return;
-          const rootNode = getCurrentDocTreeRoot();
-          const loc = getDocLocationByPath(rootNode, selectedPath);
-          if (!loc || !loc.parent.children) return;
-          const siblings = loc.parent.children;
-          const normBase = base.toLowerCase();
-          const positions: number[] = [];
-          for (let i = 0; i < siblings.length; i += 1) {
-            const nm = typeof siblings[i].name === 'string' ? siblings[i].name : '';
-            if (nm && normalizeName(nm).toLowerCase() === normBase) positions.push(i);
-          }
-          const posIdx = positions.indexOf(loc.index);
-          if (posIdx !== -1 && posIdx < positions.length - 1) {
-            const a = positions[posIdx];
-            const b = positions[posIdx + 1];
-            swapChildren(loc.parent as any, a, b);
-            setDocSelectedPath([...selectedPath.slice(0, -1), b]);
-            const docTreeArea = document.getElementById('docTreeArea') as HTMLElement | null;
-            if (docTreeArea) renderDocTree(docTreeArea);
-            updateDocAddButtons();
-          }
+          void moveSelectedDocSibling(1);
           return;
         }
         const order = siblingOrder(parent, baseName); const i = order.indexOf(index);
-        if (i !== -1 && i < order.length - 1) { const a = order[i], b = order[i + 1]; swapChildren(parent, a, b);
-          const treeData = normToTree(state.treeRoot as NormNode, state.elements, state.mode, 'root', []);
-          const p = keyPath.slice(0, -1).concat([b]); state.selectedPath = p; state.selectedId = buildIdFromPath(p);
-          mountAriaTree(container!, treeData, handleTreeSelect, state.selectedId || undefined, treeMountOptions()); renderMetadata(); }
+        if (i !== -1 && i < order.length - 1) {
+          const ddiPath = idxPathToDdiPath(state.treeRoot, keyPath);
+          if (!ddiPath) {
+            reportOutOfSync('missing xpath for move down', { selectedPath: keyPath });
+            return;
+          }
+          const targetIndex = i + 2; // 1-based index after move
+          setUiBusy(true);
+          try {
+            const res = await applyCodebookCommand({ op: 'moveChild', xpath: ddiPath, to: targetIndex });
+            if (!res.ok) {
+              try { showMessage('error', 'Move Failed', res.error || res.reason || 'apply failed'); } catch {}
+            }
+          } finally {
+            setUiBusy(false);
+          }
+        }
       });
       controlsSlot.appendChild(upBtn); controlsSlot.appendChild(dnBtn);
 

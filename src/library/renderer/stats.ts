@@ -19,6 +19,7 @@ import {
 import * as utils from '../utils';
 import { renderState } from './state';
 import { renderLabelsArea } from './labels';
+import { coms } from '../../modules/coms';
 import {
   createOptionCheckbox,
   normalizeSummaryDetails,
@@ -696,3 +697,12 @@ export const loadVariableDetails: LoadVariableDetails = async (varName, opts) =>
     renderStatsArea(varName, null, { error: true });
   }
 };
+
+// Allow other UI parts (e.g. Labels editor) to refresh only the stats pane
+try {
+  coms.on('loadVariableDetailsStatsOnly', (name: unknown) => {
+    const varName = typeof name === 'string' ? name : '';
+    if (!varName) return;
+    void loadVariableDetails(varName, { statsOnly: true });
+  });
+} catch {}

@@ -1,6 +1,21 @@
 import type { DocMetaContext } from './docMeta.types';
 
-export type DocTreeNode = { name: string; children?: DocTreeNode[] };
+export type DocTreeNode = {
+  name: string;
+  children?: DocTreeNode[];
+  // MetadataPublisher internal flags (UI-only). Keep out of standard DDI content.
+  mp?: {
+    materialized?: boolean;
+    content?: boolean;
+    attrs?: Record<string, boolean>;
+    // True when the XML element has a direct text node child (even if whitespace-only).
+    // Used to decide addContent vs changeContent safely.
+    hasTextNode?: boolean;
+    // Snapshot of current XML content/attributes for display + initial editor state.
+    text?: string;
+    attrValues?: Record<string, string>;
+  };
+};
 
 export type DocTreeLocation = { parent: DocTreeNode; node: DocTreeNode; index: number };
 

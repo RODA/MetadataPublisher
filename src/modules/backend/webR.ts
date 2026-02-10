@@ -107,7 +107,8 @@ const run = async (cmd: string, opts?: BackendRunOptions): Promise<BackendRunRes
     await ensureReady();
     const returnFlag = opts?.returnValue === false ? 'FALSE' : 'TRUE';
     const webR = getWebR();
-    const raw = await webR.evalRString(`run_cmd('${cmd}', return = ${returnFlag})`);
+    // Use JSON encoding to safely embed arbitrary text as an R string literal.
+    const raw = await webR.evalRString(`run_cmd(${JSON.stringify(cmd)}, return = ${returnFlag})`);
     return parseRunResult(raw);
 };
 

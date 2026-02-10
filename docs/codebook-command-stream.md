@@ -46,9 +46,15 @@ When sending a child element (for `addChildren` / `replaceChild`), use:
 {
   "name": "var",
   "value": "optional string",
-  "attrs": { "ID": "V12", "xml:lang": "en" },
+  "attrs": {
+    "ID": "V12",
+    "xml:lang": "en"
+  },
   "children": [
-    { "name": "labl", "value": "Age" }
+    {
+      "name": "labl",
+      "value": "Age"
+    }
   ]
 }
 ```
@@ -59,7 +65,10 @@ When sending a child element (for `addChildren` / `replaceChild`), use:
 Creates the full path of elements if missing.
 
 ```
-{ "op": "makePath", "xpath": "codeBook/stdyDscr/citation/titlStmt" }
+{
+  "op": "makePath",
+  "xpath": "codeBook/stdyDscr/citation/titlStmt"
+}
 ```
 
 ### `addChildren`
@@ -69,7 +78,16 @@ Adds a child element to the parent at `path`.
 {
   "op": "addChildren",
   "xpath": "codeBook/dataDscr",
-  "with": { "name": "var", "attrs": { "ID": "V12" }, "children": [ { "name": "labl", "value": "Age" } ] }
+  "with": {
+    "name": "var",
+    "attrs": { "ID": "V12" },
+    "children": [
+      {
+        "name": "labl",
+        "value": "Age"
+      }
+    ]
+  }
 }
 ```
 
@@ -88,7 +106,10 @@ Adds a child element to the parent at `path`.
   "with": {
     "name": "var",
     "children": [
-      { "name": "labl", "value": "Age" }
+      {
+        "name": "labl",
+        "value": "Age"
+      }
     ]
   }
 }
@@ -114,7 +135,10 @@ Adds a child element to the parent at `path`.
 Removes a child element by name or index.
 
 ```
-{ "op": "removeChildren", "xpath": "codeBook/dataDscr/var[12]" }
+{
+  "op": "removeChildren",
+  "xpath": "codeBook/dataDscr/var[12]"
+}
 ```
 
 ### `replaceChild`
@@ -124,7 +148,16 @@ Replaces a child element at `path`. The `path` **must include an index**.
 {
   "op": "replaceChild",
   "xpath": "codeBook/dataDscr/var[12]",
-  "with": { "name": "var", "attrs": { "ID": "V12" }, "children": [ { "name": "labl", "value": "Age" } ] }
+  "with": {
+    "name": "var",
+    "attrs": { "ID": "V12" },
+    "children": [
+      {
+        "name": "labl",
+        "value": "Age"
+      }
+    ]
+  }
 }
 ```
 

@@ -221,7 +221,9 @@ let nativeInitFailedNotified = false;
 const runCmd = (cmd: string, opts?: BackendRunOptions): Promise<BackendRunResult> => {
     const returnFlag = opts?.returnValue === false ? 'FALSE' : 'TRUE';
     return nativeRWorker
-        .evalRString(`run_cmd('${cmd}', return = ${returnFlag})`)
+        // Use JSON encoding to safely embed arbitrary text as an R string literal.
+        // This avoids quoting/escaping issues when `cmd` itself contains quotes/backslashes.
+        .evalRString(`run_cmd(${JSON.stringify(cmd)}, return = ${returnFlag})`)
         .then((raw) => parseRunResult(raw));
 };
 

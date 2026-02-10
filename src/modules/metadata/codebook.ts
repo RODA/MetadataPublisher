@@ -1,5 +1,6 @@
 import type { JsonValue } from './dditree.types';
 import * as Types from './codebook.types';
+import type { VarXmlIndex } from './varXmlIndex';
 
 let dditree: JsonValue | null = null;
 let ddielements: JsonValue | null = null;
@@ -8,6 +9,13 @@ let ddielementIndex: Types.ElementIndex | null = null;
 let ddiChildOrder: Map<string, string[]> = new Map();
 let loadedCodebook: JsonValue | null = null;
 let monolang = false;
+let loadedCodebookSourcePath: string | null = null;
+let loadedCodebookImportSource: 'menu' | 'dragdrop' | 'unknown' = 'unknown';
+let varXmlIndex: VarXmlIndex | null = null;
+let shadowXmlPath: string | null = null;
+let varXmlOverrides: Map<string, { xml: string; prefix: string }> = new Map();
+let lastUserActionAt = 0;
+let codebookDirty = false;
 
 const normalizeAttrName: Types.NormalizeAttrName = (name) => {
     const lower = name.toLowerCase();
@@ -15,6 +23,62 @@ const normalizeAttrName: Types.NormalizeAttrName = (name) => {
     if (lower === 'xsi:schemalocation' || lower === 'schemalocation') return 'schemalocation';
     return lower.replace(/[^a-z0-9]+/gi, '');
 };
+
+export const setLoadedCodebookSourcePath = (path: string | null) => {
+    loadedCodebookSourcePath = (typeof path === 'string' && path) ? path : null;
+};
+
+export const getLoadedCodebookSourcePath = () => loadedCodebookSourcePath;
+
+export const setLoadedCodebookImportSource = (source: 'menu' | 'dragdrop' | 'unknown') => {
+    loadedCodebookImportSource = source || 'unknown';
+};
+
+export const getLoadedCodebookImportSource = () => loadedCodebookImportSource;
+
+export const setShadowXmlPath = (path: string | null) => {
+    shadowXmlPath = (typeof path === 'string' && path) ? path : null;
+};
+
+export const getShadowXmlPath = () => shadowXmlPath;
+
+export const clearVarXmlOverrides = () => {
+    varXmlOverrides = new Map();
+};
+
+export const setVarXmlOverride = (name: string, xml: string, prefix = '') => {
+    if (!name) return;
+    varXmlOverrides.set(String(name), { xml: String(xml ?? ''), prefix: String(prefix ?? '') });
+};
+
+export const getVarXmlOverride = (name: string) => {
+    if (!name) return null;
+    return varXmlOverrides.get(String(name)) ?? null;
+};
+
+export const getAllVarXmlOverrides = () => varXmlOverrides;
+
+export const setVarXmlIndex = (index: VarXmlIndex | null) => {
+    // Stop any previous background reader.
+    try { varXmlIndex?.stop(); } catch {}
+    varXmlIndex = index;
+};
+
+export const getVarXmlIndex = () => varXmlIndex;
+
+export const markUserAction = () => {
+    lastUserActionAt = Date.now();
+};
+
+export const isUserActive = (thresholdMs = 1200) => {
+    return Date.now() - lastUserActionAt < thresholdMs;
+};
+
+export const setCodebookDirty = (dirty: boolean) => {
+    codebookDirty = !!dirty;
+};
+
+export const isCodebookDirty = () => codebookDirty;
 
 export const detectMonolangFromCodebook: Types.JsonValueBoolean = (root) => {
     try {
@@ -390,4 +454,3 @@ export const getDDIElements = () => ddielements;
 export const getDDIGlobalAttributes = () => ddiglobalAttributes;
 export const getLoadedCodebook = () => loadedCodebook;
 export const getMonolang = () => monolang;
-

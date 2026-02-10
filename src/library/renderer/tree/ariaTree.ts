@@ -163,6 +163,7 @@ export function mountAriaTree(
           if (typeof name !== 'string') return null;
 
           const possibleWeight = asBool(obj.possible_weight ?? (obj as any).Possible_weight ?? (obj as any).possible_weight);
+          const hasExtraDoc = asBool((obj as any).has_more_doc ?? (obj as any).Has_more_doc ?? (obj as any).hasExtraDoc);
           return {
             name,
             label: typeof obj.label === 'string' ? obj.label : (typeof obj.Label === 'string' ? obj.Label : ''),
@@ -171,6 +172,7 @@ export function mountAriaTree(
             decimals: obj.decimals ?? (obj.Decimals as unknown ?? null),
             measure: typeof obj.measure === 'string' ? obj.measure : (typeof obj.Measure === 'string' ? obj.Measure : ''),
             possible_weight: possibleWeight ?? true,
+            has_more_doc: hasExtraDoc ?? null,
           } as VariableMeta;
         })
         .filter((v): v is VariableMeta => !!v && !!v.name);
@@ -186,6 +188,7 @@ export function mountAriaTree(
         const decimals = getField('decimals').length ? getField('decimals') : getField('Decimals');
         const measures = getField('measure').length ? getField('measure') : getField('Measure');
         const possibleWeights = getField('possible_weight').length ? getField('possible_weight') : getField('Possible_weight');
+        const hasMoreDocs = getField('has_more_doc').length ? getField('has_more_doc') : getField('Has_more_doc');
         const len = names.length;
         const rows: VariableMeta[] = [];
         for (let i = 0; i < len; i += 1) {
@@ -197,6 +200,7 @@ export function mountAriaTree(
             decimals: decimals[i] !== undefined ? decimals[i] : null,
             measure: measures[i] !== undefined ? String(measures[i]) : '',
             possible_weight: possibleWeights[i] !== undefined ? (asBool(possibleWeights[i]) ?? true) : true,
+            has_more_doc: hasMoreDocs[i] !== undefined ? (asBool(hasMoreDocs[i]) ?? null) : null,
           });
         }
         return rows.filter((r) => !!r.name);
@@ -276,6 +280,29 @@ export function mountAriaTree(
         { value: 'interval', label: i18n.t('page.variables.measure.interval') },
         { value: 'ratio', label: i18n.t('page.variables.measure.ratio') },
       ];
+
+      const refreshVariableList = async (selectedName?: string) => {
+        try {
+          const metaPayload: unknown = await ipcRenderer.invoke('get-variable-metadata');
+          const variables = normalizeVariableMetadata(metaPayload);
+          if (variables.length) {
+            updateVariableCache(variables);
+            renderVariableTable(variables);
+            if (selectedName) {
+              datasetSelectionKind = 'variable';
+              datasetSelectedVariable = selectedName;
+              renderState.datasetSelectionKindGlobal = datasetSelectionKind;
+              renderState.datasetSelectedVariableGlobal = datasetSelectedVariable;
+              renderState.lastDatasetSelectedVariableGlobal = datasetSelectedVariable;
+              persistTreeState();
+              void loadVariableDetails(selectedName, { statsOnly: true });
+            }
+          }
+        } catch {}
+      };
+
+      // Allow other panes (e.g. Documentation edits) to refresh the variables list.
+      (renderState as any).refreshVariableListFn = refreshVariableList;
 
       vars.forEach((v) => {
         const row = document.createElement('div');
@@ -455,6 +482,150 @@ export function mountAriaTree(
         });
 
         body.appendChild(row);
+
+        const applyVarPatch = async (currentName: string, patch: Record<string, unknown>) => {
+          try {
+            const res = await ipcRenderer.invoke('update-variable-meta', currentName, patch);
+            if (!res || typeof res !== 'object' || (res as any).ok !== true) {
+              const msg = (res as any)?.error || (res as any)?.reason || 'apply failed';
+              try { coms.sendTo('main', 'showMessageBox', 'error', 'Update Failed', String(msg)); } catch {}
+              return { ok: false as const };
+            }
+            const nextName = typeof (res as any).name === 'string' ? String((res as any).name) : currentName;
+            return { ok: true as const, name: nextName };
+          } catch {
+            try { coms.sendTo('main', 'showMessageBox', 'error', 'Update Failed', 'apply failed'); } catch {}
+            return { ok: false as const };
+          }
+        };
+
+        // Wire variable metadata edits -> backend updates
+        try {
+          const nameInput = row.querySelector('.vars-table__cell[data-column="name"] input') as HTMLInputElement | null;
+          const labelInput = row.querySelector('.vars-table__cell[data-column="label"] input') as HTMLInputElement | null;
+          const typeSelect = row.querySelector('.vars-table__cell[data-column="type"] select') as HTMLSelectElement | null;
+          const widthInput = row.querySelector('.vars-table__cell[data-column="width"] input') as HTMLInputElement | null;
+          const decimalsInput2 = row.querySelector('.vars-table__cell[data-column="decimals"] input') as HTMLInputElement | null;
+          const measureSelect = row.querySelector('.vars-table__cell[data-column="measure"] select') as HTMLSelectElement | null;
+
+          const originalName = v.name;
+
+          if (labelInput) {
+            const prev = labelInput.value;
+            // Fast UI sync: while typing a variable label, mirror into Documentation var/labl
+            // (no backend roundtrip). The backend apply still happens on blur/change.
+            let patchTimer: any = null;
+            const scheduleDocPatch = () => {
+              try {
+                if (!isDocTabActive()) return;
+                if (renderState.datasetSelectionKindGlobal !== 'variable' || renderState.datasetSelectedVariableGlobal !== originalName) return;
+                if (patchTimer) clearTimeout(patchTimer);
+                patchTimer = setTimeout(() => {
+                  try { coms.send('docPatchVarLabel', { varName: originalName, label: String(labelInput.value ?? '') }); } catch {}
+                }, 40);
+              } catch {}
+            };
+            labelInput.addEventListener('input', () => scheduleDocPatch());
+            const apply = async () => {
+              if (Date.now() < (renderState as any).suppressCommitUntil) return;
+              const next = String(labelInput.value ?? '').trim();
+              if (next === String(prev ?? '').trim()) return;
+              const r = await applyVarPatch(originalName, { label: next });
+              if (r.ok) {
+                void refreshVariableList(r.name);
+                // Keep Documentation view in sync immediately when editing in Variables area.
+                try { coms.send('docVarChanged'); } catch {}
+              }
+            };
+            labelInput.addEventListener('blur', () => { void apply(); });
+            labelInput.addEventListener('change', () => { void apply(); });
+          }
+
+          if (typeSelect) {
+            const apply = async () => {
+              const next = String(typeSelect.value ?? '').trim();
+              if (!next) return;
+              const r = await applyVarPatch(originalName, { type: next });
+              if (r.ok) void refreshVariableList(r.name);
+            };
+            typeSelect.addEventListener('change', () => { void apply(); });
+          }
+
+          if (measureSelect) {
+            const apply = async () => {
+              const next = String(measureSelect.value ?? '').trim();
+              const r = await applyVarPatch(originalName, { measure: next });
+              if (r.ok) void refreshVariableList(r.name);
+            };
+            measureSelect.addEventListener('change', () => { void apply(); });
+          }
+
+          const wireIntField = (input: HTMLInputElement | null, key: 'width' | 'decimals') => {
+            if (!input) return;
+            // Fast UI sync: while typing Decimals, mirror into Documentation var@dcml
+            // (no backend roundtrip). Backend commit still happens on blur/change.
+            if (key === 'decimals') {
+              let patchTimer: any = null;
+              const scheduleDocPatch = () => {
+                try {
+                  if (!isDocTabActive()) return;
+                  if (renderState.datasetSelectionKindGlobal !== 'variable' || renderState.datasetSelectedVariableGlobal !== originalName) return;
+                  if (patchTimer) clearTimeout(patchTimer);
+                  patchTimer = setTimeout(() => {
+                    try { coms.send('docPatchVarDcml', { varName: originalName, dcml: String(input.value ?? '') }); } catch {}
+                  }, 40);
+                } catch {}
+              };
+              input.addEventListener('input', () => scheduleDocPatch());
+            }
+            const apply = async () => {
+              if (Date.now() < (renderState as any).suppressCommitUntil) return;
+              const raw = String(input.value ?? '').trim();
+              const patch: Record<string, unknown> = {};
+              patch[key] = raw === '' ? '' : Number(raw);
+              const r = await applyVarPatch(originalName, patch);
+              if (r.ok) void refreshVariableList(r.name);
+            };
+            input.addEventListener('blur', () => { void apply(); });
+            input.addEventListener('change', () => { void apply(); });
+          };
+          wireIntField(widthInput, 'width');
+          wireIntField(decimalsInput2, 'decimals');
+
+          if (nameInput) {
+            // Fast UI sync: while typing a variable name, mirror into Documentation var@name
+            // (no backend roundtrip). The backend rename still happens on blur/change.
+            let patchTimer: any = null;
+            const scheduleDocPatch = () => {
+              try {
+                if (!isDocTabActive()) return;
+                if (renderState.datasetSelectionKindGlobal !== 'variable' || renderState.datasetSelectedVariableGlobal !== originalName) return;
+                if (patchTimer) clearTimeout(patchTimer);
+                patchTimer = setTimeout(() => {
+                  try { coms.send('docPatchVarName', { varName: originalName, name: String(nameInput.value ?? '') }); } catch {}
+                }, 40);
+              } catch {}
+            };
+            nameInput.addEventListener('input', () => scheduleDocPatch());
+            const apply = async () => {
+              if (Date.now() < (renderState as any).suppressCommitUntil) return;
+              const next = String(nameInput.value ?? '').trim();
+              if (!next || next === originalName) return;
+              const r = await applyVarPatch(originalName, { name: next });
+              if (!r.ok) {
+                nameInput.value = originalName;
+                return;
+              }
+              // Keep selection in sync with rename
+              if (renderState.weightVariableName === originalName) {
+                renderState.weightVariableName = r.name;
+              }
+              void refreshVariableList(r.name);
+            };
+            nameInput.addEventListener('blur', () => { void apply(); });
+            nameInput.addEventListener('change', () => { void apply(); });
+          }
+        } catch {}
       });
     }
 

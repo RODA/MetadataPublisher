@@ -76,10 +76,29 @@ const resolveAllPaths = (entry: PickerElement | null, parentContext?: string[] |
   if (Array.isArray(entry.allPaths) && entry.allPaths.length) {
     let paths = entry.allPaths.filter((p) => Array.isArray(p) && p.length) as string[][];
     if (parentContext && parentContext.length) {
+      const norm = (s: string) => normalizeName(String(s || '')).toLowerCase();
+      const ctxRaw = parentContext.map((s) => norm(s)).filter(Boolean);
+      const ctx = (ctxRaw[0] === 'root') ? ctxRaw.slice(1) : ctxRaw;
       paths = paths.filter((p) => {
-        if (p.length < parentContext.length + 1) return false;
-        for (let i = 0; i < parentContext.length; i += 1) {
-          if (p[i] !== parentContext[i]) return false;
+        if (!Array.isArray(p) || !p.length) return false;
+        if (ctx.length === 0) return true;
+        // Path is the full lineage to the element (including the element itself).
+        // In "Add Child" mode, the context describes the selected parent. Depending on caller,
+        // it may be a full prefix ("codeBook/stdyDscr") or only a suffix ("stdyDscr").
+        const pn = p.map((s) => norm(s)).filter(Boolean);
+        if (pn.length < ctx.length + 1) return false;
+        // Prefix match.
+        let ok = true;
+        for (let i = 0; i < ctx.length; i += 1) {
+          if (pn[i] !== ctx[i]) { ok = false; break; }
+        }
+        if (ok) return true;
+        // Suffix match against the parent segment (excluding the leaf element).
+        const parentSegs = pn.slice(0, -1);
+        if (parentSegs.length < ctx.length) return false;
+        const start = parentSegs.length - ctx.length;
+        for (let i = 0; i < ctx.length; i += 1) {
+          if (parentSegs[start + i] !== ctx[i]) return false;
         }
         return true;
       });
@@ -89,10 +108,24 @@ const resolveAllPaths = (entry: PickerElement | null, parentContext?: string[] |
   if (Array.isArray(entry.path) && entry.path.length) {
     const base = [entry.path];
     if (parentContext && parentContext.length) {
+      const norm = (s: string) => normalizeName(String(s || '')).toLowerCase();
+      const ctxRaw = parentContext.map((s) => norm(s)).filter(Boolean);
+      const ctx = (ctxRaw[0] === 'root') ? ctxRaw.slice(1) : ctxRaw;
       return base.filter((p) => {
-        if (p.length < parentContext.length + 1) return false;
-        for (let i = 0; i < parentContext.length; i += 1) {
-          if (p[i] !== parentContext[i]) return false;
+        if (!Array.isArray(p) || !p.length) return false;
+        if (ctx.length === 0) return true;
+        const pn = p.map((s) => norm(s)).filter(Boolean);
+        if (pn.length < ctx.length + 1) return false;
+        let ok = true;
+        for (let i = 0; i < ctx.length; i += 1) {
+          if (pn[i] !== ctx[i]) { ok = false; break; }
+        }
+        if (ok) return true;
+        const parentSegs = pn.slice(0, -1);
+        if (parentSegs.length < ctx.length) return false;
+        const start = parentSegs.length - ctx.length;
+        for (let i = 0; i < ctx.length; i += 1) {
+          if (parentSegs[start + i] !== ctx[i]) return false;
         }
         return true;
       });
@@ -288,6 +321,10 @@ window.addEventListener('DOMContentLoaded', () => {
   let ddiTreeRoot: any | null = null;
   let selectedTreeItem: HTMLElement | null = null;
   let docRootName: string | null = null;
+  let docListOnly = false;
+  let docListEntries: PickerElement[] | null = null;
+  let docInsertMode: string | null = null;
+  let docParentIdxPath: number[] | null = null;
   let treeLabelMode: 'name' | 'title' | 'both' = 'both';
   let contentToggleEl: HTMLElement | null = null;
   let attrOrder: string[] = [];
@@ -492,6 +529,39 @@ window.addEventListener('DOMContentLoaded', () => {
     // - else, if exactly one global DDI path exists, preselect it
     // - if multiple exist, require explicit user choice (keep null)
     const context = childMode ? childParentPath : null;
+    const pickBestChildPath = (paths: string[][], ctx: string[] | null, leafName: string): string[] | null => {
+      if (!Array.isArray(paths) || paths.length === 0) return null;
+      const norm = (s: string) => normalizeName(String(s || '')).toLowerCase();
+      const leaf = norm(leafName);
+      const ctxRaw = (Array.isArray(ctx) ? ctx : []).map((s) => norm(s)).filter(Boolean);
+      const ctxNorm = (ctxRaw[0] === 'root') ? ctxRaw.slice(1) : ctxRaw;
+
+      let best: string[] | null = null;
+      let bestScore = Number.POSITIVE_INFINITY;
+
+      for (const p of paths) {
+        if (!Array.isArray(p) || p.length === 0) continue;
+        const pn = p.map((s) => norm(s)).filter(Boolean);
+        if (!pn.length) continue;
+        if (leaf && pn[pn.length - 1] !== leaf) continue;
+        const parentSegs = pn.slice(0, -1);
+        if (ctxNorm.length) {
+          if (parentSegs.length < ctxNorm.length) continue;
+          const start = parentSegs.length - ctxNorm.length;
+          let ok = true;
+          for (let i = 0; i < ctxNorm.length; i += 1) {
+            if (parentSegs[start + i] !== ctxNorm[i]) { ok = false; break; }
+          }
+          if (!ok) continue;
+        }
+        const score = parentSegs.length; // prefer the closest (shortest) parent lineage
+        if (score < bestScore) {
+          bestScore = score;
+          best = p;
+        }
+      }
+      return best ?? paths[0] ?? null;
+    };
     const pickerRoot = document.querySelector('.picker') as HTMLElement | null;
     const inDocContext = !!pickerRoot && pickerRoot.classList.contains('picker--doc-mode');
     if (explicitPath && explicitPath.length) {
@@ -504,6 +574,9 @@ window.addEventListener('DOMContentLoaded', () => {
         const allPaths = resolveAllPaths(entry, context);
         if (allPaths.length === 1) {
           selectedTreePath = allPaths[0];
+        } else if (childMode && context && context.length && allPaths.length > 1) {
+          // "Add Child": parent is authoritative; pick the best matching lineage automatically.
+          selectedTreePath = pickBestChildPath(allPaths, context, entry.name);
         } else {
           selectedTreePath = null;
         }
@@ -512,6 +585,9 @@ window.addEventListener('DOMContentLoaded', () => {
       const allPaths = resolveAllPaths(entry, context);
       if (allPaths.length === 1) {
         selectedTreePath = allPaths[0];
+      } else if (childMode && context && context.length && allPaths.length > 1 && entry && entry.name) {
+        // "Add Child": parent is authoritative; pick the best matching lineage automatically.
+        selectedTreePath = pickBestChildPath(allPaths, context, entry.name);
       } else {
         selectedTreePath = null;
       }
@@ -1086,7 +1162,10 @@ window.addEventListener('DOMContentLoaded', () => {
       // No query:
       // - if we are in full/tree or doc-children mode (docRootName set), show the tree
       // - otherwise (plain children/attributes modes), clear results
-      if ((!childMode || docRootName) && !attrMode) {
+      if (docListOnly && docListEntries && !attrMode) {
+        renderResults(docListEntries);
+        if (selectedElement) renderDetail(selectedElement);
+      } else if ((!childMode || docRootName) && !attrMode) {
         renderTreeView();
       } else {
         resultsEl.innerHTML = '<div class="picker__empty"></div>';
@@ -1177,6 +1256,10 @@ window.addEventListener('DOMContentLoaded', () => {
         const payload = {
           name: selectedElement.name,
           path: selectedTreePath && selectedTreePath.length ? selectedTreePath : null,
+          insertMode: docInsertMode,
+          parentIdxPath: docParentIdxPath,
+          includeContent,
+          attrs: orderedAttrs,
         };
         try { ipcRenderer.send('send-to', 'all', 'docInsertVarElement', payload); } catch {}
         showToast(i18n.t('picker.toast.inserted', undefined, I18N_BASE));
@@ -1230,6 +1313,10 @@ window.addEventListener('DOMContentLoaded', () => {
     const mode = payload?.mode;
     allowedNames = null;
     docRootName = null;
+    docListOnly = false;
+    docListEntries = null;
+    docInsertMode = null;
+    docParentIdxPath = null;
     if (mode === 'children') {
       attrMode = false;
       childMode = true;
@@ -1241,6 +1328,11 @@ window.addEventListener('DOMContentLoaded', () => {
       childParentPath = Array.isArray(payload?.parentPath)
         ? (payload.parentPath as any[]).filter((n) => typeof n === 'string') as string[]
         : null;
+      // Fallback: some callers may only provide a parent name (no full path). Still use it
+      // to disambiguate multi-lineage elements in "Add Child" mode.
+      if ((!childParentPath || childParentPath.length === 0) && typeof payload?.parent === 'string' && payload.parent) {
+        childParentPath = [String(payload.parent)];
+      }
       const names = Array.isArray(payload?.children) ? payload.children.filter((n: any) => typeof n === 'string') as string[] : [];
       const entries = await loadEntriesByNames(names);
       renderResults(entries);
@@ -1258,9 +1350,25 @@ window.addEventListener('DOMContentLoaded', () => {
       allowedNames = new Set(names);
       const rootName = typeof payload?.root === 'string' ? payload.root : 'var';
       docRootName = rootName;
+      docListOnly = Boolean(payload?.listOnly);
+      docInsertMode = typeof payload?.docInsertMode === 'string' ? payload.docInsertMode : null;
+      docParentIdxPath = Array.isArray(payload?.docParentIdxPath)
+        ? (payload.docParentIdxPath as any[]).filter((n: any) => Number.isInteger(n)) as number[]
+        : null;
       includeContent = false;
-      // In documentation mode, show the restricted subtree as a tree instead of a flat list
-      renderTreeView();
+      if (docListOnly) {
+        // For "Add Child" in Documentation, show just the direct children list (not the whole subtree).
+        try {
+          docListEntries = await loadEntriesByNames(names);
+        } catch {
+          docListEntries = [];
+        }
+        renderResults(docListEntries);
+        renderDetail(null);
+      } else {
+        // In documentation mode, show the restricted subtree as a tree instead of a flat list
+        renderTreeView();
+      }
     } else if (mode === 'attributes') {
       attrMode = true;
       childMode = false;

@@ -7,8 +7,8 @@ export const updateDocAddButtons = () => {
   const addChildBtn = document.getElementById('btnAddChild') as HTMLButtonElement | null;
   const addSiblingBtn = document.getElementById('btnAddSibling') as HTMLButtonElement | null;
   const deleteBtn = document.getElementById('btnDeleteNode') as HTMLButtonElement | null;
-  const moveUpBtn = document.getElementById('btnMoveUp') as HTMLButtonElement | null;
-  const moveDownBtn = document.getElementById('btnMoveDown') as HTMLButtonElement | null;
+  const moveUpBtn = (document.getElementById('btnDocMoveUp') || document.getElementById('btnMoveUp')) as HTMLButtonElement | null;
+  const moveDownBtn = (document.getElementById('btnDocMoveDown') || document.getElementById('btnMoveDown')) as HTMLButtonElement | null;
   if (!addElementBtn || !addChildBtn || !addSiblingBtn) return;
   // Enable Documentation add buttons only when:
   // - the user is in the Variables view

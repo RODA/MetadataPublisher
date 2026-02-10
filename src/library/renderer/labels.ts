@@ -1,4 +1,5 @@
 import Sortable = require('sortablejs');
+import { ipcRenderer } from 'electron';
 import { i18n } from '../../i18n';
 import {
   RenderLabelsArea,
@@ -9,6 +10,7 @@ import {
 import * as utils from '../utils';
 import { I18N_BASE } from './constants';
 import { renderState } from './state';
+import { coms } from '../../modules/coms';
 import {
   isValueWithinRange,
   normalizeNumericRange,
@@ -84,29 +86,9 @@ export const renderLabelsArea: RenderLabelsArea = (
       isMissing: isMissingValue(valueStr),
     });
   }
-  const parseNegativeNumber = (value: string): number | null => {
-    const numericValue = utils.asNumeric(value);
-    if (Number.isNaN(numericValue) || numericValue >= 0) return null;
-    return numericValue;
-  };
-  const nonMissingRows = rowData.filter((row) => !row.isMissing);
-  const missingRows = rowData.filter((row) => row.isMissing);
-  const missingRowsWithNumbers = missingRows.map((row) => ({
-    row,
-    numericValue: parseNegativeNumber(row.value),
-  }));
-  const missingNegativeRows = missingRowsWithNumbers
-    .filter((entry): entry is { row: LabelRow; numericValue: number } => entry.numericValue !== null)
-    .sort((a, b) => b.numericValue - a.numericValue)
-    .map((entry) => entry.row);
-  const missingOtherRows = missingRowsWithNumbers
-    .filter((entry) => entry.numericValue === null)
-    .map((entry) => entry.row);
-  const orderedRows = [
-    ...nonMissingRows,
-    ...missingNegativeRows,
-    ...missingOtherRows,
-  ];
+  // Preserve the order as provided by the codebook XML (<catgry> order).
+  // This keeps Labels-area consistent with the Documentation subtree 1:1.
+  const orderedRows = rowData;
   let tbody: HTMLTableSectionElement | null = null;
   let table: HTMLTableElement | null = null;
   let thead: HTMLTableSectionElement | null = null;
@@ -117,6 +99,79 @@ export const renderLabelsArea: RenderLabelsArea = (
   let rangeInputs: HTMLDivElement | null = null;
   let minInput: HTMLInputElement | null = null;
   let maxInput: HTMLInputElement | null = null;
+
+  let applyTimer: any = null;
+  let docPatchTimer: any = null;
+  const scheduleDocPatch = (delayMs = 40) => {
+    if (!varName) return;
+    if (docPatchTimer) clearTimeout(docPatchTimer);
+    docPatchTimer = setTimeout(() => {
+      try {
+        const docAreaEl = document.getElementById('docArea') as HTMLElement | null;
+        if (!docAreaEl || !docAreaEl.classList.contains('is-active')) return;
+        const payload = collectFromDom();
+        coms.send('docPatchVariableCategories', { varName, payload });
+      } catch {}
+    }, delayMs);
+  };
+  const scheduleApply = (delayMs = 600) => {
+    if (!varName) return;
+    if (applyTimer) clearTimeout(applyTimer);
+    // Keep Documentation view in sync immediately while the user edits in Labels area.
+    scheduleDocPatch(40);
+    applyTimer = setTimeout(() => void applyToBackend(), delayMs);
+  };
+
+  const collectFromDom = () => {
+    const values: string[] = [];
+    const labelsOut: string[] = [];
+    const missingValuesOut: string[] = [];
+    const rows = tbodyEl.querySelectorAll('tr.ds-labels-data-row');
+    rows.forEach((tr) => {
+      const valueInput = tr.querySelector('td.ds-labels-table__value input') as HTMLInputElement | null;
+      const labelInput = tr.querySelector('td.ds-labels-table__label input') as HTMLInputElement | null;
+      const missingCb = tr.querySelector('td.ds-labels-table__missing .custom-checkbox') as HTMLElement | null;
+      const value = String(valueInput?.value ?? '').trim();
+      const label = String(labelInput?.value ?? '').trim();
+      if (!value) return; // defer empty rows; value is required
+      values.push(value);
+      labelsOut.push(label);
+      const isMissing = missingCb?.getAttribute('aria-checked') === 'true';
+      if (isMissing) missingValuesOut.push(value);
+    });
+
+    let missingRangeOut: { min: string; max: string } | null = null;
+    if (rangeAllowed && rangeActive) {
+      const mn = String(minInput?.value ?? '').trim();
+      const mx = String(maxInput?.value ?? '').trim();
+      if (mn && mx) missingRangeOut = { min: mn, max: mx };
+    }
+    return { values, labels: labelsOut, missing_values: missingValuesOut, missing_range: missingRangeOut };
+  };
+
+  const applyToBackend = async () => {
+    if (!varName) return;
+    try {
+      const payload = collectFromDom();
+      const res = await ipcRenderer.invoke('update-variable-categories', varName, payload);
+      if (!res || typeof res !== 'object' || (res as any).ok !== true) {
+        const msg = (res as any)?.error || (res as any)?.reason || 'apply failed';
+        try { coms.sendTo('main', 'showMessageBox', 'error', 'Update Failed', String(msg)); } catch {}
+      } else {
+        // Refresh stats only; keep the labels editor as-is while the user is typing.
+        try { coms.send('loadVariableDetailsStatsOnly', varName); } catch {}
+        // If Documentation tab is open, refresh its tree so categories/labels are visible there too.
+        try {
+          const docAreaEl = document.getElementById('docArea') as HTMLElement | null;
+          if (docAreaEl && docAreaEl.classList.contains('is-active')) {
+            coms.send('docVarChanged');
+          }
+        } catch {}
+      }
+    } catch {
+      try { coms.sendTo('main', 'showMessageBox', 'error', 'Update Failed', 'apply failed'); } catch {}
+    }
+  };
 
   table = document.createElement('table');
   table.className = 'ds-labels-table';
@@ -163,6 +218,8 @@ export const renderLabelsArea: RenderLabelsArea = (
       if (rangeActive) return;
       const current = customCheckbox.getAttribute('aria-checked') === 'true';
       customCheckbox.setAttribute('aria-checked', current ? 'false' : 'true');
+      scheduleDocPatch(0);
+      scheduleApply();
     };
     customCheckbox.addEventListener('click', () => toggleCustomCheckbox());
     customCheckbox.addEventListener('keydown', (event) => {
@@ -181,6 +238,15 @@ export const renderLabelsArea: RenderLabelsArea = (
     valueInput.type = 'text';
     valueInput.value = value;
     valueInput.className = 'ds-labels-table__input';
+    valueInput.addEventListener('input', () => scheduleDocPatch(40));
+    valueInput.addEventListener('change', () => {
+      if (Date.now() < (renderState as any).suppressCommitUntil) return;
+      scheduleApply();
+    });
+    valueInput.addEventListener('blur', () => {
+      if (Date.now() < (renderState as any).suppressCommitUntil) return;
+      scheduleApply();
+    });
     valueCell.appendChild(valueInput);
     tr.appendChild(valueCell);
 
@@ -190,6 +256,15 @@ export const renderLabelsArea: RenderLabelsArea = (
     labelInput.type = 'text';
     labelInput.value = label;
     labelInput.className = 'ds-labels-table__input';
+    labelInput.addEventListener('input', () => scheduleDocPatch(40));
+    labelInput.addEventListener('change', () => {
+      if (Date.now() < (renderState as any).suppressCommitUntil) return;
+      scheduleApply();
+    });
+    labelInput.addEventListener('blur', () => {
+      if (Date.now() < (renderState as any).suppressCommitUntil) return;
+      scheduleApply();
+    });
     labelCell.appendChild(labelInput);
     tr.appendChild(labelCell);
 
@@ -210,6 +285,8 @@ export const renderLabelsArea: RenderLabelsArea = (
       tr.remove();
       const checkboxIndex = labelCheckboxes.indexOf(customCheckbox);
       if (checkboxIndex !== -1) labelCheckboxes.splice(checkboxIndex, 1);
+      scheduleDocPatch(0);
+      scheduleApply();
     });
     actionsCell.appendChild(deleteBtn);
     tr.appendChild(actionsCell);
@@ -230,6 +307,7 @@ export const renderLabelsArea: RenderLabelsArea = (
     chosenClass: 'ds-labels-row--dragging',
     fallbackOnBody: true,
     swapThreshold: 0.5,
+    onEnd: () => { scheduleDocPatch(0); scheduleApply(200); },
   });
   const addRow = document.createElement('tr');
   addRow.className = 'ds-labels-add-row';
@@ -263,6 +341,8 @@ export const renderLabelsArea: RenderLabelsArea = (
     const newRow = makeDataRow('', '', false);
     tbodyEl.insertBefore(newRow, addRow);
     setLabelCheckboxesDisabled(rangeAllowed && rangeActive);
+    scheduleDocPatch(0);
+    // don't apply yet; wait for user to fill the row
   });
 
   renderState.labelsArea.appendChild(table);
@@ -293,6 +373,8 @@ export const renderLabelsArea: RenderLabelsArea = (
       if (!rangeAllowed) return;
       rangeActive = !rangeActive;
       updateRangeUI();
+      scheduleDocPatch(0);
+      scheduleApply();
     };
     rangeCheckbox.addEventListener('click', () => toggleRangeCheckbox());
     rangeCheckboxWrapper.appendChild(rangeCheckbox);
@@ -310,6 +392,9 @@ export const renderLabelsArea: RenderLabelsArea = (
     minInput.placeholder = i18n.t('page.metadata.rangeMin');
     minInput.className = 'ds-labels-table__input ds-labels-range-input';
     minWrapper.appendChild(minInput);
+    minInput.addEventListener('input', () => scheduleDocPatch(40));
+    minInput.addEventListener('change', () => scheduleApply());
+    minInput.addEventListener('blur', () => scheduleApply());
 
     const maxWrapper = document.createElement('label');
     maxWrapper.className = 'ds-labels-range-inputs__item';
@@ -319,6 +404,9 @@ export const renderLabelsArea: RenderLabelsArea = (
     maxInput.placeholder = i18n.t('page.metadata.rangeMax');
     maxInput.className = 'ds-labels-table__input ds-labels-range-input';
     maxWrapper.appendChild(maxInput);
+    maxInput.addEventListener('input', () => scheduleDocPatch(40));
+    maxInput.addEventListener('change', () => scheduleApply());
+    maxInput.addEventListener('blur', () => scheduleApply());
 
     rangeInputs.appendChild(minWrapper);
     rangeInputs.appendChild(maxWrapper);

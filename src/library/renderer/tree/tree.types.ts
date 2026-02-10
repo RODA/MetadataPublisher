@@ -39,6 +39,7 @@ export type VariableMeta = {
   decimals?: number | string | null;
   measure?: string;
   possible_weight?: boolean;
+  has_more_doc?: boolean | null;
 };
 
 export type TreeUiSnapshot = {
