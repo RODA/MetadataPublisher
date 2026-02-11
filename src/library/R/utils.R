@@ -178,6 +178,18 @@ env$normalize_codebook <- function(cb) {
     return(node)
 }
 
+env$mp_debug_log <- function(...) {
+    # Lightweight append-only debug logger for hard-to-reproduce XML transform issues.
+    # Writes to tempdir() so users can inspect without polluting project files.
+    tc <- admisc::tryCatchWEM({
+        log_path <- file.path(path.expand("~"), "MetadataPublisher-doc-debug.log")
+        msg <- paste0(format(Sys.time(), "%Y-%m-%d %H:%M:%S"), " | ", paste(..., collapse = ""))
+        cat(msg, "\n", file = log_path, append = TRUE)
+        invisible(log_path)
+    }, capture = TRUE)
+    invisible(NULL)
+}
+
 env$apply_cmd <- function(cmd_json) {
     if (
         missing(cmd_json) ||
@@ -282,6 +294,10 @@ env$apply_cmd <- function(cmd_json) {
         if (is.null(name) || !is.character(name) || length(name) != 1) {
             admisc::stopError("Child element name is missing.")
         }
+        name <- trimws(as.character(name)[1])
+        if (!nzchar(name)) {
+            admisc::stopError("Child element name is empty.")
+        }
         attrs <- node$attrs
         if (is.list(attrs) && !is.atomic(attrs)) {
             attrs <- unlist(attrs, recursive = FALSE, use.names = TRUE)
@@ -294,9 +310,87 @@ env$apply_cmd <- function(cmd_json) {
         el <- makeElement(name, content = value, attributes = attrs)
         if (!is.null(children) && is.list(children)) {
             ch <- lapply(children, build_element)
-            addChildren(ch, to = el, overwrite = FALSE)
+            el <- addChildren(ch, to = el, overwrite = FALSE)
         }
         return(el)
+    }
+
+    append_child_unchecked <- function(parent, child) {
+        if (is.null(parent) || !is.list(parent)) {
+            admisc::stopError("Invalid parent element.")
+        }
+        idx <- length(parent) + 1
+        parent[[idx]] <- child
+        # Keep list slot names aligned with element names; unnamed slots serialize as <>...</>.
+        nm <- NULL
+        tc_nm <- admisc::tryCatchWEM(nm <- child$.extra$name, capture = TRUE)
+        if (!is.null(tc_nm$error) || is.null(nm) || !is.character(nm) || length(nm) != 1 || !nzchar(trimws(nm))) {
+            nm <- "node"
+        }
+        nms <- names(parent)
+        if (is.null(nms) || length(nms) < idx) {
+            nms <- c(nms, rep("", idx - length(nms)))
+        }
+        nms[idx] <- as.character(nm)[1]
+        names(parent) <- nms
+        attrbs <- attributes(parent)
+        attrbs$names <- names(parent)
+        attributes(parent) <- attrbs
+        parent
+    }
+
+    child_coexistence_allowed <- function(parent, child_name) {
+        if (
+            is.null(parent) ||
+            !is.list(parent) ||
+            is.null(parent$.extra) ||
+            is.null(parent$.extra$name) ||
+            is.null(child_name) ||
+            !is.character(child_name) ||
+            length(child_name) != 1
+        ) {
+            return(FALSE)
+        }
+
+        parent_name <- as.character(parent$.extra$name)[1]
+        DDIC <- get("DDIC", envir = DDIwR::getEnv())
+        if (!is.list(DDIC) || is.null(DDIC[[parent_name]])) {
+            return(FALSE)
+        }
+        spec <- DDIC[[parent_name]]
+        lineages <- spec$children
+        if (is.null(lineages) || length(lineages) == 0) {
+            return(FALSE)
+        }
+
+        # Existing direct child names (without DDIwR uniqueness suffixes).
+        nms <- names(parent)
+        if (is.null(nms)) {
+            existing <- character()
+        } else {
+            existing <- sub("\\.\\d+$", "", nms, perl = TRUE)
+            existing <- existing[!grepl("^\\.", existing)]
+            existing <- existing[nzchar(existing)]
+        }
+
+        required <- unique(c(existing, as.character(child_name)[1]))
+        required <- required[nzchar(required)]
+        if (length(required) == 0) {
+            return(FALSE)
+        }
+
+        # Coexistence is allowed if at least one lineage contains all required names.
+        for (lin in lineages) {
+            if (is.null(lin)) {
+                next
+            }
+            ln <- unique(as.character(unlist(lin, use.names = FALSE)))
+            if (all(required %in% ln)) {
+                return(TRUE)
+            }
+        }
+
+        FALSE
     }
 
     update_root <- function(resolved, updated_node) {
@@ -418,9 +512,30 @@ env$apply_cmd <- function(cmd_json) {
         node <- resolved$node
 
         if (identical(op, "addChildren")) {
-            el <- build_element(with %||% child %||% value)
+            target <- with %||% child %||% value
+            el <- build_element(target)
             parent <- node
-            parent <- addChildren(el, to = parent, overwrite = FALSE)
+            tc_add <- admisc::tryCatchWEM(
+                parent <- addChildren(el, to = parent, overwrite = FALSE),
+                capture = TRUE
+            )
+            if (!is.null(tc_add$error)) {
+                child_name <- NULL
+                if (is.list(target) && !is.null(target$name)) {
+                    child_name <- as.character(target$name)[1]
+                }
+                msg <- as.character(tc_add$error)[1]
+                is_choice_error <- grepl("Choice restriction", msg, ignore.case = TRUE)
+                if (
+                    is_choice_error &&
+                    !is.null(child_name) &&
+                    child_coexistence_allowed(parent, child_name)
+                ) {
+                    parent <- append_child_unchecked(parent, el)
+                } else {
+                    admisc::stopError(msg)
+                }
+            }
             codeBook <<- update_root(resolved, parent)
             return(NULL)
         }
@@ -2459,6 +2574,8 @@ env$apply_variable_doc_cmd_to_fragment_b64 <- function(name, var_b64, xmlns = ""
     }
 
     var_name <- as.character(name)[1]
+    mp_debug_log("apply_variable_doc_cmd_to_fragment_b64 start | var=", var_name)
+    mp_debug_log("cmd_json=", as.character(cmd_json)[1])
 
     # Parse to a DDIwR standard <var> element.
     wrapper <- paste0(
@@ -2471,10 +2588,19 @@ env$apply_variable_doc_cmd_to_fragment_b64 <- function(name, var_b64, xmlns = ""
     doc <- NULL
     tc <- admisc::tryCatchWEM(doc <- xml2::read_xml(wrapper))
     if (!is.null(tc$error) || is.null(doc)) {
-        admisc::stopError("Failed to parse var XML.")
+        # Persist the malformed wrapper for inspection.
+        tcw <- admisc::tryCatchWEM({
+            dbg_path <- file.path(path.expand("~"), paste0("MetadataPublisher-var-parse-fail-", gsub("[^A-Za-z0-9_.-]", "_", var_name), "-", as.integer(Sys.time()), ".xml"))
+            cat(wrapper, file = dbg_path)
+            mp_debug_log("parse-fail wrapper saved at ", dbg_path)
+        }, capture = TRUE)
+        err_msg <- if (!is.null(tc$error)) as.character(tc$error)[1] else "unknown parse error"
+        mp_debug_log("Failed to parse var XML. error=", err_msg)
+        admisc::stopError(paste0("Failed to parse var XML: ", err_msg))
     }
     xmlvar <- xml2::xml_find_first(doc, "/*/*[local-name()='var']")
     if (is.null(xmlvar) || length(xmlvar) == 0) {
+        mp_debug_log("No <var> node found in fragment after parse.")
         admisc::stopError("No <var> node found in fragment.")
     }
     # coerceDDI() expects the list to start at the root element; xml2::as_list(xml_node)
@@ -2551,7 +2677,16 @@ env$apply_variable_doc_cmd_to_fragment_b64 <- function(name, var_b64, xmlns = ""
         lines <- lines[-1]
     }
     out_txt <- paste(lines, collapse = "\n")
+    if (grepl("<\\s*>", out_txt, perl = TRUE) || grepl("</\\s*>", out_txt, perl = TRUE)) {
+        mp_debug_log("WARNING: output contains empty tag names for var=", var_name)
+        tcw2 <- admisc::tryCatchWEM({
+            bad_path <- file.path(path.expand("~"), paste0("MetadataPublisher-var-empty-tag-", gsub("[^A-Za-z0-9_.-]", "_", var_name), "-", as.integer(Sys.time()), ".xml"))
+            cat(out_txt, file = bad_path)
+            mp_debug_log("empty-tag output saved at ", bad_path)
+        }, capture = TRUE)
+    }
     out_b64 <- jsonlite::base64_enc(charToRaw(out_txt))
+    mp_debug_log("apply_variable_doc_cmd_to_fragment_b64 ok | var=", var_name)
 
     return(list(ok = TRUE, var_b64 = out_b64))
 }

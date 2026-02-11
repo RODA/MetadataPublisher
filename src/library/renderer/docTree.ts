@@ -43,6 +43,70 @@ const createDefaultDocTree = (): DT.DocTreeNode => ({
   ],
 });
 
+const clonePlaceholderNode = (node: DT.DocTreeNode): DT.DocTreeNode => {
+  const out: DT.DocTreeNode = {
+    name: String(node.name || ''),
+    mp: {
+      materialized: false,
+      content: false,
+      hasTextNode: false,
+      attrs: {},
+      text: '',
+      attrValues: {},
+    },
+  };
+  if (Array.isArray(node.children) && node.children.length) {
+    out.children = node.children.map((c) => clonePlaceholderNode(c));
+  }
+  return out;
+};
+
+const mergeWithTemplate = (actual: DT.DocTreeNode, template: DT.DocTreeNode): DT.DocTreeNode => {
+  const out: DT.DocTreeNode = {
+    ...actual,
+    name: String(actual.name || template.name || ''),
+  };
+
+  const actualChildren = Array.isArray(actual.children) ? actual.children : [];
+  const templateChildren = Array.isArray(template.children) ? template.children : [];
+  if (!actualChildren.length && !templateChildren.length) return out;
+
+  const normalize = (n: string) => normalizeName(String(n || '')).toLowerCase();
+  const byNorm = new Map<string, DT.DocTreeNode[]>();
+  actualChildren.forEach((child) => {
+    const k = normalize(child.name);
+    const bucket = byNorm.get(k);
+    if (bucket) bucket.push(child);
+    else byNorm.set(k, [child]);
+  });
+
+  const mergedChildren: DT.DocTreeNode[] = [];
+  const consumed = new Set<DT.DocTreeNode>();
+
+  // Build children in schema/template order so placeholders appear where a freshly
+  // materialized node would be inserted by backend logic.
+  templateChildren.forEach((tc) => {
+    const k = normalize(tc.name);
+    const bucket = byNorm.get(k);
+    if (bucket && bucket.length) {
+      bucket.forEach((child) => {
+        consumed.add(child);
+        mergedChildren.push(mergeWithTemplate(child, tc));
+      });
+      return;
+    }
+    mergedChildren.push(clonePlaceholderNode(tc));
+  });
+
+  // Preserve any XML-only children that are not represented in the template.
+  actualChildren.forEach((child) => {
+    if (!consumed.has(child)) mergedChildren.push(child);
+  });
+
+  out.children = mergedChildren;
+  return out;
+};
+
 const safeParseXml = (xml: string): Document | null => {
   try {
     const parser = new DOMParser();
@@ -120,13 +184,14 @@ const hasDirectTextNode = (el: Element): boolean => {
 };
 
 export const buildDocTreeFromVarXml = (varXml: string, xmlns: string = ''): DT.DocTreeNode => {
+  const template = createDefaultDocTree();
   const wrapper = `<mpRoot${xmlns && String(xmlns).trim() ? ' ' + String(xmlns).trim() : ''}>${String(varXml || '')}</mpRoot>`;
   const doc = safeParseXml(wrapper);
-  if (!doc) return createDefaultDocTree();
+  if (!doc) return template;
   const rootEl = doc.documentElement;
-  if (!rootEl) return createDefaultDocTree();
+  if (!rootEl) return template;
   const varEl = Array.from(rootEl.children || []).find((c) => elLocalName(c) === 'var') ?? null;
-  if (!varEl) return createDefaultDocTree();
+  if (!varEl) return template;
 
   const elementToNode = (el: Element): DT.DocTreeNode => {
     const name = elNamePreserveCase(el);
@@ -147,7 +212,7 @@ export const buildDocTreeFromVarXml = (varXml: string, xmlns: string = ''): DT.D
     return node;
   };
 
-  return elementToNode(varEl);
+  return mergeWithTemplate(elementToNode(varEl), template);
 };
 
 export const setDocTreeForVariable = (variableKey: string, root: DT.DocTreeNode) => {
@@ -336,32 +401,46 @@ export const formatDocTreeNodeLabel = (
 ): string => {
   const base = formatElementLabel(node.name);
   const nm = normalizeName(String(node.name || '')).toLowerCase();
+  const attrs = (node.mp?.attrValues && typeof node.mp.attrValues === 'object')
+    ? (node.mp.attrValues as Record<string, string>)
+    : {};
+  const text = node.mp?.text !== undefined ? String(node.mp.text).trim() : '';
+  const attrEntries = Object.entries(attrs)
+    .map(([k, v]) => [String(k || '').trim(), String(v ?? '').trim()] as [string, string])
+    .filter(([k, v]) => !!k && !!v);
+  const attrPriority = ['min', 'max', 'UNITS', 'units', 'type', 'xml:lang', 'lang'];
+  const attrSorted = attrEntries.sort(([a], [b]) => {
+    const ia = attrPriority.indexOf(a);
+    const ib = attrPriority.indexOf(b);
+    if (ia === -1 && ib === -1) return a.localeCompare(b);
+    if (ia === -1) return 1;
+    if (ib === -1) return -1;
+    return ia - ib;
+  });
+  const renderAttrBits = (maxBits = 3): string => {
+    if (!attrSorted.length) return '';
+    const bits = attrSorted.slice(0, maxBits).map(([k, v]) => `${k}=${v}`);
+    if (attrSorted.length > maxBits) bits.push('…');
+    return bits.join(' ');
+  };
   let suffix = '';
   if (nm === 'catgry') {
     const cv = Array.isArray(node.children) ? node.children.find((c) => normalizeName(String(c.name || '')).toLowerCase() === 'catvalu') : null;
     const v = cv?.mp?.text !== undefined ? String(cv.mp.text).trim() : '';
-    const attrs = node.mp?.attrValues || {};
     const missing = String((attrs as any).missing ?? '').trim().toUpperCase() === 'Y';
     if (v) suffix = ` [${v}]`;
     if (missing) suffix += ' (missing)';
-  } else if (nm === 'range') {
-    const attrs = node.mp?.attrValues || {};
-    const min = String((attrs as any).min ?? '').trim();
-    const max = String((attrs as any).max ?? '').trim();
-    const units = String((attrs as any).UNITS ?? (attrs as any).units ?? '').trim();
-    const bits: string[] = [];
-    if (min) bits.push(`min=${min}`);
-    if (max) bits.push(`max=${max}`);
-    if (units) bits.push(`UNITS=${units}`);
-    if (bits.length) suffix = ` (${bits.join(' ')})`;
   } else {
-    const attrs = node.mp?.attrValues || {};
     const lang = String((attrs as any)['xml:lang'] ?? (attrs as any).lang ?? '').trim();
-    const type = String((attrs as any).type ?? '').trim();
-    const t = node.mp?.text !== undefined ? String(node.mp.text).trim() : '';
     if (lang && nm === 'labl') suffix += ` {${lang}}`;
-    if (type && (nm === 'sumstat' || nm === 'catstat')) suffix += ` (type=${type})`;
-    if (t) suffix += ` = ${t.length > 36 ? t.slice(0, 36) + '…' : t}`;
+    if (text) suffix += ` = ${text.length > 36 ? text.slice(0, 36) + '…' : text}`;
+    const attrBits = renderAttrBits(text ? 2 : 3);
+    if (attrBits) suffix += ` (${attrBits})`;
+  }
+  // For category rows, still append key attributes when available.
+  if (nm === 'catgry') {
+    const attrBits = renderAttrBits(2);
+    if (attrBits) suffix += ` (${attrBits})`;
   }
   return base + suffix;
 };
@@ -432,6 +511,12 @@ export const renderDocTree: DT.RenderDocTree = (root) => {
     }
     row.appendChild(disclosure);
     row.appendChild(text);
+    // Use mousedown so selection wins over textarea blur/commit rerenders in docMeta.
+    // Without this, first click can be consumed by blur-triggered refresh, requiring a second click.
+    row.addEventListener('mousedown', (ev) => {
+      if ((ev as MouseEvent).button !== 0) return;
+      selectItem(li, node.name, path);
+    });
     row.addEventListener('click', () => selectItem(li, node.name, path));
     li.appendChild(row);
 

@@ -821,7 +821,25 @@ export function mountAriaTree(
         } else {
           await renderState.varsPrefetchPromise;
         }
-        return;
+        const prefetched = renderState.cachedVariableMetadataGlobal
+          ? normalizeVariableMetadata(renderState.cachedVariableMetadataGlobal as unknown)
+          : [];
+        if (prefetched.length) {
+          varsLoaded = true;
+          populateVarsHost(prefetched);
+          persistTreeState();
+          return;
+        }
+        // Prefetch may have failed or produced empty output; fall through to direct load.
+      }
+      if (renderState.cachedVariableMetadataGlobal) {
+        const cached = normalizeVariableMetadata(renderState.cachedVariableMetadataGlobal as unknown);
+        if (cached.length) {
+          varsLoaded = true;
+          populateVarsHost(cached);
+          persistTreeState();
+          return;
+        }
       }
       renderState.varsLoading = true;
       const runner = (async () => {

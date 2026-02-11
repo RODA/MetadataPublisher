@@ -50,12 +50,10 @@ export const loadCodebook: Types.LoadCodebook = async (backend, hostFilePath) =>
             }
             const dirname = path.dirname(hostFilePath);
             const filename = path.basename(hostFilePath);
-            console.log('[codebookActions] mounting host directory', dirname);
             await backend.mount({ what: dirname, where: '/hostfile' });
             filePath = `/hostfile/${filename}`;
         }
 
-        console.log('[codebookActions] loading codebook via backend', hostFilePath);
         const initCmd = `codeBook <- DDIwR::getCodebook("${escapeForR(filePath)}", ignore = "dataDscr", dataset = TRUE)`;
         await runOrThrow(backend, initCmd, { returnValue: false });
         // Keep track of the source file path so we can lazily hydrate variable-level

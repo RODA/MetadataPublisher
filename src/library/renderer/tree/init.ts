@@ -1519,6 +1519,26 @@ export const initTree: InitTree = () => {
     if (!incrementalUpdate) {
       resetVariableCache();
       hideDatasetView();
+      // Start variable metadata prefetch immediately after a full codebook load
+      // so the Variables view is likely ready by the time users click it.
+      if (!state.datasetMissing && !renderState.varsPrefetchPromise) {
+        renderState.varsPrefetchPromise = (async () => {
+          try {
+            const metaPayload: unknown = await ipcRenderer.invoke('get-variable-metadata');
+            let variables = Array.isArray(metaPayload) ? (metaPayload as any[]) : [];
+            if (!variables.length) {
+              const names: unknown = await ipcRenderer.invoke('get-variable-names');
+              const arr = Array.isArray(names) ? (names as string[]) : [];
+              variables = arr.map((name) => ({ name: String(name) }));
+            }
+            renderState.cachedVariableMetadataGlobal = [...variables];
+          } catch {
+            // Best effort prefetch only.
+          } finally {
+            renderState.varsPrefetchPromise = null;
+          }
+        })();
+      }
     }
     const prevSnap = container ? treeUiState.get(container) : null;
     state.treeRoot = treeRoot;

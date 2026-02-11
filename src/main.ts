@@ -534,11 +534,48 @@ function setupIPC() {
                     index.xmlns || '',
                     payload
                 );
-                if (!res.ok || !res.varB64) {
-                    return { ok: false, reason: 'apply-failed', error: res.error };
+                let finalRes = res;
+                if (
+                    (!finalRes.ok || !finalRes.varB64) &&
+                    typeof finalRes.error === 'string' &&
+                    /Failed to parse var XML/i.test(finalRes.error) &&
+                    !!existingOverride
+                ) {
+                    // Recovery path: existing override may have been malformed.
+                    // Retry once from the original source fragment so editing can continue.
+                    try {
+                        const len = Math.max(0, entry.end - entry.start);
+                        const fh = await fs.promises.open(sourcePath, 'r');
+                        let sourceXml = '';
+                        try {
+                            const buf = Buffer.alloc(len);
+                            await fh.read(buf, 0, len, entry.start);
+                            sourceXml = buf.toString('utf8');
+                        } finally {
+                            await fh.close();
+                        }
+                        const sourceB64 = Buffer.from(sourceXml, 'utf8').toString('base64');
+                        finalRes = await cdbact.applyVariableDocCommandToFragmentB64(
+                            backend,
+                            name,
+                            sourceB64,
+                            index.xmlns || '',
+                            payload
+                        );
+                    } catch {}
+                }
+                if (!finalRes.ok || !finalRes.varB64) {
+                    try {
+                        console.error('[doc-fragment] applyVariableDocCommandToFragmentB64 failed', {
+                            variable: name,
+                            error: finalRes.error,
+                            cmd: payload,
+                        });
+                    } catch {}
+                    return { ok: false, reason: 'apply-failed', error: finalRes.error };
                 }
 
-                const outXml = Buffer.from(res.varB64, 'base64').toString('utf8');
+                const outXml = Buffer.from(finalRes.varB64, 'base64').toString('utf8');
                 const prefix = (existingOverride?.prefix ?? entry.prefix ?? '') || '';
                 const outPrefixed = prefixXmlFragment(outXml, prefix);
                 cdb.setVarXmlOverride(name, outPrefixed, prefix);

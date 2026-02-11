@@ -10,6 +10,48 @@ const writeChunk = (ws: fs.WriteStream, chunk: Buffer | string): Promise<void> =
     });
 };
 
+const readIndentAtOffset = async (fh: fs.promises.FileHandle, offset: number): Promise<string> => {
+    if (offset <= 0) return '';
+    const window = 8192;
+    const start = Math.max(0, offset - window);
+    const len = offset - start;
+    if (len <= 0) return '';
+    const buf = Buffer.alloc(len);
+    const { bytesRead } = await fh.read(buf, 0, len, start);
+    if (!bytesRead) return '';
+    const s = buf.subarray(0, bytesRead).toString('utf8');
+    const nl = s.lastIndexOf('\n');
+    const linePrefix = nl >= 0 ? s.slice(nl + 1) : s;
+    const m = linePrefix.match(/^[ \t]*/);
+    return m ? m[0] : '';
+};
+
+const normalizeFragmentIndent = (xml: string, targetIndent: string): string => {
+    // Normalize surrounding whitespace first; some transformed fragments may carry
+    // extra leading indentation/newlines that would otherwise skew reindentation.
+    const src = String(xml || '')
+        .replace(/^[\s\r\n]*(?=<)/, '')
+        .replace(/(?<=>)[\s\r\n]*$/, '');
+    if (!src) return src;
+    const hadTrailingNewline = /\r?\n\s*$/.test(src);
+    const lines = src.replace(/\r\n/g, '\n').split('\n');
+    const nonEmpty = lines.filter((ln) => ln.trim().length > 0);
+    if (nonEmpty.length === 0) return src;
+    const first = nonEmpty[0] ?? '';
+    const firstMatch = first.match(/^[ \t]*/);
+    const base = firstMatch ? firstMatch[0].length : 0;
+    const out = lines.map((ln) => {
+        if (!ln.length) return ln;
+        const stripped = ln.startsWith(' '.repeat(base)) ? ln.slice(base) : ln.replace(/^[ \t]*/, '');
+        // The leading indentation before <var ...> is already present in the copied source
+        // range (cursor..e.start), so avoid re-adding it for line 1.
+        if (ln === lines[0]) return stripped;
+        return `${targetIndent}${stripped}`;
+    });
+    const joined = out.join('\n');
+    return hadTrailingNewline ? `${joined}\n` : joined;
+};
+
 const copyRange = async (
     fh: fs.promises.FileHandle,
     ws: fs.WriteStream,
@@ -96,7 +138,9 @@ export const rebuildShadowXml = async (params: {
 
             const ov = overrides.get(e.name);
             if (ov && ov.xml) {
-                const frag = prefixXmlFragment(ov.xml, ov.prefix || e.prefix || '');
+                const frag0 = prefixXmlFragment(ov.xml, ov.prefix || e.prefix || '');
+                const indent = await readIndentAtOffset(rfh, e.start);
+                const frag = normalizeFragmentIndent(frag0, indent);
                 await writeChunk(ws, frag);
             } else {
                 await copyRange(rfh, ws, e.start, e.end);

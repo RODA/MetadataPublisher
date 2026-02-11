@@ -333,6 +333,24 @@ window.addEventListener('DOMContentLoaded', () => {
   let monolang = false;
   let childParentPath: string[] | null = null;
 
+  const shouldDefaultDocContent = (entry: PickerElement | null): boolean => {
+    if (!entry || !entry.name) return false;
+    const pickerHost = document.querySelector('.picker') as HTMLElement | null;
+    const inDocMode = !!pickerHost && pickerHost.classList.contains('picker--doc-mode');
+    if (!inDocMode) return false;
+    if (normalizeName(String(docRootName || '')).toLowerCase() !== 'var') return false;
+    const n = normalizeName(String(entry.name || ''));
+    // Pre-prepared variable documentation leaves that are expected to carry user text.
+    return (
+      n === 'preQTxt' ||
+      n === 'qstnLit' ||
+      n === 'postQTxt' ||
+      n === 'ivuInstr' ||
+      n === 'txt' ||
+      n === 'concept'
+    );
+  };
+
   const syncRecommendedVisual = () => {
     if (recommendedChecked.value) {
       recommendedVisual.setAttribute('aria-checked', 'true');
@@ -520,6 +538,9 @@ window.addEventListener('DOMContentLoaded', () => {
       selectedAttributes = new Set<string>();
       selectedAttributesNorm = new Set<string>();
       includeContent = Boolean(entry && (entry as any).value !== undefined && (entry as any).value !== null);
+      if (!includeContent && shouldDefaultDocContent(entry)) {
+        includeContent = true;
+      }
       attrOrder = entry?.attributes ? entry.attributes.map((a) => a.name).filter(Boolean) : [];
     }
 

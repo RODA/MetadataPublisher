@@ -78,14 +78,8 @@ const patchNodeWorkerPath = () => {
                             return '<unprintable>';
                         }
                     })();
-                    try {
-                        console.log('[WebR worker patch] Worker filename normalization', {
-                            before,
-                            after,
-                            beforeType: typeof filename,
-                            afterType: typeof target,
-                        });
-                    } catch {}
+                    void before;
+                    void after;
                 }
                 super(target, options);
                 if (webrDebug) {
@@ -101,9 +95,6 @@ const patchNodeWorkerPath = () => {
 
         workerThreads.Worker = URLAwareWorker as any;
         (globalThis as any).Worker = URLAwareWorker as any;
-        if (webrDebug) {
-            try { console.log('[WebR worker patch] Installed Node Worker normalization shim.'); } catch {}
-        }
     } catch {
         // noop: best effort only
         if (webrDebug) {
@@ -167,9 +158,6 @@ const getWebR = (): WebR => {
             let distDir = path.dirname(webrEntry);
             if (!distDir.endsWith(path.sep)) distDir += path.sep;
             options.baseUrl = distDir;
-            if (webrDebug) {
-                try { console.log('[Main] WebR options', { platform: process.platform, baseUrl: options.baseUrl }); } catch {}
-            }
         } catch {}
 
         webR = new WebR(options);
@@ -206,10 +194,6 @@ const mount = async (obj: { what: string; where: string }): Promise<void> => {
 
 const initWebR = async (): Promise<void> => {
     const webR = getWebR();
-    if (development) console.log('[Main] WebR init start');
-    if (webrDebug) {
-        try { console.log('[Main] WebR init config', { interactive: false, platform: process.platform }); } catch {}
-    }
     await webR.init();
     if (development) console.log('[Main] WebR core initialized');
 
@@ -248,7 +232,6 @@ const initWebR = async (): Promise<void> => {
     await webR.evalRVoid(`.libPaths(c(.libPaths(), "/my-library"))`);
     await webR.evalRVoid('library(DDIwR)');
 
-    if (development) console.log('[Main] WebR library ready');
 };
 
 const ensureReady = async (): Promise<'ready' | 'refused'> => {

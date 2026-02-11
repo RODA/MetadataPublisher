@@ -39,10 +39,15 @@ export const renderDocMeta: RenderDocMeta = (elementName) => {
   rightEl.innerHTML = '';
 
   const normElementName = normalizeName(elementName || '').toLowerCase();
+  const rootForSelection = getCurrentDocTreeRoot();
+  const locForSelection = getDocLocationByPath(rootForSelection, renderState.docSelectedPath);
+  const parentNormElementName = normalizeName(locForSelection?.parent?.name || '').toLowerCase();
   // Some elements are computed from the dataset: their text content is read-only,
   // but their attributes (e.g. global ID) can still be edited.
   const hasDataset = !renderState.datasetMissingGlobal;
-  const isComputedContentReadOnly = hasDataset && (normElementName === 'sumstat' || normElementName === 'catstat');
+  const isValrngRange = normElementName === 'range' && parentNormElementName === 'valrng';
+  const isElementFullyReadOnly = hasDataset && (normElementName === 'sumstat' || isValrngRange);
+  const isComputedContentReadOnly = hasDataset && (normElementName === 'catstat' || isElementFullyReadOnly);
 
   const elementMeta = getElementMeta(elementName);
   const datasetSelectionKind = getDatasetSelectionKind();
@@ -55,6 +60,22 @@ export const renderDocMeta: RenderDocMeta = (elementName) => {
     ? renderState.docSelectedPath.join('/')
     : '';
   const isVarRoot = normalizeName(elementName || '').toLowerCase() === 'var' && !pathKey;
+  const isPrepreparedVarDocContentElement = (() => {
+    // Variable documentation placeholders under <var> should default to editable content.
+    // This is a UI default only; XML nodes are materialized on first meaningful edit.
+    if (!pathKey) return false;
+    switch (normElementName) {
+      case 'preqtxt':
+      case 'qstnlit':
+      case 'postqtxt':
+      case 'ivuinstr':
+      case 'txt':
+      case 'concept':
+        return true;
+      default:
+        return false;
+    }
+  })();
   const metaKey = `${elementName}|${pathKey}`;
   const existingState = varBucket[metaKey];
   const fallbackFromXml = (() => {
@@ -79,7 +100,7 @@ export const renderDocMeta: RenderDocMeta = (elementName) => {
       const preservedHeight = existingState.contentHeight;
       // Keep UI "editable content" toggles/drafts when the XML doesn't yet have a text node.
       // If XML has content, it wins.
-      existingState.hasContent = Boolean(fallbackFromXml.hasContent || existingState.hasContent);
+      existingState.hasContent = Boolean(fallbackFromXml.hasContent || existingState.hasContent || isPrepreparedVarDocContentElement);
       if (fallbackFromXml.hasContent) {
         existingState.content = fallbackFromXml.content;
       }
@@ -89,7 +110,7 @@ export const renderDocMeta: RenderDocMeta = (elementName) => {
       return existingState;
     }
     const next: DocMetaState = {
-      hasContent: fallbackFromXml.hasContent,
+      hasContent: Boolean(fallbackFromXml.hasContent || isPrepreparedVarDocContentElement),
       content: fallbackFromXml.content,
       contentHeight: undefined,
       attrs: fallbackFromXml.attrs,
@@ -97,6 +118,16 @@ export const renderDocMeta: RenderDocMeta = (elementName) => {
     varBucket[metaKey] = next;
     return next;
   })();
+
+  const findSavedAttr = (attrName: string): { key: string; state: { enabled: boolean; value: string } } | null => {
+    const direct = docState.attrs[attrName];
+    if (direct) return { key: attrName, state: direct };
+    const want = normalizeAttrName(attrName);
+    for (const [k, v] of Object.entries(docState.attrs || {})) {
+      if (normalizeAttrName(k) === want) return { key: k, state: v as any };
+    }
+    return null;
+  };
 
   // Ensure we have a docTree node selected; docMeta edits apply to that node.
   // Root 'var' is treated as materialized for routing; other nodes materialize
@@ -192,16 +223,35 @@ export const renderDocMeta: RenderDocMeta = (elementName) => {
     } catch {}
   };
 
+  const refreshSelectedTreeLabel = (node: any, path?: number[] | null) => {
+    try {
+      if (!node) return;
+      const fmt = renderState.docTreeContext?.formatElementLabel
+        ? renderState.docTreeContext.formatElementLabel
+        : ((n: string) => String(n));
+      const key = Array.isArray(path) ? path.join('.') : '';
+      const labelEl = key
+        ? document.querySelector(`#docTreeArea .tree__item[data-doc-path="${CSS.escape(key)}"] > .tree__row .tree__label-text`) as HTMLElement | null
+        : document.querySelector('#docTreeArea .tree__item.is-selected > .tree__row .tree__label-text') as HTMLElement | null;
+      if (labelEl) labelEl.textContent = formatDocTreeNodeLabel(node, fmt);
+    } catch {}
+  };
+
   const selectedRelXpath = (): string | null => {
     const root = getCurrentDocTreeRoot();
     const idxPath = renderState.docSelectedPath ? [...renderState.docSelectedPath] : null;
     return docIdxPathToRelXpath(root, idxPath);
   };
 
-  const ensureNodeMaterialized = (leafPatch: { value?: string; attrs?: Record<string, string> }) => {
+  const ensureNodeMaterialized = async (
+    leafPatch: { value?: string; attrs?: Record<string, string> },
+    targetIdxPath?: number[]
+  ): Promise<boolean> => {
     const root = getCurrentDocTreeRoot();
-    const idxPath = renderState.docSelectedPath ? [...renderState.docSelectedPath] : [];
-    if (!idxPath.length) return;
+    const idxPath = Array.isArray(targetIdxPath)
+      ? [...targetIdxPath]
+      : (renderState.docSelectedPath ? [...renderState.docSelectedPath] : []);
+    if (!idxPath.length) return false;
 
     // Find nearest materialized ancestor; var is implicit.
     let ancestorIdx: number[] = [];
@@ -230,11 +280,35 @@ export const renderDocMeta: RenderDocMeta = (elementName) => {
       lineage.push(cur);
     }
     const missing = lineage.slice(ancestorIdx.length + 1);
-    if (!missing.length) return;
+    if (!missing.length) return false;
+
+    // Defensive: placeholder/template nodes should always have names, but if any
+    // are blank, recover names from the resolved xpath tail to avoid generating <>...</>.
+    try {
+      const fullXp = docIdxPathToRelXpath(root, idxPath);
+      const ancXp = ancestorXpath;
+      const toBaseSegs = (xp: string | null): string[] => {
+        if (!xp) return [];
+        return String(xp)
+          .split('/')
+          .filter(Boolean)
+          .map((s) => String(s).replace(/\[\d+\]$/g, ''));
+      };
+      const fullSegs = toBaseSegs(fullXp);
+      const ancSegs = toBaseSegs(ancXp);
+      const tail = fullSegs.slice(ancSegs.length);
+      for (let i = 0; i < missing.length; i += 1) {
+        const n: any = missing[i];
+        const nm = String(n?.name ?? '').trim();
+        if (!nm && tail[i]) n.name = String(tail[i]);
+      }
+    } catch {}
 
     const buildNested = (nodes: any[]): any => {
       const [head, ...rest] = nodes;
-      const out: any = { name: String(head.name) };
+      const rawName = String(head?.name ?? '').trim();
+      if (!rawName) throw new Error('Missing element name while materializing Documentation node.');
+      const out: any = { name: rawName };
       if (rest.length) out.children = [buildNested(rest)];
       else {
         if (leafPatch.value !== undefined) out.value = leafPatch.value;
@@ -243,7 +317,10 @@ export const renderDocMeta: RenderDocMeta = (elementName) => {
       return out;
     };
 
-    void applyCmd({ op: 'addChildren', xpath: ancestorXpath, with: buildNested(missing) });
+    const res = await applyCmd({ op: 'addChildren', xpath: ancestorXpath, with: buildNested(missing) });
+    if (!res || typeof res !== 'object' || (res as any).ok !== true) {
+      return false;
+    }
     missing.forEach((n) => {
       if (!n.mp) n.mp = { attrs: {} };
       if (!n.mp.attrs) n.mp.attrs = {};
@@ -256,6 +333,7 @@ export const renderDocMeta: RenderDocMeta = (elementName) => {
         n.mp.hasTextNode = false;
       }
     });
+    return true;
   };
 
   const controls = document.createElement('div');
@@ -295,6 +373,10 @@ export const renderDocMeta: RenderDocMeta = (elementName) => {
     if (docState.contentHeight && docState.contentHeight > 0) {
       input.style.height = `${docState.contentHeight}px`;
     }
+    // Capture the editor target at render time. This prevents blur/change handlers
+    // from writing to a newly selected node when selection changes on mousedown.
+    const editorIdxPath = Array.isArray(renderState.docSelectedPath) ? [...renderState.docSelectedPath] : [];
+    const editorXpath = docIdxPathToRelXpath(getCurrentDocTreeRoot(), editorIdxPath);
     const persistContent = () => {
       docState.content = input.value;
       varBucket[metaKey] = docState;
@@ -318,18 +400,23 @@ export const renderDocMeta: RenderDocMeta = (elementName) => {
           if (datasetSelectionKind !== 'variable' || !datasetSelectedVariable) return;
           const varName = String(datasetSelectedVariable);
           const root = getCurrentDocTreeRoot();
-          const idxPath = Array.isArray(renderState.docSelectedPath) ? [...renderState.docSelectedPath] : [];
-          let parent: any = null;
-          let node: any = root;
-          for (const idx of idxPath) {
-            if (!node || !Array.isArray(node.children) || idx < 0 || idx >= node.children.length) { node = null; break; }
-            parent = node;
-            node = node.children[idx];
-          }
+          const idxPath = [...editorIdxPath];
+          const loc = getDocLocationByPath(root, idxPath);
+          const node: any = loc?.node;
+          const parent: any = loc?.parent;
           if (!node) return;
+          // If selection already moved away, avoid patching another node's draft.
+          const currentPath = Array.isArray(renderState.docSelectedPath) ? [...renderState.docSelectedPath] : [];
+          if (
+            currentPath.length !== idxPath.length ||
+            currentPath.some((v, i) => v !== idxPath[i])
+          ) {
+            return;
+          }
           const nextText = String(input.value ?? '');
           if (!node.mp) node.mp = {};
-          node.mp.materialized = true;
+          // Important: do not mark placeholder nodes as materialized during UI-only typing.
+          // Materialization must happen only after a successful backend addChildren/addContent.
           // Don't force `mp.content=true` while typing. Content existence is a backend fact:
           // new nodes may be "editable content" in UI, but may not yet have a text node in XML.
           node.mp.text = nextText;
@@ -339,11 +426,13 @@ export const renderDocMeta: RenderDocMeta = (elementName) => {
             const fmt = renderState.docTreeContext?.formatElementLabel
               ? renderState.docTreeContext.formatElementLabel
               : ((n: string) => String(n));
-            const labelEl = document.querySelector('#docTreeArea .tree__item.is-selected > .tree__row .tree__label-text') as HTMLElement | null;
+            const labelEl = document.querySelector(
+              `#docTreeArea .tree__item[data-doc-path="${CSS.escape(idxPath.join('.'))}"] > .tree__row .tree__label-text`
+            ) as HTMLElement | null;
             if (labelEl) labelEl.textContent = formatDocTreeNodeLabel(node, fmt);
           } catch {}
 
-          const normXp = (selectedRelXpath() || '').trim().toLowerCase();
+          const normXp = String(editorXpath || '').trim().toLowerCase();
           const isVarLabel = normXp === 'var/labl' || /^var\/labl\[\d+\]$/.test(normXp);
           if (isVarLabel) {
             // Variables table label cell
@@ -379,12 +468,13 @@ export const renderDocMeta: RenderDocMeta = (elementName) => {
       }, delayMs);
     };
 
-    const applyContentSafely = async (xpath: string, value: string, node: any) => {
+    const applyContentSafely = async (xpath: string, value: string, node: any, pathForLabel?: number[]) => {
       try {
         if (!xpath) return;
         const v = String(value ?? '');
         if (!node) return;
         if (!node.mp) node.mp = {};
+        node.mp.text = v;
 
         const preferAdd = node.mp?.hasTextNode === false || !node.mp?.content;
         if (preferAdd) {
@@ -392,6 +482,7 @@ export const renderDocMeta: RenderDocMeta = (elementName) => {
           if (r && typeof r === 'object' && (r as any).ok === true) {
             node.mp.content = true;
             node.mp.hasTextNode = true;
+            refreshSelectedTreeLabel(node, pathForLabel || null);
           }
           return;
         }
@@ -400,6 +491,7 @@ export const renderDocMeta: RenderDocMeta = (elementName) => {
         if (r1 && typeof r1 === 'object' && (r1 as any).ok === true) {
           node.mp.content = true;
           node.mp.hasTextNode = true;
+          refreshSelectedTreeLabel(node, pathForLabel || null);
           return;
         }
         const msg = String((r1 as any)?.error || (r1 as any)?.reason || '');
@@ -408,6 +500,7 @@ export const renderDocMeta: RenderDocMeta = (elementName) => {
           if (r2 && typeof r2 === 'object' && (r2 as any).ok === true) {
             node.mp.content = true;
             node.mp.hasTextNode = true;
+            refreshSelectedTreeLabel(node, pathForLabel || null);
           }
         }
       } catch {}
@@ -420,13 +513,13 @@ export const renderDocMeta: RenderDocMeta = (elementName) => {
         scheduleUiPatch(40);
       });
     }
-    if (!isComputedContentReadOnly) input.addEventListener('change', () => {
+    if (!isComputedContentReadOnly) input.addEventListener('change', async () => {
       if (Date.now() < (renderState as any).suppressCommitUntil) return;
       persistContent();
       persistHeight();
-      const xp = selectedRelXpath();
+      const xp = editorXpath;
       if (!xp) return;
-      const loc = getDocLocationByPath(getCurrentDocTreeRoot(), renderState.docSelectedPath);
+      const loc = getDocLocationByPath(getCurrentDocTreeRoot(), editorIdxPath);
       const node: any = loc?.node;
       const v = String(docState.content || '').trim();
 
@@ -441,27 +534,33 @@ export const renderDocMeta: RenderDocMeta = (elementName) => {
       }
 
       if (!node?.mp?.materialized) {
-        ensureNodeMaterialized({ value: v });
-        if (!node.mp) node.mp = { attrs: {} };
-        node.mp.materialized = true;
-        node.mp.content = true;
-        node.mp.hasTextNode = true;
+        const ok = await ensureNodeMaterialized({ value: v }, editorIdxPath);
+        if (ok && node) {
+          if (!node.mp) node.mp = { attrs: {} };
+          node.mp.materialized = true;
+          node.mp.content = true;
+          node.mp.hasTextNode = true;
+          node.mp.text = v;
+          refreshSelectedTreeLabel(node, editorIdxPath);
+        }
       } else if (!node.mp?.content) {
         void applyCmd({ op: 'addContent', xpath: xp, value: v });
         node.mp.content = true;
         node.mp.hasTextNode = true;
+        node.mp.text = v;
+        refreshSelectedTreeLabel(node, editorIdxPath);
       } else {
-        void applyContentSafely(xp, v, node);
+        void applyContentSafely(xp, v, node, editorIdxPath);
       }
       persistUiState();
     });
-    if (!isComputedContentReadOnly) input.addEventListener('blur', () => {
+    if (!isComputedContentReadOnly) input.addEventListener('blur', async () => {
       if (Date.now() < (renderState as any).suppressCommitUntil) return;
       persistContent();
       persistHeight();
-      const xp = selectedRelXpath();
+      const xp = editorXpath;
       if (!xp) return;
-      const loc = getDocLocationByPath(getCurrentDocTreeRoot(), renderState.docSelectedPath);
+      const loc = getDocLocationByPath(getCurrentDocTreeRoot(), editorIdxPath);
       const node: any = loc?.node;
       const v = String(docState.content || '').trim();
 
@@ -476,17 +575,23 @@ export const renderDocMeta: RenderDocMeta = (elementName) => {
       }
 
       if (!node?.mp?.materialized) {
-        ensureNodeMaterialized({ value: v });
-        if (!node.mp) node.mp = { attrs: {} };
-        node.mp.materialized = true;
-        node.mp.content = true;
-        node.mp.hasTextNode = true;
+        const ok = await ensureNodeMaterialized({ value: v }, editorIdxPath);
+        if (ok && node) {
+          if (!node.mp) node.mp = { attrs: {} };
+          node.mp.materialized = true;
+          node.mp.content = true;
+          node.mp.hasTextNode = true;
+          node.mp.text = v;
+          refreshSelectedTreeLabel(node, editorIdxPath);
+        }
       } else if (!node.mp?.content) {
         void applyCmd({ op: 'addContent', xpath: xp, value: v });
         node.mp.content = true;
         node.mp.hasTextNode = true;
+        node.mp.text = v;
+        refreshSelectedTreeLabel(node, editorIdxPath);
       } else {
-        void applyContentSafely(xp, v, node);
+        void applyContentSafely(xp, v, node, editorIdxPath);
       }
       persistUiState();
     });
@@ -586,7 +691,8 @@ export const renderDocMeta: RenderDocMeta = (elementName) => {
     const label = document.createElement('div');
     label.className = 'form-label';
     label.textContent = attrName;
-    const saved = docState.attrs[attrName];
+    const savedEntry = findSavedAttr(attrName);
+    const saved = savedEntry?.state;
     const spec = attrSpecMap.get(normalizeAttrName(attrName));
     const forceText = (() => {
       // In Documentation, attributes like @name and @ID should behave like normal text fields
@@ -615,7 +721,8 @@ export const renderDocMeta: RenderDocMeta = (elementName) => {
         const fallback = resolveAttributeDefault(spec);
         currentValue = fallback || values[0] || '';
         if (currentValue) {
-          docState.attrs[attrName] = { enabled: true, value: currentValue };
+          const key = savedEntry?.key || attrName;
+          docState.attrs[key] = { enabled: true, value: currentValue };
           varBucket[metaKey] = docState;
         }
       }
@@ -624,6 +731,10 @@ export const renderDocMeta: RenderDocMeta = (elementName) => {
       select.className = 'form-control';
       select.style.marginBottom = '10px';
       select.dataset.attrName = attrName;
+      if (isElementFullyReadOnly) {
+        select.disabled = true;
+        select.title = 'Read-only (derived from the dataset).';
+      }
       values.forEach((val) => {
         const option = document.createElement('option');
         option.value = val;
@@ -631,7 +742,7 @@ export const renderDocMeta: RenderDocMeta = (elementName) => {
         if (val === currentValue) option.selected = true;
         select.appendChild(option);
       });
-      select.addEventListener('change', () => {
+      select.addEventListener('change', async () => {
         docState.attrs[attrName] = {
           enabled: true,
           value: select.value,
@@ -647,11 +758,13 @@ export const renderDocMeta: RenderDocMeta = (elementName) => {
           return;
         }
         if (!node?.mp?.materialized) {
-          ensureNodeMaterialized({ attrs: { [attrName]: v } });
-          if (!node.mp) node.mp = { attrs: {} };
-          node.mp.materialized = true;
-          if (!node.mp.attrs) node.mp.attrs = {};
-          node.mp.attrs[attrName] = true;
+          const ok = await ensureNodeMaterialized({ attrs: { [attrName]: v } });
+          if (ok && node) {
+            if (!node.mp) node.mp = { attrs: {} };
+            node.mp.materialized = true;
+            if (!node.mp.attrs) node.mp.attrs = {};
+            node.mp.attrs[attrName] = true;
+          }
         } else {
           if (!node.mp) node.mp = { attrs: {} };
           if (!node.mp.attrs) node.mp.attrs = {};
@@ -676,6 +789,10 @@ export const renderDocMeta: RenderDocMeta = (elementName) => {
     input.style.marginBottom = '10px';
     input.dataset.attrName = attrName;
     if (saved && saved.value) input.value = saved.value;
+    if (isElementFullyReadOnly) {
+      input.disabled = true;
+      input.title = 'Read-only (derived from the dataset).';
+    }
 
     // As-you-type mirror for var@name and var@dcml <-> Variables-area inputs.
     // Backend commit still happens on change/blur via update-variable-meta.
@@ -784,11 +901,13 @@ export const renderDocMeta: RenderDocMeta = (elementName) => {
         }
 
         if (!node?.mp?.materialized) {
-          ensureNodeMaterialized({ attrs: { [attrName]: v } });
-          if (!node.mp) node.mp = { attrs: {} };
-          node.mp.materialized = true;
-          if (!node.mp.attrs) node.mp.attrs = {};
-          node.mp.attrs[attrName] = true;
+          const ok = await ensureNodeMaterialized({ attrs: { [attrName]: v } });
+          if (ok && node) {
+            if (!node.mp) node.mp = { attrs: {} };
+            node.mp.materialized = true;
+            if (!node.mp.attrs) node.mp.attrs = {};
+            node.mp.attrs[attrName] = true;
+          }
         } else {
           if (!node.mp) node.mp = { attrs: {} };
           if (!node.mp.attrs) node.mp.attrs = {};
@@ -822,11 +941,13 @@ export const renderDocMeta: RenderDocMeta = (elementName) => {
 
       const label = document.createElement('label');
       label.className = 'picker__checkbox picker__checkbox--inline';
-      const saved = docState.attrs[attr.name];
+      const savedEntry = findSavedAttr(attr.name);
+      const saved = savedEntry?.state;
       const initiallyOn = !!saved?.enabled;
       const cb = utils.makeCheckbox(initiallyOn);
       cb.classList.add('meta-leaf-attr-check');
       cb.setAttribute('aria-checked', initiallyOn ? 'true' : 'false');
+      if (isElementFullyReadOnly) cb.setAttribute('aria-disabled', 'true');
       const nameEl = document.createElement('span');
       nameEl.className = 'meta-leaf-attr-name';
       nameEl.textContent = attr.name;
@@ -870,14 +991,16 @@ export const renderDocMeta: RenderDocMeta = (elementName) => {
         varBucket[metaKey] = docState;
         persistUiState();
       };
-      cb.addEventListener('click', (ev) => {
-        ev.stopPropagation();
-        toggleAttr();
-      });
-      label.addEventListener('click', (ev) => {
-        ev.preventDefault();
-        toggleAttr();
-      });
+      if (!isElementFullyReadOnly) {
+        cb.addEventListener('click', (ev) => {
+          ev.stopPropagation();
+          toggleAttr();
+        });
+        label.addEventListener('click', (ev) => {
+          ev.preventDefault();
+          toggleAttr();
+        });
+      }
 
       row.appendChild(label);
       row.appendChild(descElRow);
@@ -893,7 +1016,9 @@ export const renderDocMeta: RenderDocMeta = (elementName) => {
   if (isComputedContentReadOnly) {
     const ro = document.createElement('div');
     ro.className = 'meta-leaf-description';
-    ro.textContent = 'Read-only content: this element is computed from the dataset (attributes remain editable).';
+    ro.textContent = isElementFullyReadOnly
+      ? 'Read-only element: this element is computed from the dataset.'
+      : 'Read-only content: this element is computed from the dataset (attributes remain editable).';
     rightEl.appendChild(ro);
   }
 
@@ -946,6 +1071,12 @@ export const renderDocMeta: RenderDocMeta = (elementName) => {
   if (globalSpecs.length) {
     renderSpecGroup(globalSpecs, 'page.metadata.globalAttributes');
   }
+
+  // Ensure attributes already present in XML are visible in DocMetaTop even if
+  // their casing differs from schema specs (e.g. UNITS vs units) or if they are not in specs.
+  Object.entries(docState.attrs || {}).forEach(([k, v]) => {
+    if (v && (v as any).enabled) setAttrFieldVisible(String(k), true);
+  });
 
   // Examples (mirror meta-leaf-bottom-right)
   const examplesTitle = document.createElement('div');
