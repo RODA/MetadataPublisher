@@ -1,5 +1,6 @@
 import * as fs from 'fs';
 import * as path from 'path';
+import { pathToFileURL } from 'url';
 import { dialog } from 'electron';
 import { WebR } from 'webr';
 import { ungzip } from 'pako';
@@ -13,8 +14,27 @@ let webR: WebR | null = null;
 let webRInitPromise: Promise<void> | null = null;
 let webRInitialized = false;
 
+const resolveWebRBaseUrl = (): string | undefined => {
+    try {
+        // Point WebR to its own dist directory so worker URLs resolve consistently
+        // across platforms (Windows requires file:// URLs for ESM worker loading).
+        const workerPath = require.resolve('webr/dist/webr-worker.js');
+        const dir = path.dirname(workerPath);
+        const dirWithSep = dir.endsWith(path.sep) ? dir : dir + path.sep;
+        return pathToFileURL(dirWithSep).href;
+    } catch {
+        return undefined;
+    }
+};
+
 const getWebR = (): WebR => {
-    if (!webR) webR = new WebR({ interactive: false });
+    if (!webR) {
+        const baseUrl = resolveWebRBaseUrl();
+        webR = new WebR({
+            interactive: false,
+            ...(baseUrl ? { baseUrl } : {}),
+        });
+    }
     return webR;
 };
 
