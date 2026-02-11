@@ -280,6 +280,13 @@ function createAboutWindow() {
         },
     });
 
+    if (process.platform === 'win32') {
+        try {
+            aboutWindow.removeMenu();
+            aboutWindow.setMenuBarVisibility(false);
+        } catch {}
+    }
+
     aboutWindow.on('closed', () => {
         aboutWindow = null;
     });
