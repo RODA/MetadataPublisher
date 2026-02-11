@@ -1649,6 +1649,19 @@ export const initTree: InitTree = () => {
       console.log('[Labels] titles count=', Object.keys(state.elements).length, 'sample=', sampleKeys.map(k => `${k}=${state.elements?.[k]}`));
     }
     rerenderTreeWithElements();
+    // In production builds, DDI elements may arrive after Documentation was already opened.
+    // Refresh the var-doc subtree once repeatable metadata is ready so placeholder positions
+    // are stable before first edit (prevents "jump on first content edit").
+    try {
+      if (
+        isDocLayoutInitialized() &&
+        isDocTabActive() &&
+        renderState.datasetSelectionKindGlobal === 'variable' &&
+        !!renderState.datasetSelectedVariableGlobal
+      ) {
+        coms.send('docVarChanged');
+      }
+    } catch {}
   };
   if (renderState.DEBUG_LABELS) console.log('[Labels] fetching DDI elements...');
   ipcRenderer.invoke('get-ddi-elements').then((elements) => applyElements(elements)).catch(() => {});
