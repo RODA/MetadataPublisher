@@ -74,6 +74,18 @@ const allowedChildrenOrderFor = (parentName: string): string[] => {
   return [];
 };
 
+const canonicalVarChildOrder = (): string[] => [
+  'labl',
+  'qstn',
+  'valrng',
+  'sumStat',
+  'txt',
+  'concept',
+  'catgry',
+  'invalrng',
+  'varFormat',
+];
+
 const mergeWithTemplate = (actual: DT.DocTreeNode, template: DT.DocTreeNode): DT.DocTreeNode => {
   const out: DT.DocTreeNode = {
     ...actual,
@@ -92,7 +104,8 @@ const mergeWithTemplate = (actual: DT.DocTreeNode, template: DT.DocTreeNode): DT
     if (!templateByNorm.has(k)) templateByNorm.set(k, tc);
     templateOrder.push(k);
   });
-  const allowedOrderNorm = allowedChildrenOrderFor(out.name)
+  const isVarNode = normalize(out.name) === normalize('var');
+  const allowedOrderNorm = (isVarNode ? canonicalVarChildOrder() : allowedChildrenOrderFor(out.name))
     .map((n) => normalize(n));
   const orderList = allowedOrderNorm.length ? allowedOrderNorm : templateOrder;
   const orderPos = (name: string): number => {

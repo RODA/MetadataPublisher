@@ -524,6 +524,7 @@ export const initTree: InitTree = () => {
     if (docBtn && !docBtn.dataset.wired) {
       docBtn.dataset.wired = 'true';
       docBtn.addEventListener('click', () => {
+        void (async () => {
         if (docBtn?.disabled) return;
         const statsAreaEl = document.getElementById('statsArea') as HTMLElement | null;
         const docAreaEl = document.getElementById('docArea') as HTMLElement | null;
@@ -538,9 +539,11 @@ export const initTree: InitTree = () => {
           renderDocPlaceholder();
         }
         if (renderState.datasetSelectionKindGlobal === 'variable' && renderState.datasetSelectedVariableGlobal) {
+          await ensureDdiElementsLoaded();
           try { coms.send('docVarChanged'); } catch {}
         }
         updateDocAddButtons();
+        })();
       });
     }
 
@@ -1416,6 +1419,8 @@ export const initTree: InitTree = () => {
   };
 
   let dragDepth = 0;
+  let ddiElementsHydrated = false;
+  let ddiElementsLoadPromise: Promise<void> | null = null;
   const setDragHighlight = (active: boolean) => {
     if (!dropTarget) return;
     if (active && !dropTarget.classList.contains('is-dragover')) {
@@ -1642,6 +1647,7 @@ export const initTree: InitTree = () => {
     for (const [k, v] of Object.entries(elements as Record<string, unknown>)) visitEntry(String(k), v);
 
     state.rawElements = rawFlat as RawElements;
+    ddiElementsHydrated = true;
     setDocRepeatableElements(rawFlat);
     rebuildElementTitles();
     if (renderState.DEBUG_LABELS && state.elements) {
@@ -1662,6 +1668,24 @@ export const initTree: InitTree = () => {
         coms.send('docVarChanged');
       }
     } catch {}
+  };
+  const ensureDdiElementsLoaded = async (): Promise<void> => {
+    if (ddiElementsHydrated) return;
+    if (ddiElementsLoadPromise) {
+      await ddiElementsLoadPromise;
+      return;
+    }
+    ddiElementsLoadPromise = (async () => {
+      try {
+        const elements = await ipcRenderer.invoke('get-ddi-elements');
+        applyElements(elements);
+      } catch {}
+    })();
+    try {
+      await ddiElementsLoadPromise;
+    } finally {
+      ddiElementsLoadPromise = null;
+    }
   };
   if (renderState.DEBUG_LABELS) console.log('[Labels] fetching DDI elements...');
   ipcRenderer.invoke('get-ddi-elements').then((elements) => applyElements(elements)).catch(() => {});
@@ -2004,6 +2028,7 @@ export const initTree: InitTree = () => {
     void (async () => {
       try {
         if (!isDocLayoutInitialized()) return;
+        await ensureDdiElementsLoaded();
         const varName = renderState.datasetSelectedVariableGlobal;
         const key = renderState.datasetSelectionKindGlobal === 'variable' && varName ? String(varName) : '__default__';
         const prevVarName = (renderState as any).lastDocVarName as string | undefined;
