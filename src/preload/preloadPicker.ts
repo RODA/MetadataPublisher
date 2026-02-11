@@ -1450,6 +1450,19 @@ window.addEventListener('DOMContentLoaded', () => {
       // Ensure content toggle reflects includeContent
       const toggle = detailEl.querySelector<HTMLElement>('#contentToggle');
       if (toggle) toggle.setAttribute('aria-checked', includeContent ? 'true' : 'false');
+    } else {
+      // Default "Add Element" mode: full searchable tree/list.
+      attrMode = false;
+      childMode = false;
+      allowExisting = false;
+      attrOrder = [];
+      childParentPath = null;
+      pickerRoot?.classList.remove('picker--attr-mode');
+      pickerRoot?.classList.remove('picker--child-mode');
+      pickerRoot?.classList.remove('picker--doc-mode');
+      includeContent = false;
+      renderTreeView();
+      renderDetail(null);
     }
   });
 

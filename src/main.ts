@@ -208,6 +208,10 @@ function createPickerWindow() {
             sandbox: false,
         },
     });
+    try {
+        pickerWindow.removeMenu();
+        pickerWindow.setMenuBarVisibility(false);
+    } catch {}
 
     pickerWindow.on('closed', () => {
         safeSend(mainWindow, 'removeCover');
@@ -330,7 +334,7 @@ function setupIPC() {
                 return;
             }
             if (channel === 'openPicker') {
-                pendingPickerOptions = args[0] || null;
+                pendingPickerOptions = args[0] || { mode: 'elements' };
                 createPickerWindow();
                 return;
             }
