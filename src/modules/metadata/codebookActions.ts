@@ -360,6 +360,7 @@ type CodebookActionsDeps = {
 };
 
 let bgIndexAbort: { aborted: boolean } | null = null;
+let bgIndexStartTimer: ReturnType<typeof setTimeout> | null = null;
 let shadowRebuildInFlight: Promise<void> | null = null;
 let shadowRebuildPending = false;
 
@@ -488,6 +489,19 @@ const startBackgroundIndexAndSignals = (hostFilePath: string) => {
     };
 
     void run();
+};
+
+const scheduleBackgroundIndexAndSignals = (hostFilePath: string, delayMs = 10000) => {
+    if (bgIndexStartTimer) {
+        clearTimeout(bgIndexStartTimer);
+        bgIndexStartTimer = null;
+    }
+    const filePath = String(hostFilePath || '');
+    if (!filePath) return;
+    bgIndexStartTimer = setTimeout(() => {
+        bgIndexStartTimer = null;
+        startBackgroundIndexAndSignals(filePath);
+    }, Math.max(0, Number(delayMs) || 0));
 };
 
 export const rebuildShadowXmlFromState = async () => {
@@ -711,8 +725,9 @@ export const createCodebookActions = (deps: CodebookActionsDeps) => {
             } catch {
                 setShadowXmlPath(null);
             }
-            // Background: index vars and compute dataset-side variable signals from XML (no UI blocking).
-            startBackgroundIndexAndSignals(stableSourcePath);
+            // Background: delay var index/signals so early variable metadata prefetch
+            // gets backend priority right after load.
+            scheduleBackgroundIndexAndSignals(stableSourcePath, 10000);
             broadcastMonolang();
             if (win && !win.isDestroyed()) {
                 win.webContents.send('xmlcodebook', getLoadedCodebook());
@@ -808,6 +823,11 @@ export const createCodebookActions = (deps: CodebookActionsDeps) => {
         }
 
         try {
+            if (bgIndexStartTimer) {
+                clearTimeout(bgIndexStartTimer);
+                bgIndexStartTimer = null;
+            }
+            if (bgIndexAbort) bgIndexAbort.aborted = true;
             const backend = getBackend();
             const ready = await ensureBackendReady(backend);
             if (!ready) return;

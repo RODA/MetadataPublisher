@@ -869,8 +869,8 @@ export function mountAriaTree(
     };
 
     const ensureVarsLoaded = async (): Promise<void> => {
-      // If a background prefetch is already running, avoid showing another blocking cover.
-      await loadVariables(!renderState.varsPrefetchPromise);
+      // UX requirement: when metadata is not ready, opening Variables must show loading.
+      await loadVariables(true);
     };
 
     const setVarsExpanded = async (nextState: boolean, skipPersist = false) => {
@@ -902,7 +902,7 @@ export function mountAriaTree(
       if (e.key === 'ArrowLeft' && dsChildrenExpanded) { e.preventDefault(); e.stopPropagation(); toggleChildren(); }
     });
 
-    varsRow.addEventListener('click', (e) => {
+    varsRow.addEventListener('click', async (e) => {
       e.preventDefault(); e.stopPropagation();
       clearDatasetSelection();
       if (clearTreeSelectionDom) clearTreeSelectionDom();
@@ -917,17 +917,16 @@ export function mountAriaTree(
       renderState.datasetSelectionKindGlobal = datasetSelectionKind;
       varsItem.classList.add('is-selected');
       showDatasetView();
-      void setVarsExpanded(true).then(() => {
-        if (datasetSelectionKind === 'variable' && datasetSelectedVariable) {
-          const bodyEl = document.querySelector('.vars-table__body') as HTMLElement | null;
-          if (bodyEl) {
-            const rows = Array.from(bodyEl.querySelectorAll<HTMLElement>('.vars-table__row'));
-            rows.forEach((r) => r.classList.remove('is-selected'));
-            const rowMatch = rows.find((r) => r.dataset.varName === datasetSelectedVariable);
-            if (rowMatch) rowMatch.classList.add('is-selected');
-          }
+      await setVarsExpanded(true);
+      if (datasetSelectionKind === 'variable' && datasetSelectedVariable) {
+        const bodyEl = document.querySelector('.vars-table__body') as HTMLElement | null;
+        if (bodyEl) {
+          const rows = Array.from(bodyEl.querySelectorAll<HTMLElement>('.vars-table__row'));
+          rows.forEach((r) => r.classList.remove('is-selected'));
+          const rowMatch = rows.find((r) => r.dataset.varName === datasetSelectedVariable);
+          if (rowMatch) rowMatch.classList.add('is-selected');
         }
-      });
+      }
       persistTreeState();
       // Enable bottom segmented button once Variables is selected
       const statsBtn = document.getElementById('btnBottomStats') as HTMLButtonElement | null;
