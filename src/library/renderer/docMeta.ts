@@ -83,11 +83,19 @@ export const renderDocMeta: RenderDocMeta = (elementName) => {
     const node: any = loc?.node;
     const text = node?.mp?.text !== undefined ? String(node.mp.text) : '';
     const attrValues = (node?.mp?.attrValues && typeof node.mp.attrValues === 'object') ? (node.mp.attrValues as Record<string, string>) : {};
+    const attrFlags = (node?.mp?.attrs && typeof node.mp.attrs === 'object') ? (node.mp.attrs as Record<string, boolean>) : {};
     const attrs: any = {};
     Object.entries(attrValues).forEach(([k, v]) => {
       const key = String(k || '').trim();
       if (!key) return;
       attrs[key] = { enabled: true, value: String(v ?? '') };
+    });
+    // Fallback: some in-memory nodes may only carry attribute presence flags (mp.attrs)
+    // without explicit values in mp.attrValues. Still render those inputs in DocMetaTop.
+    Object.entries(attrFlags).forEach(([k, on]) => {
+      const key = String(k || '').trim();
+      if (!key || !on) return;
+      if (!attrs[key]) attrs[key] = { enabled: true, value: '' };
     });
     const hasContent = node?.mp?.content === true && (text !== undefined);
     return { hasContent, content: text ?? '', attrs };

@@ -747,6 +747,22 @@ export const createCodebookActions = (deps: CodebookActionsDeps) => {
     const promptExportDDIXml = async (): Promise<void> => {
         const win = getWindow();
         if (!win) return;
+        // Commit any in-progress inline edit before export (change+blur), so
+        // Documentation/Variables drafts are materialized to backend state.
+        try {
+            await win.webContents.executeJavaScript(
+                `(() => {
+                    try {
+                        const a = document.activeElement;
+                        if (!a) return true;
+                        try { a.dispatchEvent(new Event('change', { bubbles: true })); } catch {}
+                        try { a.blur(); } catch {}
+                        return true;
+                    } catch { return false; }
+                })()`,
+                true
+            );
+        } catch {}
         const sourcePath = getLoadedCodebookSourcePath();
         const codebook = getLoadedCodebook();
         if (!codebook) {

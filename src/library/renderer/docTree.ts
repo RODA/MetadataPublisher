@@ -6,8 +6,6 @@ import { renderDocMeta } from './docMeta';
 const createDefaultDocTree = (): DT.DocTreeNode => ({
   name: 'var',
   children: [
-    // Labels and categories are edited primarily in Dataset view, but also exposed
-    // here so users can add language variants via xml:lang on specific nodes.
     { name: 'labl' },
     {
       name: 'qstn',
@@ -20,26 +18,6 @@ const createDefaultDocTree = (): DT.DocTreeNode => ({
     },
     { name: 'txt' },
     { name: 'concept' },
-    {
-      name: 'catgry',
-      children: [
-        { name: 'catValu' },
-        { name: 'labl' },
-      ],
-    },
-    {
-      name: 'invalrng',
-      children: [
-        { name: 'range' },
-      ],
-    },
-    {
-      name: 'valrng',
-      children: [
-        { name: 'range' },
-      ],
-    },
-    { name: 'varFormat' },
   ],
 });
 
@@ -61,6 +39,41 @@ const clonePlaceholderNode = (node: DT.DocTreeNode): DT.DocTreeNode => {
   return out;
 };
 
+const allowedChildrenOrderFor = (parentName: string): string[] => {
+  const metaMap = renderState.docRepeatableElements as any;
+  if (!metaMap || !parentName) return [];
+  const normParent = normalizeName(String(parentName || ''));
+  const meta = metaMap[normParent] ?? metaMap[parentName];
+  if (!meta || typeof meta !== 'object') return [];
+  const rawChildren = (meta as any).children ?? (meta as any).subelements ?? (meta as any).elements;
+  if (!rawChildren) return [];
+  if (Array.isArray(rawChildren)) {
+    return rawChildren
+      .map((c) => String((c as any)?.name ?? c ?? '').trim())
+      .filter(Boolean);
+  }
+  if (typeof rawChildren === 'object') {
+    const out: string[] = [];
+    Object.values(rawChildren).forEach((group: any) => {
+      if (Array.isArray(group)) {
+        group.forEach((c) => {
+          const nm = (c && typeof c === 'object' && 'name' in c) ? (c as any).name : c;
+          const v = String(nm ?? '').trim();
+          if (v) out.push(v);
+        });
+      } else if (group && typeof group === 'object' && 'name' in group) {
+        const v = String((group as any).name ?? '').trim();
+        if (v) out.push(v);
+      } else {
+        const v = String(group ?? '').trim();
+        if (v) out.push(v);
+      }
+    });
+    return out;
+  }
+  return [];
+};
+
 const mergeWithTemplate = (actual: DT.DocTreeNode, template: DT.DocTreeNode): DT.DocTreeNode => {
   const out: DT.DocTreeNode = {
     ...actual,
@@ -72,35 +85,47 @@ const mergeWithTemplate = (actual: DT.DocTreeNode, template: DT.DocTreeNode): DT
   if (!actualChildren.length && !templateChildren.length) return out;
 
   const normalize = (n: string) => normalizeName(String(n || '')).toLowerCase();
-  const byNorm = new Map<string, DT.DocTreeNode[]>();
-  actualChildren.forEach((child) => {
-    const k = normalize(child.name);
-    const bucket = byNorm.get(k);
-    if (bucket) bucket.push(child);
-    else byNorm.set(k, [child]);
-  });
-
-  const mergedChildren: DT.DocTreeNode[] = [];
-  const consumed = new Set<DT.DocTreeNode>();
-
-  // Build children in schema/template order so placeholders appear where a freshly
-  // materialized node would be inserted by backend logic.
+  const templateByNorm = new Map<string, DT.DocTreeNode>();
+  const templateOrder: string[] = [];
   templateChildren.forEach((tc) => {
     const k = normalize(tc.name);
-    const bucket = byNorm.get(k);
-    if (bucket && bucket.length) {
-      bucket.forEach((child) => {
-        consumed.add(child);
-        mergedChildren.push(mergeWithTemplate(child, tc));
-      });
-      return;
-    }
-    mergedChildren.push(clonePlaceholderNode(tc));
+    if (!templateByNorm.has(k)) templateByNorm.set(k, tc);
+    templateOrder.push(k);
+  });
+  const allowedOrderNorm = allowedChildrenOrderFor(out.name)
+    .map((n) => normalize(n));
+  const orderList = allowedOrderNorm.length ? allowedOrderNorm : templateOrder;
+  const orderPos = (name: string): number => {
+    const k = normalize(name);
+    const i = orderList.indexOf(k);
+    return i >= 0 ? i : Number.POSITIVE_INFINITY;
+  };
+
+  // Keep actual XML order untouched; only recurse where we have a template for that node.
+  const mergedChildren: DT.DocTreeNode[] = actualChildren.map((child) => {
+    const tc = templateByNorm.get(normalize(child.name));
+    if (!tc) return child;
+    return mergeWithTemplate(child, tc);
   });
 
-  // Preserve any XML-only children that are not represented in the template.
-  actualChildren.forEach((child) => {
-    if (!consumed.has(child)) mergedChildren.push(child);
+  // Insert missing placeholders in template order relative to existing children.
+  // This keeps XML order for existing nodes while ensuring pre-prepared elements
+  // appear where they will be materialized (no jump after first edit).
+  templateChildren.forEach((tc) => {
+    const k = normalize(tc.name);
+    const exists = actualChildren.some((child) => normalize(child.name) === k);
+    if (exists) return;
+    const ph = clonePlaceholderNode(tc);
+    const wantedPos = orderPos(tc.name);
+    let insertAt = mergedChildren.length;
+    for (let i = 0; i < mergedChildren.length; i += 1) {
+      const existingPos = orderPos(String(mergedChildren[i]?.name || ''));
+      if (existingPos > wantedPos) {
+        insertAt = i;
+        break;
+      }
+    }
+    mergedChildren.splice(insertAt, 0, ph);
   });
 
   out.children = mergedChildren;
