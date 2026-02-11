@@ -56,7 +56,7 @@ export const loadCodebook: Types.LoadCodebook = async (backend, hostFilePath) =>
         }
 
         console.log('[codebookActions] loading codebook via backend', hostFilePath);
-        const initCmd = `codeBook <- getCodebook("${escapeForR(filePath)}", ignore = "dataDscr", dataset = TRUE)`;
+        const initCmd = `codeBook <- DDIwR::getCodebook("${escapeForR(filePath)}", ignore = "dataDscr", dataset = TRUE)`;
         await runOrThrow(backend, initCmd, { returnValue: false });
         // Keep track of the source file path so we can lazily hydrate variable-level
         // documentation subtrees (qstnLit, txt, concept, etc.) from XML when needed.
