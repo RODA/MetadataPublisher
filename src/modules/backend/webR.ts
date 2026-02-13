@@ -24,7 +24,6 @@ let webRInitPromise: Promise<void> | null = null;
 let webRInitialized = false;
 let workerPathPatched = false;
 let webRCtor: any = null;
-let webRWindowsPatched = false;
 
 type WebR = any;
 
@@ -114,7 +113,6 @@ const patchNodeWorkerPath = () => {
 
 const getWebRCtor = (): any => {
     if (webRCtor) return webRCtor;
-    patchWebRWindowsImport();
     // Load webR only after worker patching so it captures the wrapped Worker ctor.
     const mod = require('webr');
     webRCtor = mod?.WebR ?? mod?.default?.WebR;
@@ -122,36 +120,6 @@ const getWebRCtor = (): any => {
         throw new Error('Failed to load WebR constructor from "webr" module.');
     }
     return webRCtor;
-};
-
-const patchWebRWindowsImport = () => {
-    if (webRWindowsPatched || process.platform !== 'win32') return;
-    webRWindowsPatched = true;
-    try {
-        const webrEntry = require.resolve('webr');
-        const webrDistDir = path.dirname(webrEntry);
-        const workerJs = path.join(webrDistDir, 'webr-worker.js');
-        const src = fs.readFileSync(workerJs, 'utf8');
-        const needle = 'else if(L)Tt=async e=>{await import((await import("path")).default.resolve(e))};';
-        if (!src.includes(needle)) {
-            if (webrDebug) {
-                try { console.warn('[WebR windows patch] Expected import snippet not found; skipping patch.'); } catch {}
-            }
-            return;
-        }
-        const replacement = 'else if(L)Tt=async e=>{let r=(await import("path")).default.resolve(e),t=(await import("url")).pathToFileURL(r);await import(t.href)};';
-        const out = src.replace(needle, replacement);
-        if (out !== src) {
-            fs.writeFileSync(workerJs, out, 'utf8');
-            if (webrDebug) {
-                try { console.log('[WebR windows patch] Patched webr-worker.js for file:// import on Windows.'); } catch {}
-            }
-        }
-    } catch (error) {
-        if (webrDebug) {
-            try { console.warn('[WebR windows patch] Failed to patch webr-worker.js:', error); } catch {}
-        }
-    }
 };
 
 const getWebR = (): WebR => {
@@ -208,7 +176,7 @@ const initWebR = async (): Promise<void> => {
     const webRInitStart = tnow();
     await webR.init();
     timingLog('webr:init:webR.init', { ms: tnow() - webRInitStart });
-    if (development) console.log('[Main] WebR core initialized');
+    // if (development) console.log('[Main] WebR core initialized');
 
     const appRDir = resolveBundledRDir({ fromDir: __dirname, allowAsar: false });
 
