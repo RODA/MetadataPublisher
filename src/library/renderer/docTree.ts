@@ -443,42 +443,13 @@ export const formatDocTreeNodeLabel = (
     ? (node.mp.attrValues as Record<string, string>)
     : {};
   const text = node.mp?.text !== undefined ? String(node.mp.text).trim() : '';
-  const attrEntries = Object.entries(attrs)
-    .map(([k, v]) => [String(k || '').trim(), String(v ?? '').trim()] as [string, string])
-    .filter(([k, v]) => !!k && !!v);
-  const attrPriority = ['min', 'max', 'UNITS', 'units', 'type', 'xml:lang', 'lang'];
-  const attrSorted = attrEntries.sort(([a], [b]) => {
-    const ia = attrPriority.indexOf(a);
-    const ib = attrPriority.indexOf(b);
-    if (ia === -1 && ib === -1) return a.localeCompare(b);
-    if (ia === -1) return 1;
-    if (ib === -1) return -1;
-    return ia - ib;
-  });
-  const renderAttrBits = (maxBits = 3): string => {
-    if (!attrSorted.length) return '';
-    const bits = attrSorted.slice(0, maxBits).map(([k, v]) => `${k}=${v}`);
-    if (attrSorted.length > maxBits) bits.push('…');
-    return bits.join(' ');
-  };
   let suffix = '';
   if (nm === 'catgry') {
     const cv = Array.isArray(node.children) ? node.children.find((c) => normalizeName(String(c.name || '')).toLowerCase() === 'catvalu') : null;
     const v = cv?.mp?.text !== undefined ? String(cv.mp.text).trim() : '';
-    const missing = String((attrs as any).missing ?? '').trim().toUpperCase() === 'Y';
     if (v) suffix = ` [${v}]`;
-    if (missing) suffix += ' (missing)';
   } else {
-    const lang = String((attrs as any)['xml:lang'] ?? (attrs as any).lang ?? '').trim();
-    if (lang && nm === 'labl') suffix += ` {${lang}}`;
     if (text) suffix += ` = ${text.length > 36 ? text.slice(0, 36) + '…' : text}`;
-    const attrBits = renderAttrBits(text ? 2 : 3);
-    if (attrBits) suffix += ` (${attrBits})`;
-  }
-  // For category rows, still append key attributes when available.
-  if (nm === 'catgry') {
-    const attrBits = renderAttrBits(2);
-    if (attrBits) suffix += ` (${attrBits})`;
   }
   return base + suffix;
 };

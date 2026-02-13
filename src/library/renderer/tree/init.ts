@@ -1529,14 +1529,38 @@ export const initTree: InitTree = () => {
       if (!state.datasetMissing && !renderState.varsPrefetchPromise) {
         renderState.varsPrefetchPromise = (async () => {
           try {
-            const metaPayload: unknown = await ipcRenderer.invoke('get-variable-metadata');
-            let variables = Array.isArray(metaPayload) ? (metaPayload as any[]) : [];
-            if (!variables.length) {
-              const names: unknown = await ipcRenderer.invoke('get-variable-names');
-              const arr = Array.isArray(names) ? (names as string[]) : [];
-              variables = arr.map((name) => ({ name: String(name) }));
-            }
+            // Fast prefetch path: get all names first so Variables can render immediately.
+            const names: unknown = await ipcRenderer.invoke('get-variable-names');
+            const arr = Array.isArray(names) ? (names as string[]) : [];
+            const variables = arr.map((name) => ({ name: String(name) }));
             renderState.cachedVariableMetadataGlobal = [...variables];
+            // Hot-hydrate first visible rows in background so opening Variables
+            // shows metadata immediately for the top entries.
+            const warmCount = Math.min(20, arr.length);
+            if (warmCount > 0) {
+              void (async () => {
+                try {
+                  const byName = new Map<string, Record<string, unknown>>();
+                  for (let i = 0; i < warmCount; i += 1) {
+                    const name = String(arr[i] ?? '');
+                    if (!name) continue;
+                    const one = await ipcRenderer.invoke('get-variable-meta-one', name);
+                    if (one && typeof one === 'object') byName.set(name, one as Record<string, unknown>);
+                  }
+                  if (!byName.size) return;
+                  const current = Array.isArray(renderState.cachedVariableMetadataGlobal)
+                    ? (renderState.cachedVariableMetadataGlobal as Array<Record<string, unknown>>)
+                    : [];
+                  renderState.cachedVariableMetadataGlobal = current.map((row) => {
+                    const name = typeof row?.name === 'string' ? row.name : '';
+                    if (!name || !byName.has(name)) return row;
+                    return { ...row, ...byName.get(name)! };
+                  });
+                } catch {
+                  // Best effort warm-hydration only.
+                }
+              })();
+            }
           } catch {
             // Best effort prefetch only.
           } finally {
@@ -2309,6 +2333,38 @@ export const initTree: InitTree = () => {
         rootNode.mp.attrs.dcml = true;
       }
 
+      // Keep varFormat textual content in sync with width/dec/type for instant UI reflection.
+      try {
+        const kids = Array.isArray(rootNode.children) ? rootNode.children : [];
+        const norm = (s: string) => normalizeName(String(s || '')).toLowerCase();
+        let vf: any = kids.find((c: any) => c && norm(c.name) === 'varformat');
+        if (!vf) {
+          vf = { name: 'varFormat', mp: { attrValues: { type: 'numeric' }, attrs: { type: true } }, children: [] };
+          kids.push(vf);
+          rootNode.children = kids;
+        }
+        if (!vf.mp) vf.mp = {};
+        if (!vf.mp.attrValues) vf.mp.attrValues = {};
+        if (!vf.mp.attrs) vf.mp.attrs = {};
+        const vt = String(vf.mp.attrValues.type ?? 'numeric').toLowerCase();
+        const isDate = String(vf.mp.attrValues.schema ?? '').toLowerCase() === 'iso' || String(vf.mp.attrValues.category ?? '').toLowerCase() === 'date';
+        const widthMatch = /^(?:A|F)(\d+)(?:\.(\d+))?$/i.exec(String(vf.mp.text ?? '').trim());
+        const width = widthMatch ? String(widthMatch[1] ?? '') : '';
+        if (vt === 'character') {
+          vf.mp.content = true;
+          vf.mp.hasTextNode = true;
+          vf.mp.text = width ? `A${width}` : '';
+        } else if (isDate) {
+          vf.mp.content = true;
+          vf.mp.hasTextNode = true;
+          vf.mp.text = 'ISO dates';
+        } else {
+          vf.mp.content = true;
+          vf.mp.hasTextNode = true;
+          vf.mp.text = width ? `F${width}${nextDcml ? `.${nextDcml}` : ''}` : (nextDcml ? `F0.${nextDcml}` : String(vf.mp.text ?? ''));
+        }
+      } catch {}
+
       // Patch docMeta attribute field in-place (if rendered), but don't steal focus.
       try {
         const active = document.activeElement as Element | null;
@@ -2322,6 +2378,167 @@ export const initTree: InitTree = () => {
         if (!editingThis) {
           const el = document.querySelector('#docMetaTop [data-attr-name="dcml"]') as (HTMLInputElement | HTMLTextAreaElement | HTMLSelectElement | null);
           if (el) (el as any).value = nextDcmlRaw;
+        }
+      } catch {}
+    } catch {}
+  });
+
+  // Fast path: while typing Width in Variables area, mirror it into Documentation varFormat content.
+  coms.on('docPatchVarWidth', (payload: unknown) => {
+    try {
+      if (!isDocLayoutInitialized() || !isDocTabActive()) return;
+      if (!payload || typeof payload !== 'object') return;
+      const obj = payload as any;
+      const targetVar = typeof obj.varName === 'string' ? obj.varName : '';
+      if (!targetVar) return;
+      if (renderState.datasetSelectionKindGlobal !== 'variable' || renderState.datasetSelectedVariableGlobal !== targetVar) return;
+      const nextWidth = String(obj.width ?? '').trim();
+
+      const rootNode: any = getCurrentDocTreeRoot();
+      const kids = Array.isArray(rootNode.children) ? rootNode.children : [];
+      const norm = (s: string) => normalizeName(String(s || '')).toLowerCase();
+      let vf: any = kids.find((c: any) => c && norm(c.name) === 'varformat');
+      if (!vf) {
+        vf = { name: 'varFormat', mp: { attrValues: { type: 'numeric' }, attrs: { type: true } }, children: [] };
+        kids.push(vf);
+        rootNode.children = kids;
+      }
+      if (!vf.mp) vf.mp = {};
+      if (!vf.mp.attrValues) vf.mp.attrValues = {};
+      if (!vf.mp.attrs) vf.mp.attrs = {};
+      const vt = String(vf.mp.attrValues.type ?? 'numeric').toLowerCase();
+      const isDate = String(vf.mp.attrValues.schema ?? '').toLowerCase() === 'iso' || String(vf.mp.attrValues.category ?? '').toLowerCase() === 'date';
+      const dcml = String(rootNode?.mp?.attrValues?.dcml ?? '').trim();
+      if (vt === 'character') {
+        vf.mp.content = true;
+        vf.mp.hasTextNode = true;
+        vf.mp.text = nextWidth ? `A${nextWidth}` : '';
+      } else if (isDate) {
+        vf.mp.content = true;
+        vf.mp.hasTextNode = true;
+        vf.mp.text = 'ISO dates';
+      } else {
+        vf.mp.content = true;
+        vf.mp.hasTextNode = true;
+        vf.mp.text = nextWidth ? `F${nextWidth}${dcml ? `.${dcml}` : ''}` : (dcml ? `F0.${dcml}` : '');
+      }
+
+      // Patch docMeta content field in-place when varFormat is selected.
+      try {
+        const selName = String(getDocSelectedElementName() || '').toLowerCase();
+        const selPath = getDocSelectedPath();
+        const vfPath = Array.isArray(kids) ? kids.findIndex((c: any) => c && norm(c.name) === 'varformat') : -1;
+        const selectedIsVf = selName === 'varformat' && Array.isArray(selPath) && selPath.length === 1 && selPath[0] === vfPath;
+        if (selectedIsVf) {
+          const ta = document.querySelector('#docMetaTop .meta-leaf-value-grid textarea.form-control') as HTMLTextAreaElement | null;
+          if (ta) ta.value = String(vf.mp.text ?? '');
+        }
+      } catch {}
+    } catch {}
+  });
+
+  // Fast path: while changing Measure in Variables area, mirror it into Documentation var@nature.
+  coms.on('docPatchVarNature', (payload: unknown) => {
+    try {
+      if (!isDocLayoutInitialized() || !isDocTabActive()) return;
+      if (!payload || typeof payload !== 'object') return;
+      const obj = payload as any;
+      const targetVar = typeof obj.varName === 'string' ? obj.varName : '';
+      if (!targetVar) return;
+      if (renderState.datasetSelectionKindGlobal !== 'variable' || renderState.datasetSelectedVariableGlobal !== targetVar) return;
+      const raw = String(obj.nature ?? '').trim().toLowerCase();
+      const nextNature = ['nominal', 'ordinal', 'interval', 'ratio', 'percent', 'other'].includes(raw) ? raw : '';
+
+      const rootNode: any = getCurrentDocTreeRoot();
+      if (!rootNode.mp) rootNode.mp = {};
+      if (!rootNode.mp.attrValues) rootNode.mp.attrValues = {};
+      if (!rootNode.mp.attrs) rootNode.mp.attrs = {};
+      if (!nextNature) {
+        delete rootNode.mp.attrValues.nature;
+        delete rootNode.mp.attrs.nature;
+      } else {
+        rootNode.mp.attrValues.nature = nextNature;
+        rootNode.mp.attrs.nature = true;
+      }
+
+      // Patch docMeta attribute field in-place (if rendered), but don't steal focus.
+      try {
+        const active = document.activeElement as Element | null;
+        const editingThis = !!(
+          active &&
+          active.closest &&
+          active.closest('#docMetaTop') &&
+          (active as any).dataset &&
+          (active as any).dataset.attrName === 'nature'
+        );
+        if (!editingThis) {
+          const el = document.querySelector('#docMetaTop [data-attr-name="nature"]') as (HTMLInputElement | HTMLTextAreaElement | HTMLSelectElement | null);
+          if (el) (el as any).value = nextNature;
+        }
+      } catch {}
+    } catch {}
+  });
+
+  // Fast path: while changing Type in Variables area, mirror it into Documentation varFormat@type.
+  coms.on('docPatchVarType', (payload: unknown) => {
+    try {
+      if (!isDocLayoutInitialized() || !isDocTabActive()) return;
+      if (!payload || typeof payload !== 'object') return;
+      const obj = payload as any;
+      const targetVar = typeof obj.varName === 'string' ? obj.varName : '';
+      if (!targetVar) return;
+      if (renderState.datasetSelectionKindGlobal !== 'variable' || renderState.datasetSelectedVariableGlobal !== targetVar) return;
+      const raw = String(obj.type ?? '').trim().toLowerCase();
+      const nextType = (raw === 'string' || raw === 'numeric' || raw === 'date') ? raw : '';
+      if (!nextType) return;
+
+      const rootNode: any = getCurrentDocTreeRoot();
+      const kids = Array.isArray(rootNode.children) ? rootNode.children : [];
+      const norm = (s: string) => normalizeName(String(s || '')).toLowerCase();
+      let vf = kids.find((c: any) => c && norm(c.name) === 'varformat');
+      if (!vf) {
+        vf = { name: 'varFormat', mp: { attrValues: {}, attrs: {} }, children: [] };
+        kids.push(vf);
+        rootNode.children = kids;
+      }
+      if (!vf.mp) vf.mp = {};
+      if (!vf.mp.attrValues) vf.mp.attrValues = {};
+      if (!vf.mp.attrs) vf.mp.attrs = {};
+      vf.mp.materialized = true;
+      vf.mp.attrs.type = true;
+      if (nextType === 'string') {
+        vf.mp.attrValues.type = 'character';
+        delete vf.mp.attrValues.schema;
+        delete vf.mp.attrValues.category;
+        delete vf.mp.attrs.schema;
+        delete vf.mp.attrs.category;
+      } else if (nextType === 'date') {
+        vf.mp.attrValues.type = 'numeric';
+        vf.mp.attrValues.schema = 'ISO';
+        vf.mp.attrValues.category = 'date';
+        vf.mp.attrs.schema = true;
+        vf.mp.attrs.category = true;
+      } else {
+        vf.mp.attrValues.type = 'numeric';
+        delete vf.mp.attrValues.schema;
+        delete vf.mp.attrValues.category;
+        delete vf.mp.attrs.schema;
+        delete vf.mp.attrs.category;
+      }
+
+      // Patch docMeta attribute field in-place (if rendered), but don't steal focus.
+      try {
+        const active = document.activeElement as Element | null;
+        const editingThis = !!(
+          active &&
+          active.closest &&
+          active.closest('#docMetaTop') &&
+          (active as any).dataset &&
+          (active as any).dataset.attrName === 'type'
+        );
+        if (!editingThis) {
+          const el = document.querySelector('#docMetaTop [data-attr-name="type"]') as (HTMLInputElement | HTMLTextAreaElement | HTMLSelectElement | null);
+          if (el) (el as any).value = String(vf.mp.attrValues.type ?? '');
         }
       } catch {}
     } catch {}

@@ -453,6 +453,23 @@ export const renderDocMeta: RenderDocMeta = (elementName) => {
             return;
           }
 
+          // var/varFormat content -> Variables Width / Dec. instant sync.
+          if (normXp === 'var/varformat' || /^var\/varformat\[\d+\]$/.test(normXp)) {
+            const row = document.querySelector(`.vars-table__row[data-var-name="${CSS.escape(varName)}"]`) as HTMLElement | null;
+            if (!row) return;
+            const widthInput = row.querySelector('.vars-table__cell[data-column="width"] input') as HTMLInputElement | null;
+            const decInput = row.querySelector('.vars-table__cell[data-column="decimals"] input') as HTMLInputElement | null;
+            const txt = String(nextText || '').trim();
+            const m = /^(?:A|F)(\d+)(?:\.(\d+))?$/i.exec(txt);
+            if (m) {
+              if (widthInput) widthInput.value = String(m[1] ?? '');
+              if (decInput) decInput.value = String(m[2] ?? '');
+            } else if (/^iso\s+dates$/i.test(txt)) {
+              if (decInput) decInput.value = '';
+            }
+            return;
+          }
+
           // Category value label: update labels-area row for that value, if present.
           const isCatgryLabel = /\/catgry(\[|\/|$)/.test(normXp) && /\/labl(\[|$)/.test(normXp);
           if (isCatgryLabel && parent && Array.isArray(parent.children)) {
@@ -756,6 +773,29 @@ export const renderDocMeta: RenderDocMeta = (elementName) => {
           value: select.value,
         };
         varBucket[metaKey] = docState;
+        // Instant UI sync: var@nature <-> Variables measure select.
+        try {
+          if (isVarRoot && normalizeAttrName(attrName) === normalizeAttrName('nature') && datasetSelectionKind === 'variable' && datasetSelectedVariable) {
+            const nextNature = String(select.value ?? '').trim().toLowerCase();
+            const row = document.querySelector(`.vars-table__row[data-var-name="${CSS.escape(String(datasetSelectedVariable))}"]`) as HTMLElement | null;
+            const measureSelect = row?.querySelector('.vars-table__cell[data-column="measure"] select') as HTMLSelectElement | null;
+            if (measureSelect) measureSelect.value = nextNature;
+          }
+          if (normalizeAttrName(attrName) === normalizeAttrName('type') && datasetSelectionKind === 'variable' && datasetSelectedVariable) {
+            const xpNow = String(selectedRelXpath() || '').toLowerCase();
+            if (xpNow === 'var/varformat') {
+              const row = document.querySelector(`.vars-table__row[data-var-name="${CSS.escape(String(datasetSelectedVariable))}"]`) as HTMLElement | null;
+              const typeSelect = row?.querySelector('.vars-table__cell[data-column="type"] select') as HTMLSelectElement | null;
+              const vfType = String(select.value ?? '').trim().toLowerCase();
+              const nodeLoc = getDocLocationByPath(getCurrentDocTreeRoot(), renderState.docSelectedPath);
+              const n: any = nodeLoc?.node;
+              const schema = String(n?.mp?.attrValues?.schema ?? '').trim().toLowerCase();
+              const category = String(n?.mp?.attrValues?.category ?? '').trim().toLowerCase();
+              const next = vfType === 'character' ? 'string' : ((schema === 'iso' || category === 'date') ? 'date' : 'numeric');
+              if (typeSelect) typeSelect.value = next;
+            }
+          }
+        } catch {}
         const xp = selectedRelXpath();
         if (!xp) return;
         const loc = getDocLocationByPath(getCurrentDocTreeRoot(), renderState.docSelectedPath);
@@ -809,8 +849,10 @@ export const renderDocMeta: RenderDocMeta = (elementName) => {
       if (attrPatchTimer) clearTimeout(attrPatchTimer);
       attrPatchTimer = setTimeout(() => {
         try {
-          if (!isVarRoot) return;
           const n = normalizeAttrName(attrName);
+          const xpNow = String(selectedRelXpath() || '').toLowerCase();
+          const isVarFormatType = n === normalizeAttrName('type') && xpNow === 'var/varformat';
+          if (!isVarRoot && !isVarFormatType) return;
           if (datasetSelectionKind !== 'variable' || !datasetSelectedVariable) return;
           const varName = String(datasetSelectedVariable);
           const nextVal = String(input.value ?? '');
@@ -857,7 +899,34 @@ export const renderDocMeta: RenderDocMeta = (elementName) => {
             try {
               const row = document.querySelector(`.vars-table__row[data-var-name="${CSS.escape(varName)}"]`) as HTMLElement | null;
               const decInput = row?.querySelector('.vars-table__cell[data-column="decimals"] input') as HTMLInputElement | null;
-              if (decInput) decInput.value = nextVal;
+            if (decInput) decInput.value = nextVal;
+            } catch {}
+            return;
+          }
+
+          if (n === normalizeAttrName('nature')) {
+            // Patch variables-area Measure select in-place.
+            try {
+              const row = document.querySelector(`.vars-table__row[data-var-name="${CSS.escape(varName)}"]`) as HTMLElement | null;
+              const measureSelect = row?.querySelector('.vars-table__cell[data-column="measure"] select') as HTMLSelectElement | null;
+              const raw = String(nextVal ?? '').trim().toLowerCase();
+              const nextNature = ['nominal', 'ordinal', 'interval', 'ratio', 'percent', 'other'].includes(raw) ? raw : '';
+              if (measureSelect) measureSelect.value = nextNature;
+            } catch {}
+            return;
+          }
+
+          if (isVarFormatType && n === normalizeAttrName('type')) {
+            try {
+              const row = document.querySelector(`.vars-table__row[data-var-name="${CSS.escape(varName)}"]`) as HTMLElement | null;
+              const typeSelect = row?.querySelector('.vars-table__cell[data-column="type"] select') as HTMLSelectElement | null;
+              const vfType = String(nextVal ?? '').trim().toLowerCase();
+              const nodeLoc = getDocLocationByPath(getCurrentDocTreeRoot(), renderState.docSelectedPath);
+              const nloc: any = nodeLoc?.node;
+              const schema = String(nloc?.mp?.attrValues?.schema ?? '').trim().toLowerCase();
+              const category = String(nloc?.mp?.attrValues?.category ?? '').trim().toLowerCase();
+              const nextType = vfType === 'character' ? 'string' : ((schema === 'iso' || category === 'date') ? 'date' : 'numeric');
+              if (typeSelect) typeSelect.value = nextType;
             } catch {}
           }
         } catch {}

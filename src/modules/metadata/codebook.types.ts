@@ -74,6 +74,7 @@ export type LoadCodebook = (backend: Backend, hostFilePath: string) => Promise<J
 export type LoadDDIBundle = (backend: Backend) => Promise<DDIBundle | null>;
 export type ListVariableNames = (backend: Backend) => Promise<string[]>;
 export type ListVariableMetadata = (backend: Backend) => Promise<unknown[]>;
+export type GetVariableMetadataOne = (backend: Backend, name: string) => Promise<unknown | null>;
 export type DescribeVariable = (backend: Backend, name: string, weightVariableName?: string) => Promise<unknown | null>;
 export type ApplyCodebookCommand = (
     backend: Backend,

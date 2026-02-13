@@ -9,6 +9,15 @@ import { parseRunResult } from './rUtils';
 
 const development = process.env.NODE_ENV === 'development';
 const webrDebug = development || process.env.MP_WEBR_DEBUG === '1';
+const timingLogs = process.env.MP_TIMING_LOGS === '1' || development;
+const tnow = () => Date.now();
+const timingLog = (label: string, details?: Record<string, unknown>) => {
+    if (!timingLogs) return;
+    try {
+        if (details) console.log(`[Timing] ${label}`, details);
+        else console.log(`[Timing] ${label}`);
+    } catch {}
+};
 
 let webR: WebR | null = null;
 let webRInitPromise: Promise<void> | null = null;
@@ -193,24 +202,34 @@ const mount = async (obj: { what: string; where: string }): Promise<void> => {
 };
 
 const initWebR = async (): Promise<void> => {
+    const totalStart = tnow();
+    timingLog('webr:init:start');
     const webR = getWebR();
+    const webRInitStart = tnow();
     await webR.init();
+    timingLog('webr:init:webR.init', { ms: tnow() - webRInitStart });
     if (development) console.log('[Main] WebR core initialized');
 
     const appRDir = resolveBundledRDir({ fromDir: __dirname, allowAsar: false });
 
     // mount a virtual filesystem containing contributed R packages
-    const buffer = Buffer.from(ungzip(fs.readFileSync(
-        path.join(appRDir, 'library.data.gz')
-    )));
+    const libGzStart = tnow();
+    const libGzPath = path.join(appRDir, 'library.data.gz');
+    const libGz = fs.readFileSync(libGzPath);
+    timingLog('webr:init:read library.data.gz', { ms: tnow() - libGzStart, bytes: libGz.length });
+    const ungzipStart = tnow();
+    const buffer = Buffer.from(ungzip(libGz));
+    timingLog('webr:init:ungzip library.data.gz', { ms: tnow() - ungzipStart, bytes: buffer.length });
     const data = new Blob([buffer]);
 
+    const metadataStart = tnow();
     const metadata = JSON.parse(
         fs.readFileSync(
             path.join(appRDir, 'library.js.metadata'),
             'utf-8'
         )
     );
+    timingLog('webr:init:read+parse library.js.metadata', { ms: tnow() - metadataStart });
 
     const options = {
         packages: [{
@@ -219,22 +238,33 @@ const initWebR = async (): Promise<void> => {
         }],
     };
 
+    const mkdirStart = tnow();
     await webR.FS.mkdir('/my-library');
+    timingLog('webr:init:FS.mkdir(/my-library)', { ms: tnow() - mkdirStart });
+    const mountWorkerFsStart = tnow();
     await webR.FS.mount(
         'WORKERFS',
         options,
         '/my-library'
     );
+    timingLog('webr:init:FS.mount(WORKERFS /my-library)', { ms: tnow() - mountWorkerFsStart });
 
+    const mountAppStart = tnow();
     await mount({ what: appRDir, where: '/app' });
+    timingLog('webr:init:mount(/app)', { ms: tnow() - mountAppStart });
+    const sourceUtilsStart = tnow();
     await webR.evalRVoid('source("/app/utils.R")');
+    timingLog('webr:init:source(utils.R)', { ms: tnow() - sourceUtilsStart });
 
+    const libPathsStart = tnow();
     await webR.evalRVoid(`.libPaths(c(.libPaths(), "/my-library"))`);
-    await webR.evalRVoid('library(DDIwR)');
+    timingLog('webr:init:.libPaths', { ms: tnow() - libPathsStart });
+    timingLog('webr:init:done', { ms: tnow() - totalStart });
 
 };
 
 const ensureReady = async (): Promise<'ready' | 'refused'> => {
+    const start = tnow();
     if (webRInitialized) return 'ready';
     if (!webRInitPromise) {
         webRInitPromise = initWebR().then(() => {
@@ -245,6 +275,7 @@ const ensureReady = async (): Promise<'ready' | 'refused'> => {
         });
     }
     await webRInitPromise;
+    timingLog('webr:ensureReady', { ms: tnow() - start });
     return 'ready';
 };
 

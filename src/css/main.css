@@ -993,6 +993,7 @@ Now their labels begin exactly where the label "Variables" begins
 .vars-table__input--readonly[readonly] {
   background-color: #f1f1f1;
   cursor: default;
+  color: inherit;
 }
 
 /* Slightly tinted variants for readonly cells when row is hovered/selected */

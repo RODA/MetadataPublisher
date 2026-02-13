@@ -134,6 +134,8 @@
   "page.variables.measure.ordinal": "Ordinal",
   "page.variables.measure.interval": "Interval",
   "page.variables.measure.ratio": "Raport",
+  "page.variables.measure.percent": "Procent",
+  "page.variables.measure.other": "Altele",
   "page.variables.weight": "Pondere",
   "page.variables.none": "Nu există variabile disponibile.",
   "page.stats.selectVariable": "Selectează o variabilă pentru a vedea statisticile.",

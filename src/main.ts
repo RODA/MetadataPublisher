@@ -15,6 +15,7 @@ import type { SearchOptions } from './modules/metadata/codebook.types';
 import { getOrBuildDDITree } from './modules/metadata/dditree';
 import * as cdb from './modules/metadata/codebook';
 import { prefixXmlFragment } from './modules/metadata/shadowXml';
+import { applyCodebookCommandJs, applyCommandToVarXmlJs, applyVariableMetaPatchToVarXmlJs, applyVariableCategoriesPatchToVarXmlJs, deriveVarSignalsFromVarXmlJs } from './modules/metadata/codebookMutations';
 
 app.setName('MetadataPublisher');
 
@@ -28,6 +29,7 @@ let uiReady = false;
 let booting = true; // Block UI until R is ready and initial data loaded
 let pendingBootComplete = false;
 let backendInitStarted = false;
+let backendInitPromise: Promise<void> | null = null;
 
 const safeSend = (win: BrowserWindow | null, channel: string, ...args: any[]) => {
     try {
@@ -74,8 +76,12 @@ async function initializeBackend() {
             cdb.setDDIBundle(payload as any);
         }
 
-        // Warm up the backend in background (especially for native R) without blocking the UI.
-        void backend.ensureReady().catch(() => { /* ignore */ });
+        // Keep startup blocked until the backend is truly ready so the initialization
+        // cover reflects reality and users cannot start loading files prematurely.
+        const ready = await backend.ensureReady();
+        if (ready !== 'ready') {
+            throw new Error('Backend not ready');
+        }
 
         const elements = cdb.getDDIElements();
         if (elements) {
@@ -108,6 +114,22 @@ async function initializeBackend() {
         }
     }
 }
+
+const ensureBackendBoot = async (): Promise<void> => {
+    if (backendInitPromise) {
+        await backendInitPromise;
+        return;
+    }
+    backendInitStarted = true;
+    backendInitPromise = initializeBackend().catch((error) => {
+        const errorMessage = error instanceof Error ? error.message : String(error);
+        dialog.showErrorBox(i18n.t('messages.rerror'), errorMessage);
+        throw error;
+    }).finally(() => {
+        backendInitPromise = null;
+    });
+    await backendInitPromise;
+};
 
 function createMainWindow() {
     mainWindow = new BrowserWindow({
@@ -147,11 +169,7 @@ function createMainWindow() {
             safeSend(mainWindow, 'addCover', i18n.t(key));
 
             if (!backendInitStarted) {
-                backendInitStarted = true;
-                initializeBackend().catch((error) => {
-                    const errorMessage = error instanceof Error ? error.message : String(error);
-                    dialog.showErrorBox(i18n.t('messages.rerror'), errorMessage);
-                });
+                void ensureBackendBoot();
             }
 
             if (pendingBootComplete || !booting) {
@@ -304,7 +322,7 @@ function createAboutWindow() {
 }
 
 function setupIPC() {
-    ipcMain.on('send-to', (_event, window, channel, ...args) => {
+    ipcMain.on('send-to', async (_event, window, channel, ...args) => {
         if (window === 'main') {
             if (channel === 'setLanguage') {
                 const lang = (args[0] || 'en') as string;
@@ -328,8 +346,16 @@ function setupIPC() {
             if (channel === 'loadFile') {
                 const filePath = String(args[0] ?? '');
                 if (filePath) {
+                    if (booting) {
+                        try {
+                            const b = getBackend();
+                            const key = b.mode === 'webr' ? 'messages.app.initializing.webr' : 'messages.app.initializing';
+                            safeSend(mainWindow, 'addCover', i18n.t(key));
+                        } catch {}
+                        try { await ensureBackendBoot(); } catch { return; }
+                    }
                     try { cdb.setLoadedCodebookImportSource('dragdrop'); } catch {}
-                    codebookActions.loadCodebookFile(filePath);
+                    await codebookActions.loadCodebookFile(filePath);
                 }
                 return;
             }
@@ -345,6 +371,14 @@ function setupIPC() {
                 return;
             }
             if (channel === 'openLoadDialog') {
+                if (booting) {
+                    try {
+                        const b = getBackend();
+                        const key = b.mode === 'webr' ? 'messages.app.initializing.webr' : 'messages.app.initializing';
+                        safeSend(mainWindow, 'addCover', i18n.t(key));
+                    } catch {}
+                    try { await ensureBackendBoot(); } catch { return; }
+                }
                 void codebookActions.promptLoadCodebook();
                 return;
             }
@@ -433,6 +467,32 @@ function setupIPC() {
 
     // Provide fetch endpoint for late windows to retrieve current loaded codebook
     try {
+        const broadcastLoadedCodebook = () => {
+            try {
+                BrowserWindow.getAllWindows().forEach((win) => {
+                    if (!win.isDestroyed()) {
+                        win.webContents.send('xmlcodebook', { book: cdb.getLoadedCodebook() });
+                    }
+                });
+            } catch {}
+        };
+        const applyCodebookMutation = (payload: string) => {
+            const loaded = cdb.getLoadedCodebook();
+            if (!loaded || typeof loaded !== 'object') {
+                return { ok: false as const, reason: 'no-codebook' as const };
+            }
+            const result = applyCodebookCommandJs(loaded, payload);
+            if (!result.ok) {
+                return { ok: false as const, reason: 'apply-failed' as const, error: result.error };
+            }
+            cdb.setLoadedCodebook(loaded);
+            try { cdb.setCodebookDirty(true); } catch {}
+            codebookActions.broadcastMonolang();
+            broadcastLoadedCodebook();
+            cdbact.scheduleShadowRebuild();
+            return { ok: true as const };
+        };
+
         ipcMain.handle('get-xmlcodebook', () => cdb.getLoadedCodebook());
         ipcMain.handle('get-monolang', () => cdb.getMonolang());
         ipcMain.handle('get-font-scale', () => {
@@ -463,21 +523,7 @@ function setupIPC() {
             const payload = typeof cmdJson === 'string' ? cmdJson : '';
             if (!payload) return { ok: false, reason: 'invalid-command' };
             try {
-                const backend = getBackend();
-                const result = await cdbact.applyCodebookCommand(backend, payload);
-                if (!result.ok || !result.updated) {
-                    return { ok: false, reason: 'apply-failed', error: result.error };
-                }
-                cdb.setLoadedCodebook(result.updated);
-                try { cdb.setCodebookDirty(true); } catch {}
-                try {
-                    BrowserWindow.getAllWindows().forEach((win) => {
-                        if (!win.isDestroyed()) {
-                            win.webContents.send('xmlcodebook', { book: cdb.getLoadedCodebook() });
-                        }
-                    });
-                } catch {}
-                return { ok: true };
+                return applyCodebookMutation(payload);
             } catch (e) {
                 try { console.error('[codebook] apply command failed', { error: e, payload }); } catch {}
                 return { ok: false, reason: 'apply-failed', error: String((e as any)?.message ?? e) };
@@ -494,26 +540,11 @@ function setupIPC() {
                 const sourcePath = cdb.getLoadedCodebookSourcePath();
                 const shadowPath = cdb.getShadowXmlPath();
                 const entry = index?.vars.get(name) ?? null;
-
-                // If we don't have indexing/shadow state, fall back to the legacy R-based mutation.
                 if (!index || !sourcePath || !entry || !shadowPath) {
-                    const result = await cdbact.applyVariableDocCommand(backend, name, payload);
-                    if (!result.ok || !result.updated) {
-                        return { ok: false, reason: 'apply-failed', error: result.error };
-                    }
-                    cdb.setLoadedCodebook(result.updated);
-                    try { cdb.setCodebookDirty(true); } catch {}
-                    try {
-                        BrowserWindow.getAllWindows().forEach((win) => {
-                            if (!win.isDestroyed()) {
-                                win.webContents.send('xmlcodebook', { book: cdb.getLoadedCodebook() });
-                            }
-                        });
-                    } catch {}
-                    return { ok: true };
+                    return { ok: false, reason: 'shadow-not-ready' };
                 }
 
-                // Read current <var> XML from overrides or from source, apply the DDI command in R as a transformer,
+                // Read current <var> XML from overrides or from source, apply the command in JS,
                 // then store the updated fragment as an override and rebuild the shadow file in background.
                 const existingOverride = cdb.getVarXmlOverride(name);
                 const currentXml = existingOverride?.xml
@@ -529,48 +560,10 @@ function setupIPC() {
                             await fh.close();
                         }
                     })();
-                const currentB64 = Buffer.from(currentXml, 'utf8').toString('base64');
-
-                const res = await cdbact.applyVariableDocCommandToFragmentB64(
-                    backend,
-                    name,
-                    currentB64,
-                    index.xmlns || '',
-                    payload
-                );
-                let finalRes = res;
-                if (
-                    (!finalRes.ok || !finalRes.varB64) &&
-                    typeof finalRes.error === 'string' &&
-                    /Failed to parse var XML/i.test(finalRes.error) &&
-                    !!existingOverride
-                ) {
-                    // Recovery path: existing override may have been malformed.
-                    // Retry once from the original source fragment so editing can continue.
+                const finalRes = applyCommandToVarXmlJs(currentXml, payload);
+                if (!finalRes.ok || typeof finalRes.xml !== 'string') {
                     try {
-                        const len = Math.max(0, entry.end - entry.start);
-                        const fh = await fs.promises.open(sourcePath, 'r');
-                        let sourceXml = '';
-                        try {
-                            const buf = Buffer.alloc(len);
-                            await fh.read(buf, 0, len, entry.start);
-                            sourceXml = buf.toString('utf8');
-                        } finally {
-                            await fh.close();
-                        }
-                        const sourceB64 = Buffer.from(sourceXml, 'utf8').toString('base64');
-                        finalRes = await cdbact.applyVariableDocCommandToFragmentB64(
-                            backend,
-                            name,
-                            sourceB64,
-                            index.xmlns || '',
-                            payload
-                        );
-                    } catch {}
-                }
-                if (!finalRes.ok || !finalRes.varB64) {
-                    try {
-                        console.error('[doc-fragment] applyVariableDocCommandToFragmentB64 failed', {
+                        console.error('[doc-fragment] applyCommandToVarXmlJs failed', {
                             variable: name,
                             error: finalRes.error,
                             cmd: payload,
@@ -579,7 +572,7 @@ function setupIPC() {
                     return { ok: false, reason: 'apply-failed', error: finalRes.error };
                 }
 
-                const outXml = Buffer.from(finalRes.varB64, 'base64').toString('utf8');
+                const outXml = finalRes.xml;
                 const prefix = (existingOverride?.prefix ?? entry.prefix ?? '') || '';
                 const outPrefixed = prefixXmlFragment(outXml, prefix);
                 cdb.setVarXmlOverride(name, outPrefixed, prefix);
@@ -588,10 +581,11 @@ function setupIPC() {
                 // If Documentation edits touched labels/missing values, keep the dataset metadata in sync.
                 // This is best-effort and must not block UI.
                 try {
+                    const signal = deriveVarSignalsFromVarXmlJs(outPrefixed);
+                    if (!signal) throw new Error('no-signal');
                     void cdbact.updateDatasetVarSignalsBatchVoid(
                         backend,
-                        index.xmlns || '',
-                        [{ name, xml: outPrefixed }]
+                        [{ name, signal }]
                     );
                 } catch {}
 
@@ -629,13 +623,6 @@ function setupIPC() {
                     } finally {
                         await fh.close();
                     }
-                }
-                // Fallback: ask the backend for the current var node from codeBook, if available.
-                const backend = getBackend();
-                const out = await cdbact.getVariableXmlB64(backend, name);
-                if (out.ok && out.varB64) {
-                    const xml = Buffer.from(out.varB64, 'base64').toString('utf8');
-                    return { ok: true, xml, xmlns: '', prefix: '' };
                 }
                 return { ok: false, reason: 'not-found' };
             } catch (e) {
@@ -722,18 +709,9 @@ function setupIPC() {
             if (existed && !allowExistingFlag) return { ok: false, reason: 'exists' };
 
             try {
-                const backend = getBackend();
-
                 if (missingParent) {
-                    const resPath = await cdbact.applyCodebookCommand(
-                        backend,
-                        JSON.stringify({ op: 'makePath', xpath: parentXpath })
-                    );
-                    if (!resPath.ok || !resPath.updated) {
-                        return { ok: false, reason: 'apply-failed', error: resPath.error };
-                    }
-                    cdb.setLoadedCodebook(resPath.updated);
-                    try { cdb.setCodebookDirty(true); } catch {}
+                    const resPath = applyCodebookMutation(JSON.stringify({ op: 'makePath', xpath: parentXpath }));
+                    if (!resPath.ok) return { ok: false, reason: 'apply-failed', error: (resPath as any).error };
                 }
 
                 if (!existed) {
@@ -742,15 +720,8 @@ function setupIPC() {
                         withNode.attrs = Object.fromEntries(selectedAttrs.map((a) => [a, '']));
                     }
                     if (wantValue) withNode.value = '';
-                    const resAdd = await cdbact.applyCodebookCommand(
-                        backend,
-                        JSON.stringify({ op: 'addChildren', xpath: parentXpath, with: withNode })
-                    );
-                    if (!resAdd.ok || !resAdd.updated) {
-                        return { ok: false, reason: 'apply-failed', error: resAdd.error };
-                    }
-                    cdb.setLoadedCodebook(resAdd.updated);
-                    try { cdb.setCodebookDirty(true); } catch {}
+                    const resAdd = applyCodebookMutation(JSON.stringify({ op: 'addChildren', xpath: parentXpath, with: withNode }));
+                    if (!resAdd.ok) return { ok: false, reason: 'apply-failed', error: (resAdd as any).error };
                 } else if (allowExistingFlag) {
                     const existingAttrs = (cursor && cursor.attributes && typeof cursor.attributes === 'object')
                         ? cursor.attributes as Record<string, unknown>
@@ -758,27 +729,13 @@ function setupIPC() {
                     const attrsToAdd = selectedAttrs.filter((a) => !(a in existingAttrs));
                     if (attrsToAdd.length) {
                         const attrsObj = Object.fromEntries(attrsToAdd.map((a) => [a, '']));
-                        const resAttr = await cdbact.applyCodebookCommand(
-                            backend,
-                            JSON.stringify({ op: 'addAttributes', xpath: elementXpath, attrs: attrsObj })
-                        );
-                        if (!resAttr.ok || !resAttr.updated) {
-                            return { ok: false, reason: 'apply-failed', error: resAttr.error };
-                        }
-                        cdb.setLoadedCodebook(resAttr.updated);
-                        try { cdb.setCodebookDirty(true); } catch {}
+                        const resAttr = applyCodebookMutation(JSON.stringify({ op: 'addAttributes', xpath: elementXpath, attrs: attrsObj }));
+                        if (!resAttr.ok) return { ok: false, reason: 'apply-failed', error: (resAttr as any).error };
                     }
                     const hasValue = cursor && 'value' in cursor && (cursor as any).value !== undefined && (cursor as any).value !== null;
                     if (wantValue && !hasValue) {
-                        const resVal = await cdbact.applyCodebookCommand(
-                            backend,
-                            JSON.stringify({ op: 'addContent', xpath: elementXpath, value: '' })
-                        );
-                        if (!resVal.ok || !resVal.updated) {
-                            return { ok: false, reason: 'apply-failed', error: resVal.error };
-                        }
-                        cdb.setLoadedCodebook(resVal.updated);
-                        try { cdb.setCodebookDirty(true); } catch {}
+                        const resVal = applyCodebookMutation(JSON.stringify({ op: 'addContent', xpath: elementXpath, value: '' }));
+                        if (!resVal.ok) return { ok: false, reason: 'apply-failed', error: (resVal as any).error };
                     }
                 }
 
@@ -806,6 +763,22 @@ function setupIPC() {
                 return await cdbact.listVariableMetadata(backend);
             } catch {
                 return [] as unknown[];
+            }
+        });
+        ipcMain.handle('get-variable-meta-one', async (_event, variableName: unknown) => {
+            try {
+                const name = typeof variableName === 'string' ? variableName.trim() : '';
+                if (!name) return null;
+                const backend = getBackend();
+                const one = await cdbact.getVariableMetadataOne(backend, name);
+                try {
+                    const measure = (one && typeof one === 'object')
+                        ? ((one as any).measure ?? (one as any).Measure ?? null)
+                        : null;
+                } catch {}
+                return one;
+            } catch {
+                return null;
             }
         });
         ipcMain.handle('describe-variable', async (_event, variableName: string, weightVariableName?: string) => {
@@ -850,17 +823,9 @@ function setupIPC() {
                                     await fh.close();
                                 }
                             })();
-                        const currentB64 = Buffer.from(currentXml, 'utf8').toString('base64');
-                        const patchJson = JSON.stringify(patchObj ?? {});
-                        const out = await cdbact.applyVariableMetaToFragmentB64(
-                            backend,
-                            name,
-                            currentB64,
-                            index.xmlns || '',
-                            patchJson
-                        );
-                        if (out.ok && out.varB64) {
-                            const outXml = Buffer.from(out.varB64, 'base64').toString('utf8');
+                        const out = applyVariableMetaPatchToVarXmlJs(currentXml, patchObj ?? {});
+                        if (out.ok && typeof out.xml === 'string') {
+                            const outXml = out.xml;
                             const prefix = (existingOverride?.prefix ?? entry.prefix ?? '') || '';
                             const outPrefixed = prefixXmlFragment(outXml, prefix);
                             cdb.setVarXmlOverride(name, outPrefixed, prefix);
@@ -904,17 +869,9 @@ function setupIPC() {
                                     await fh.close();
                                 }
                             })();
-                        const currentB64 = Buffer.from(currentXml, 'utf8').toString('base64');
-                        const categoriesJson = JSON.stringify(obj ?? {});
-                        const out = await cdbact.applyVariableCategoriesToFragmentB64(
-                            backend,
-                            name,
-                            currentB64,
-                            index.xmlns || '',
-                            categoriesJson
-                        );
-                        if (out.ok && out.varB64) {
-                            const outXml = Buffer.from(out.varB64, 'base64').toString('utf8');
+                        const out = applyVariableCategoriesPatchToVarXmlJs(currentXml, obj ?? {});
+                        if (out.ok && typeof out.xml === 'string') {
+                            const outXml = out.xml;
                             const prefix = (existingOverride?.prefix ?? entry.prefix ?? '') || '';
                             const outPrefixed = prefixXmlFragment(outXml, prefix);
                             cdb.setVarXmlOverride(name, outPrefixed, prefix);
@@ -940,51 +897,6 @@ function setupIPC() {
                 return { ok: true };
             } catch {
                 return { ok: false, reason: 'apply-failed' };
-            }
-        });
-        ipcMain.handle('hydrate-variable-from-index', async (_event, variableName: unknown) => {
-            const name = typeof variableName === 'string' ? variableName : '';
-            if (!name) return { ok: false, reason: 'invalid-name' };
-
-            const index = cdb.getVarXmlIndex();
-            if (!index) return { ok: false, reason: 'no-index' };
-
-            const entry = index.vars.get(name);
-            if (!entry) return { ok: false, reason: 'not-cached' };
-
-            try {
-                const len = Math.max(0, entry.end - entry.start);
-                const fh = await fs.promises.open(index.filePath, 'r');
-                try {
-                    const buf = Buffer.alloc(len);
-                    await fh.read(buf, 0, len, entry.start);
-                    const varXml = buf.toString('utf8');
-
-                    const backend = getBackend();
-                    const res = await cdbact.hydrateVariableFromFragment(
-                        backend,
-                        name,
-                        varXml,
-                        index.xmlns || ''
-                    );
-                    if (!res.ok || !res.updated) return { ok: false, reason: 'apply-failed', error: res.error };
-
-                    cdb.setLoadedCodebook(res.updated);
-                    try {
-                        BrowserWindow.getAllWindows().forEach((win) => {
-                            if (!win.isDestroyed()) {
-                                win.webContents.send('xmlcodebook', { book: cdb.getLoadedCodebook() });
-                            }
-                        });
-                    } catch {}
-
-                    return { ok: true };
-                } finally {
-                    await fh.close();
-                }
-            } catch (err) {
-                const msg = err instanceof Error ? err.message : String(err);
-                return { ok: false, reason: 'apply-failed', error: msg };
             }
         });
         // Dataset split proportions: left and top as fractions
@@ -1067,6 +979,14 @@ function setupIPC() {
             return mode;
         });
         ipcMain.handle('load-dropped-file', async (_event, name: string, data: Buffer) => {
+            if (booting) {
+                try {
+                    const b = getBackend();
+                    const key = b.mode === 'webr' ? 'messages.app.initializing.webr' : 'messages.app.initializing';
+                    safeSend(mainWindow, 'addCover', i18n.t(key));
+                } catch {}
+                try { await ensureBackendBoot(); } catch { return ''; }
+            }
             const payload = Buffer.isBuffer(data) ? data : Buffer.from(data);
             // Show loader with filename
             try {

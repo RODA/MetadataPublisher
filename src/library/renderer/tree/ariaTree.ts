@@ -142,6 +142,19 @@ export function mountAriaTree(
   };
 
   const normalizeVariableMetadata = (payload: unknown): VariableMeta[] => {
+    const normalizeMissing = (val: unknown): string | number | null => {
+      if (val === null || val === undefined) return null;
+      if (typeof val === 'string') {
+        const t = val.trim();
+        if (!t) return null;
+        const u = t.toUpperCase();
+        if (u === 'NA' || u === 'NAN' || u === 'NULL' || u === 'UNDEFINED') return null;
+        return t;
+      }
+      if (typeof val === 'number') return Number.isFinite(val) ? val : null;
+      if (typeof val === 'boolean') return val ? 1 : 0;
+      return String(val);
+    };
     const asBool = (val: unknown): boolean | undefined => {
       if (typeof val === 'boolean') return val;
       if (typeof val === 'number') return !Number.isNaN(val) && val !== 0;
@@ -151,6 +164,13 @@ export function mountAriaTree(
         if (t === 'false' || t === '0' || t === 'no') return false;
       }
       return undefined;
+    };
+    const normalizeMeasure = (val: unknown): string => {
+      if (val === null || val === undefined) return '';
+      const s = String(val).trim().toLowerCase();
+      if (!s || s === 'na' || s === 'null' || s === 'undefined' || s === 'unspecified') return '';
+      if (s === 'nominal' || s === 'ordinal' || s === 'interval' || s === 'ratio') return s;
+      return '';
     };
 
     if (Array.isArray(payload)) {
@@ -168,9 +188,9 @@ export function mountAriaTree(
             name,
             label: typeof obj.label === 'string' ? obj.label : (typeof obj.Label === 'string' ? obj.Label : ''),
             type: typeof obj.type === 'string' ? obj.type : (typeof obj.Type === 'string' ? obj.Type : ''),
-            width: obj.width ?? (obj.Width as unknown ?? null),
-            decimals: obj.decimals ?? (obj.Decimals as unknown ?? null),
-            measure: typeof obj.measure === 'string' ? obj.measure : (typeof obj.Measure === 'string' ? obj.Measure : ''),
+            width: normalizeMissing(obj.width ?? (obj.Width as unknown ?? null)),
+            decimals: normalizeMissing(obj.decimals ?? (obj.Decimals as unknown ?? null)),
+            measure: normalizeMeasure(obj.measure ?? (obj.Measure as unknown ?? '')),
             possible_weight: possibleWeight ?? true,
             has_more_doc: hasExtraDoc ?? null,
           } as VariableMeta;
@@ -196,9 +216,9 @@ export function mountAriaTree(
             name: String(names[i] ?? ''),
             label: labels[i] !== undefined ? String(labels[i]) : '',
             type: types[i] !== undefined ? String(types[i]) : '',
-            width: widths[i] !== undefined ? widths[i] : null,
-            decimals: decimals[i] !== undefined ? decimals[i] : null,
-            measure: measures[i] !== undefined ? String(measures[i]) : '',
+            width: widths[i] !== undefined ? normalizeMissing(widths[i]) : null,
+            decimals: decimals[i] !== undefined ? normalizeMissing(decimals[i]) : null,
+            measure: normalizeMeasure(measures[i]),
             possible_weight: possibleWeights[i] !== undefined ? (asBool(possibleWeights[i]) ?? true) : true,
             has_more_doc: hasMoreDocs[i] !== undefined ? (asBool(hasMoreDocs[i]) ?? null) : null,
           });
@@ -279,15 +299,21 @@ export function mountAriaTree(
         { value: 'ordinal', label: i18n.t('page.variables.measure.ordinal') },
         { value: 'interval', label: i18n.t('page.variables.measure.interval') },
         { value: 'ratio', label: i18n.t('page.variables.measure.ratio') },
+        { value: 'percent', label: i18n.t('page.variables.measure.percent') },
+        { value: 'other', label: i18n.t('page.variables.measure.other') },
       ];
 
       const refreshVariableList = async (selectedName?: string) => {
+        const bodyElBefore = document.querySelector('.vars-table__body') as HTMLElement | null;
+        const prevScrollTop = bodyElBefore?.scrollTop ?? 0;
         try {
           const metaPayload: unknown = await ipcRenderer.invoke('get-variable-metadata');
           const variables = normalizeVariableMetadata(metaPayload);
           if (variables.length) {
             updateVariableCache(variables);
             renderVariableTable(variables);
+            const bodyElAfter = document.querySelector('.vars-table__body') as HTMLElement | null;
+            if (bodyElAfter) bodyElAfter.scrollTop = prevScrollTop;
             if (selectedName) {
               datasetSelectionKind = 'variable';
               datasetSelectedVariable = selectedName;
@@ -545,6 +571,11 @@ export function mountAriaTree(
             const apply = async () => {
               const next = String(typeSelect.value ?? '').trim();
               if (!next) return;
+              try {
+                if (isDocTabActive()) {
+                  coms.send('docPatchVarType', { varName: originalName, type: next });
+                }
+              } catch {}
               const r = await applyVarPatch(originalName, { type: next });
               if (r.ok) void refreshVariableList(r.name);
             };
@@ -554,14 +585,64 @@ export function mountAriaTree(
           if (measureSelect) {
             const apply = async () => {
               const next = String(measureSelect.value ?? '').trim();
+              try {
+                if (isDocTabActive()) {
+                  coms.send('docPatchVarNature', { varName: originalName, nature: next });
+                }
+              } catch {}
               const r = await applyVarPatch(originalName, { measure: next });
-              if (r.ok) void refreshVariableList(r.name);
+              if (!r.ok) return;
+              const nextName = r.name || originalName;
+              // Avoid full table reload for measure edits; patch row/cache in place.
+              try {
+                const nextMeasure = next.toLowerCase();
+                if (measureSelect.value !== nextMeasure) measureSelect.value = nextMeasure;
+                if (cachedVariableMetadata) {
+                  const idx = cachedVariableMetadata.findIndex((x) => x.name === nextName || x.name === originalName);
+                  if (idx >= 0) {
+                    cachedVariableMetadata[idx] = { ...cachedVariableMetadata[idx], measure: nextMeasure, name: nextName };
+                    renderState.cachedVariableMetadataGlobal = [...cachedVariableMetadata];
+                  }
+                }
+              } catch {}
+              // Reconcile from backend for this row only.
+              try {
+                const one = await ipcRenderer.invoke('get-variable-meta-one', nextName);
+                const normalized = normalizeVariableMetadata(one ? [one] : []);
+                const meta = normalized.length ? normalized[0] : null;
+                if (meta) {
+                  if (measureSelect.value !== String(meta.measure ?? '')) {
+                    measureSelect.value = String(meta.measure ?? '');
+                  }
+                  if (cachedVariableMetadata) {
+                    const idx = cachedVariableMetadata.findIndex((x) => x.name === nextName || x.name === originalName);
+                    if (idx >= 0) {
+                      cachedVariableMetadata[idx] = { ...cachedVariableMetadata[idx], ...meta };
+                      renderState.cachedVariableMetadataGlobal = [...cachedVariableMetadata];
+                    }
+                  }
+                }
+              } catch {}
             };
             measureSelect.addEventListener('change', () => { void apply(); });
           }
 
           const wireIntField = (input: HTMLInputElement | null, key: 'width' | 'decimals') => {
             if (!input) return;
+            if (key === 'width') {
+              let patchTimer: any = null;
+              const scheduleDocPatch = () => {
+                try {
+                  if (!isDocTabActive()) return;
+                  if (renderState.datasetSelectionKindGlobal !== 'variable' || renderState.datasetSelectedVariableGlobal !== originalName) return;
+                  if (patchTimer) clearTimeout(patchTimer);
+                  patchTimer = setTimeout(() => {
+                    try { coms.send('docPatchVarWidth', { varName: originalName, width: String(input.value ?? '') }); } catch {}
+                  }, 40);
+                } catch {}
+              };
+              input.addEventListener('input', () => scheduleDocPatch());
+            }
             // Fast UI sync: while typing Decimals, mirror into Documentation var@dcml
             // (no backend roundtrip). Backend commit still happens on blur/change.
             if (key === 'decimals') {
@@ -627,6 +708,124 @@ export function mountAriaTree(
           }
         } catch {}
       });
+      // Progressive hydration: if user scrolls fast and visible rows still show placeholder/incomplete
+      // metadata, trigger a throttled refresh immediately.
+      try {
+        let visibleProbeTimer: any = null;
+        let visibleProbeInFlight = false;
+        let pauseVisibleProbeUntil = 0;
+        const visibleProbeBatchSize = 20;
+        const attemptedOneShot = new Set<string>();
+        const inFlightOneShot = new Set<string>();
+        const parseNumberCell = (row: HTMLElement, col: 'width' | 'decimals'): string => {
+          const input = row.querySelector(`.vars-table__cell[data-column="${col}"] input`) as HTMLInputElement | null;
+          return String(input?.value ?? '').trim();
+        };
+        const patchRowFromMeta = (row: HTMLElement, meta: VariableMeta) => {
+          const setInput = (col: string, value: string) => {
+            const input = row.querySelector(`.vars-table__cell[data-column="${col}"] input`) as HTMLInputElement | null;
+            if (!input) return;
+            input.value = value;
+          };
+          const setSelect = (col: string, value: string) => {
+            const sel = row.querySelector(`.vars-table__cell[data-column="${col}"] select`) as HTMLSelectElement | null;
+            if (!sel) return;
+            const raw = String(value ?? '').trim();
+            if (!raw) return;
+            const target = raw.toLowerCase();
+            const opt = Array.from(sel.options).find((o) => String(o.value || '').trim().toLowerCase() === target);
+            if (opt && sel.value !== opt.value) sel.value = opt.value;
+          };
+          if (typeof meta.name === 'string' && meta.name) row.dataset.varName = meta.name;
+          if (typeof meta.label === 'string') setInput('label', meta.label);
+          if (typeof meta.type === 'string') setSelect('type', meta.type);
+          if (meta.width !== undefined && meta.width !== null) setInput('width', String(meta.width));
+          if (meta.decimals !== undefined && meta.decimals !== null) setInput('decimals', String(meta.decimals));
+          if (typeof meta.measure === 'string') setSelect('measure', meta.measure);
+        };
+        const isVisibleRowIncomplete = (row: HTMLElement): boolean => {
+          const typeSel = row.querySelector('.vars-table__cell[data-column="type"] select') as HTMLSelectElement | null;
+          if (!typeSel) return true;
+          const t = String(typeSel.value ?? '').trim();
+          if (!t) return true;
+          const isString = t.toLowerCase() === 'string';
+          const width = parseNumberCell(row, 'width');
+          const decimals = parseNumberCell(row, 'decimals');
+          if (!width) return true;
+          if (!isString && !decimals) return true;
+          return false;
+        };
+        const probeVisibleRows = async () => {
+          if (visibleProbeInFlight) return;
+          if (Date.now() < pauseVisibleProbeUntil) return;
+          const viewportTop = body.scrollTop;
+          const viewportBottom = viewportTop + body.clientHeight;
+          const rows = Array.from(body.querySelectorAll<HTMLElement>('.vars-table__row'));
+          const targets: Array<{ row: HTMLElement; name: string }> = [];
+          for (const row of rows) {
+            const top = row.offsetTop;
+            const bottom = top + row.offsetHeight;
+            const visible = bottom > viewportTop && top < viewportBottom;
+            if (!visible) continue;
+            const name = String(row.dataset.varName ?? '').trim();
+            if (!name) continue;
+            if (isVisibleRowIncomplete(row) && !attemptedOneShot.has(name) && !inFlightOneShot.has(name)) {
+              targets.push({ row, name });
+            }
+          }
+          if (!targets.length) return;
+          visibleProbeInFlight = true;
+          let processed = 0;
+          try {
+            const batch = targets.slice(0, visibleProbeBatchSize);
+            for (const { row, name } of batch) {
+              inFlightOneShot.add(name);
+              try {
+                const one = await ipcRenderer.invoke('get-variable-meta-one', name);
+                const normalized = normalizeVariableMetadata(one ? [one] : []);
+                const meta = normalized.length ? normalized[0] : null;
+                if (!meta) continue;
+                patchRowFromMeta(row, meta);
+                if (cachedVariableMetadata) {
+                  const idx = cachedVariableMetadata.findIndex((x) => x.name === name);
+                  if (idx >= 0) cachedVariableMetadata[idx] = { ...cachedVariableMetadata[idx], ...meta };
+                  renderState.cachedVariableMetadataGlobal = [...cachedVariableMetadata];
+                }
+                processed += 1;
+                attemptedOneShot.add(name);
+              } catch {
+                // Leave for retry on next probe if needed.
+              } finally {
+                inFlightOneShot.delete(name);
+              }
+            }
+          } finally {
+            visibleProbeInFlight = false;
+            // Drain viewport progressively even without additional user scroll events.
+            if (processed > 0) {
+              setTimeout(() => { void probeVisibleRows(); }, 40);
+            }
+          }
+        };
+        const scheduleVisibleProbe = () => {
+          if (visibleProbeTimer) clearTimeout(visibleProbeTimer);
+          visibleProbeTimer = setTimeout(() => { void probeVisibleRows(); }, 90);
+        };
+        body.addEventListener('scroll', () => scheduleVisibleProbe());
+        requestAnimationFrame(() => scheduleVisibleProbe());
+
+        // Deprioritize visible-row hydration immediately after explicit variable selection,
+        // so describe-variable (labels + stats/frequencies) is not delayed behind one-shot reads.
+        try {
+          body.addEventListener('click', (event) => {
+            const target = event.target as HTMLElement | null;
+            if (!target) return;
+            const row = target.closest('.vars-table__row') as HTMLElement | null;
+            if (!row) return;
+            pauseVisibleProbeUntil = Date.now() + 1500;
+          }, true);
+        } catch {}
+      } catch {}
     }
 
     table.appendChild(body);
@@ -845,13 +1044,9 @@ export function mountAriaTree(
       const runner = (async () => {
         if (withCover) renderState.setDatasetLoading(true);
         try {
-          const metaPayload: unknown = await ipcRenderer.invoke('get-variable-metadata');
-          let variables = normalizeVariableMetadata(metaPayload);
-          if (!variables.length) {
-            const names: unknown = await ipcRenderer.invoke('get-variable-names');
-            const arr = Array.isArray(names) ? (names as string[]) : [];
-            variables = arr.map((name) => ({ name: String(name) }));
-          }
+          const names: unknown = await ipcRenderer.invoke('get-variable-names');
+          const arr = Array.isArray(names) ? (names as string[]) : [];
+          const variables = arr.map((name) => ({ name: String(name) }));
           varsLoaded = true;
           populateVarsHost(variables);
           persistTreeState();

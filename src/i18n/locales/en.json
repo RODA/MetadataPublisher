@@ -140,6 +140,8 @@
   "page.variables.measure.ordinal": "Ordinal",
   "page.variables.measure.interval": "Interval",
   "page.variables.measure.ratio": "Ratio",
+  "page.variables.measure.percent": "Percent",
+  "page.variables.measure.other": "Other",
   "page.variables.weight": "Weight",
   "page.variables.none": "No variables available.",
   "page.stats.selectVariable": "Select a variable to view statistics.",
