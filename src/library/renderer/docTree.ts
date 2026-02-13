@@ -75,15 +75,32 @@ const allowedChildrenOrderFor = (parentName: string): string[] => {
 };
 
 const canonicalVarChildOrder = (): string[] => [
+  'location',
   'labl',
+  'imputation',
+  'security',
+  'embargo',
+  'respUnit',
+  'anlysUnit',
   'qstn',
   'valrng',
+  'invalrng',
+  'undocCod',
+  'universe',
+  'TotlResp',
   'sumStat',
   'txt',
-  'concept',
+  'stdCatgry',
+  'catgryGrp',
   'catgry',
-  'invalrng',
+  'codInstr',
+  'verStmt',
+  'concept',
+  'derivation',
   'varFormat',
+  'geoMap',
+  'catLevel',
+  'notes',
 ];
 
 const mergeWithTemplate = (actual: DT.DocTreeNode, template: DT.DocTreeNode): DT.DocTreeNode => {
@@ -114,11 +131,11 @@ const mergeWithTemplate = (actual: DT.DocTreeNode, template: DT.DocTreeNode): DT
     return i >= 0 ? i : Number.POSITIVE_INFINITY;
   };
 
-  // Keep actual XML order untouched; only recurse where we have a template for that node.
+  // Recurse all children; when there is no explicit template for a child,
+  // still normalize its descendants using the DDI metadata order.
   const mergedChildren: DT.DocTreeNode[] = actualChildren.map((child) => {
     const tc = templateByNorm.get(normalize(child.name));
-    if (!tc) return child;
-    return mergeWithTemplate(child, tc);
+    return mergeWithTemplate(child, tc ?? ({ name: String(child.name || ''), children: [] } as DT.DocTreeNode));
   });
 
   // Insert missing placeholders in template order relative to existing children.
@@ -141,7 +158,18 @@ const mergeWithTemplate = (actual: DT.DocTreeNode, template: DT.DocTreeNode): DT
     mergedChildren.splice(insertAt, 0, ph);
   });
 
-  out.children = mergedChildren;
+  if (orderList.length) {
+    // Stable schema-order sort: preserve relative order among same-ranked elements.
+    const keyed = mergedChildren.map((c, i) => ({
+      node: c,
+      i,
+      rank: orderPos(String(c?.name || '')),
+    }));
+    keyed.sort((a, b) => (a.rank - b.rank) || (a.i - b.i));
+    out.children = keyed.map((k) => k.node);
+  } else {
+    out.children = mergedChildren;
+  }
   return out;
 };
 
