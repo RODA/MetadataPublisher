@@ -72,14 +72,14 @@ function loadFromCache(expectedSig: string): JsonValue | DDIBundle | null {
             } catch {
                 // optional file; ignore if missing for backward compatibility
             }
-            try {
-                console.log(`[DDITreeCache] Loaded cached tree+elements${globalAttributes ? '+global_attributes' : ''} from: ${cacheDir()}`);
-            } catch {}
+            // try {
+            //     console.log(`[DDITreeCache] Loaded cached tree+elements${globalAttributes ? '+global_attributes' : ''} from: ${cacheDir()}`);
+            // } catch {}
             return { tree: parsedTree, elements, global_attributes: globalAttributes } as DDIBundle;
         } catch {
             // no elements file – return only tree for backward compatibility
         }
-        try { console.log(`[DDITreeCache] Loaded cached tree from: ${treePath()}`); } catch {}
+        // try { console.log(`[DDITreeCache] Loaded cached tree from: ${treePath()}`); } catch {}
         return parsedTree;
     } catch {
         return null;
@@ -102,20 +102,20 @@ function saveToCache(sig: string, payload: JsonValue | DDIBundle) {
         }
         const meta: Meta = { signature: sig, createdAt: new Date().toISOString() };
         fs.writeFileSync(metaPath(), JSON.stringify(meta, null, 2), 'utf8');
-        try {
-            if (isBundle(payload)) {
-                console.log(`[DDITreeCache] Saved tree to: ${treePath()}`);
-                console.log(`[DDITreeCache] Saved elements to: ${elementsPath()}`);
-                try {
-                    if ((payload as DDIBundle).global_attributes !== undefined) {
-                        console.log(`[DDITreeCache] Saved global_attributes to: ${globalAttributesPath()}`);
-                    }
-                } catch {}
-            } else {
-                console.log(`[DDITreeCache] Saved tree to: ${treePath()}`);
-            }
-            console.log(`[DDITreeCache] Wrote metadata to: ${metaPath()}`);
-        } catch {}
+        // try {
+        //     if (isBundle(payload)) {
+        //         console.log(`[DDITreeCache] Saved tree to: ${treePath()}`);
+        //         console.log(`[DDITreeCache] Saved elements to: ${elementsPath()}`);
+        //         try {
+        //             if ((payload as DDIBundle).global_attributes !== undefined) {
+        //                 console.log(`[DDITreeCache] Saved global_attributes to: ${globalAttributesPath()}`);
+        //             }
+        //         } catch {}
+        //     } else {
+        //         console.log(`[DDITreeCache] Saved tree to: ${treePath()}`);
+        //     }
+        //     console.log(`[DDITreeCache] Wrote metadata to: ${metaPath()}`);
+        // } catch {}
     } catch {
         // best-effort: ignore write failures
     }

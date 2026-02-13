@@ -9,13 +9,13 @@ import { parseRunResult } from './rUtils';
 
 const development = process.env.NODE_ENV === 'development';
 const webrDebug = development || process.env.MP_WEBR_DEBUG === '1';
-const timingLogs = process.env.MP_TIMING_LOGS === '1' || development;
+const timingLogs = false; // process.env.MP_TIMING_LOGS === '1' || development;
 const tnow = () => Date.now();
 const timingLog = (label: string, details?: Record<string, unknown>) => {
     if (!timingLogs) return;
     try {
-        if (details) console.log(`[Timing] ${label}`, details);
-        else console.log(`[Timing] ${label}`);
+        // if (details) console.log(`[Timing] ${label}`, details);
+        // else console.log(`[Timing] ${label}`);
     } catch {}
 };
 
