@@ -699,10 +699,8 @@ export const deriveVarSignalsFromVarXmlJs = (xml: string): VarSignalPayload | nu
         const miss = String(cg.attributes?.missing ?? '').trim().toUpperCase() === 'Y';
         categories.push({ value: rawVal, label: lab, missing: miss });
     });
-    categories.sort((a, b) => (a.value.localeCompare(b.value) || a.label.localeCompare(b.label)));
-
     const missingValues = categories.filter((c) => c.missing).map((c) => c.value);
-    const missing_values = missingValues.length ? Array.from(new Set(missingValues)).sort() : null;
+    const missing_values = missingValues.length ? Array.from(new Set(missingValues)) : null;
 
     let missing_range: { min: string; max: string } | null = null;
     const invalrng = getFirstChildByName(root, 'invalrng');

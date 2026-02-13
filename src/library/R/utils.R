@@ -1121,7 +1121,6 @@ env$describe_variable <- function(name, wt = NULL) {
     # on.exit(sink())
 
     # sink("~/log.txt")
-
     if (!exists("dataset", envir = .GlobalEnv)) {
         cb <- get_loaded_codebook()
         vars <- as_children_list(DDIwR::getChildren("dataDscr/var", from = cb))
@@ -1277,13 +1276,42 @@ env$describe_variable <- function(name, wt = NULL) {
         , possible_weight = FALSE
     )
 
-    labels <- attr(variable, "labels", exact = TRUE)
+    labels_attr <- attr(variable, "labels", exact = TRUE)
+
+    tc_labels <- admisc::tryCatchWEM(labels(variable), capture = TRUE)
+    labels_fun <- if (is.null(tc_labels$error)) tc_labels$value else NULL
+
+    # Prefer the raw declared attribute order, which preserves user/XML order.
+    labels <- labels_attr
+    if (is.null(labels) || length(labels) == 0) {
+        if (!is.null(labels_fun) && length(labels_fun) > 0) {
+            labels <- labels_fun
+        }
+    }
 
     if (length(labels) > 0) {
-        result$categories <- list(
-            values = unname(labels)
-            , labels = names(labels)
-        )
+        if (is.data.frame(labels)) {
+            # Keep row order exactly as provided by labels().
+            vals_col <- NULL
+            labs_col <- NULL
+            nms <- tolower(names(labels))
+            if (is.element("value", nms)) vals_col <- labels[[which(nms == "value")[1]]]
+            if (is.element("values", nms)) vals_col <- labels[[which(nms == "values")[1]]]
+            if (is.element("label", nms)) labs_col <- labels[[which(nms == "label")[1]]]
+            if (is.element("labels", nms)) labs_col <- labels[[which(nms == "labels")[1]]]
+            if (is.null(vals_col) && ncol(labels) >= 1) vals_col <- labels[[1]]
+            if (is.null(labs_col) && ncol(labels) >= 2) labs_col <- labels[[2]]
+            vals_out <- as.character(unname(vals_col))
+            labs_out <- as.character(unname(labs_col))
+            result$categories <- list(values = vals_out, labels = labs_out)
+        } else {
+            vals_out <- as.character(unname(labels))
+            labs_out <- as.character(names(labels))
+            result$categories <- list(
+                values = vals_out,
+                labels = labs_out
+            )
+        }
     }
 
     if (is.element("categorical", typesplit)) {

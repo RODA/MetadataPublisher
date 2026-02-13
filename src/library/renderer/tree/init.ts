@@ -2461,6 +2461,17 @@ export const initTree: InitTree = () => {
         rootNode.mp.attrs.nature = true;
       }
 
+      // Update the visible root var label immediately (keeps UI in sync while typing/changing).
+      try {
+        const fmt = renderState.docTreeContext?.formatElementLabel
+          ? renderState.docTreeContext.formatElementLabel
+          : ((n: string) => String(n));
+        const rootLabelEl = document.querySelector(
+          '#docTreeArea .tree__item[data-doc-path=""] > .tree__row .tree__label-text'
+        ) as HTMLElement | null;
+        if (rootLabelEl) rootLabelEl.textContent = formatDocTreeNodeLabel(rootNode, fmt);
+      } catch {}
+
       // Patch docMeta attribute field in-place (if rendered), but don't steal focus.
       try {
         const active = document.activeElement as Element | null;
@@ -2473,7 +2484,15 @@ export const initTree: InitTree = () => {
         );
         if (!editingThis) {
           const el = document.querySelector('#docMetaTop [data-attr-name="nature"]') as (HTMLInputElement | HTMLTextAreaElement | HTMLSelectElement | null);
-          if (el) (el as any).value = nextNature;
+          if (el) {
+            (el as any).value = nextNature;
+          } else {
+            // If the current docMeta panel does not yet show var attributes, re-render it.
+            const selName = getDocSelectedElementName();
+            const selPath = getDocSelectedPath();
+            const isVarRootSelected = !!selName && normalizeName(String(selName || '')).toLowerCase() === 'var' && (!selPath || selPath.length === 0);
+            if (isVarRootSelected) renderDocMeta(selName);
+          }
         }
       } catch {}
     } catch {}

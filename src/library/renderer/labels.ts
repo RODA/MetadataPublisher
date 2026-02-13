@@ -86,8 +86,7 @@ export const renderLabelsArea: RenderLabelsArea = (
       isMissing: isMissingValue(valueStr),
     });
   }
-  // Preserve the order as provided by the codebook XML (<catgry> order).
-  // This keeps Labels-area consistent with the Documentation subtree 1:1.
+  // Render labels exactly in the order provided by the variable labels payload.
   const orderedRows = rowData;
   let tbody: HTMLTableSectionElement | null = null;
   let table: HTMLTableElement | null = null;
