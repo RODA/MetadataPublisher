@@ -19,6 +19,20 @@ import { applyCodebookCommandJs, applyCommandToVarXmlJs, applyVariableMetaPatchT
 
 app.setName('MetadataPublisher');
 
+// Suppress noisy DevTools protocol Autofill warnings printed by Chromium/Electron.
+// These are unrelated to app behavior and appear when DevTools are open.
+app.on('web-contents-created', (_event, contents) => {
+    contents.on('console-message', (event, _level, message, _line, sourceId) => {
+        const fromDevTools = typeof sourceId === 'string' && sourceId.startsWith('devtools://');
+        const isAutofillNoise =
+            typeof message === 'string' &&
+            (message.includes('Autofill.enable') || message.includes('Autofill.setAddresses'));
+        if (fromDevTools && isAutofillNoise) {
+            event.preventDefault();
+        }
+    });
+});
+
 
 let mainWindow: BrowserWindow;
 let pickerWindow: BrowserWindow | null = null;
@@ -1055,6 +1069,7 @@ function buildMainMenuTemplate(): MenuItemConstructorOptions[] {
                     // Clear current loaded codebook and notify renderers to reset UI to initial screen.
                     cdb.setLoadedCodebook(null);
                     try { cdb.setLoadedCodebookSourcePath(null); } catch {}
+                    try { cdb.setLoadedCodebookExportHintPath(null); } catch {}
                     try { cdb.setLoadedCodebookImportSource('unknown'); } catch {}
                     try { cdb.setVarXmlIndex(null); } catch {}
                     try { cdb.setShadowXmlPath(null); } catch {}

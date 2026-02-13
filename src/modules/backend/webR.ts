@@ -24,8 +24,23 @@ let webRInitPromise: Promise<void> | null = null;
 let webRInitialized = false;
 let workerPathPatched = false;
 let webRCtor: any = null;
+let backendOpQueue: Promise<void> = Promise.resolve();
 
 type WebR = any;
+
+const enqueueBackendOp = async <T>(task: () => Promise<T>): Promise<T> => {
+    const prev = backendOpQueue;
+    let release!: () => void;
+    backendOpQueue = new Promise<void>((resolve) => {
+        release = resolve;
+    });
+    await prev.catch(() => {});
+    try {
+        return await task();
+    } finally {
+        try { release(); } catch {}
+    }
+};
 
 const patchNodeWorkerPath = () => {
     if (workerPathPatched) return;
@@ -143,30 +158,32 @@ const getWebR = (): WebR => {
 };
 
 const mount = async (obj: { what: string; where: string }): Promise<void> => {
-    const webR = getWebR();
-    try {
-        await webR.FS.unmount(obj.where);
-    } catch (error) {
+    await enqueueBackendOp(async () => {
+        const webR = getWebR();
         try {
-            await webR.FS.mkdir(obj.where);
+            await webR.FS.unmount(obj.where);
+        } catch (error) {
+            try {
+                await webR.FS.mkdir(obj.where);
+            } catch (error) {
+                const errorMessage = error instanceof Error ? error.message : String(error);
+                dialog.showErrorBox('Failed to make ' + obj.where, errorMessage);
+                throw error;
+            }
+        }
+
+        try {
+            await webR.FS.mount(
+                'NODEFS',
+                { root: obj.what },
+                obj.where
+            );
         } catch (error) {
             const errorMessage = error instanceof Error ? error.message : String(error);
-            dialog.showErrorBox('Failed to make ' + obj.where, errorMessage);
+            dialog.showErrorBox('Failed to mount ' + obj.what + ' to ' + obj.where, errorMessage);
             throw error;
         }
-    }
-
-    try {
-        await webR.FS.mount(
-            'NODEFS',
-            { root: obj.what },
-            obj.where
-        );
-    } catch (error) {
-        const errorMessage = error instanceof Error ? error.message : String(error);
-        dialog.showErrorBox('Failed to mount ' + obj.what + ' to ' + obj.where, errorMessage);
-        throw error;
-    }
+    });
 };
 
 const initWebR = async (): Promise<void> => {
@@ -248,12 +265,14 @@ const ensureReady = async (): Promise<'ready' | 'refused'> => {
 };
 
 const run = async (cmd: string, opts?: BackendRunOptions): Promise<BackendRunResult> => {
-    await ensureReady();
-    const returnFlag = opts?.returnValue === false ? 'FALSE' : 'TRUE';
-    const webR = getWebR();
-    // Use JSON encoding to safely embed arbitrary text as an R string literal.
-    const raw = await webR.evalRString(`run_cmd(${JSON.stringify(cmd)}, return = ${returnFlag})`);
-    return parseRunResult(raw);
+    return enqueueBackendOp(async () => {
+        await ensureReady();
+        const returnFlag = opts?.returnValue === false ? 'FALSE' : 'TRUE';
+        const webR = getWebR();
+        // Use JSON encoding to safely embed arbitrary text as an R string literal.
+        const raw = await webR.evalRString(`run_cmd(${JSON.stringify(cmd)}, return = ${returnFlag})`);
+        return parseRunResult(raw);
+    });
 };
 
 export const webRBackend: Backend = {

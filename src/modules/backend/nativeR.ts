@@ -218,6 +218,21 @@ let nativeRInitialized = false;
 let nativeNotFoundNotified = false;
 let nativeMissingPackagesNotified = false;
 let nativeInitFailedNotified = false;
+let backendRunQueue: Promise<void> = Promise.resolve();
+
+const enqueueBackendRun = async <T>(task: () => Promise<T>): Promise<T> => {
+    const prev = backendRunQueue;
+    let release!: () => void;
+    backendRunQueue = new Promise<void>((resolve) => {
+        release = resolve;
+    });
+    await prev.catch(() => {});
+    try {
+        return await task();
+    } finally {
+        try { release(); } catch {}
+    }
+};
 const runCmd = (cmd: string, opts?: BackendRunOptions): Promise<BackendRunResult> => {
     const returnFlag = opts?.returnValue === false ? 'FALSE' : 'TRUE';
     return nativeRWorker
@@ -362,11 +377,13 @@ const ensureReady = async (): Promise<BackendInitStatus> => {
 };
 
 const run = async (cmd: string, opts?: BackendRunOptions): Promise<BackendRunResult> => {
-    const init = await ensureReady();
-    if (init !== 'ready') {
-        return { ok: false, error: 'Backend not ready' };
-    }
-    return runCmd(cmd, opts);
+    return enqueueBackendRun(async () => {
+        const init = await ensureReady();
+        if (init !== 'ready') {
+            return { ok: false, error: 'Backend not ready' };
+        }
+        return runCmd(cmd, opts);
+    });
 };
 
 export const nativeBackend: Backend = {

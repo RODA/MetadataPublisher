@@ -70,7 +70,13 @@ export type GetDDIElement = (name: string) => ElementIndexEntry | null;
 /* codebookActions */
 export type DecodeDDIBundle = (value: unknown) => DDIBundle | null;
 export type DecodeStringArray = (value: unknown) => string[];
-export type LoadCodebook = (backend: Backend, hostFilePath: string) => Promise<JsonValue | null>;
+export type LoadCodebook = (
+    backend: Backend,
+    hostFilePath: string,
+    opts?: {
+        onStage?: (stage: 'loading-ddiwr' | 'loading-file') => void;
+    }
+) => Promise<JsonValue | null>;
 export type LoadDDIBundle = (backend: Backend) => Promise<DDIBundle | null>;
 export type ListVariableNames = (backend: Backend) => Promise<string[]>;
 export type ListVariableMetadata = (backend: Backend) => Promise<unknown[]>;

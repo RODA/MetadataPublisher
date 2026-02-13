@@ -50,9 +50,7 @@ export const spliceTopLevelSection = (params: {
     const range = findSectionRange(xml, section);
     const rootPrefix = findPrefix(xml, 'codeBook');
     const prefix = range?.prefix || rootPrefix || '';
-    const content = prefixXmlFragment(String(params.sectionXml || '').trim(), prefix);
-
-    const fragment = nl + content + nl;
+    const content = prefixXmlFragment(String(params.sectionXml || '').trimEnd(), prefix);
 
     if (range) {
         return xml.slice(0, range.start) + content + xml.slice(range.end);
@@ -66,17 +64,24 @@ export const spliceTopLevelSection = (params: {
         const reNext = new RegExp(`<\\s*(?:[A-Za-z0-9_.-]+:)?${next}\\b`, 'i');
         const m = reNext.exec(xml);
         if (m && typeof m.index === 'number') {
-            return insertAt(xml, m.index, fragment);
+            const pos = m.index;
+            const hasNlBefore = pos > 0 && (xml[pos - 1] === '\n');
+            const hasNlAfter = pos < xml.length && (xml[pos] === '\n');
+            const fragment = `${hasNlBefore ? '' : nl}${content}${hasNlAfter ? '' : nl}`;
+            return insertAt(xml, pos, fragment);
         }
     }
 
     const reClose = new RegExp(`</\\s*(?:[A-Za-z0-9_.-]+:)?codeBook\\s*>`, 'i');
     const mClose = reClose.exec(xml);
     if (mClose && typeof mClose.index === 'number') {
-        return insertAt(xml, mClose.index, fragment);
+        const pos = mClose.index;
+        const hasNlBefore = pos > 0 && (xml[pos - 1] === '\n');
+        const hasNlAfter = pos < xml.length && (xml[pos] === '\n');
+        const fragment = `${hasNlBefore ? '' : nl}${content}${hasNlAfter ? '' : nl}`;
+        return insertAt(xml, pos, fragment);
     }
 
     // Fallback: append.
-    return xml + fragment;
+    return xml + nl + content + nl;
 };
-

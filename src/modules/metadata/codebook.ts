@@ -10,6 +10,7 @@ let ddiChildOrder: Map<string, string[]> = new Map();
 let loadedCodebook: JsonValue | null = null;
 let monolang = false;
 let loadedCodebookSourcePath: string | null = null;
+let loadedCodebookExportHintPath: string | null = null;
 let loadedCodebookImportSource: 'menu' | 'dragdrop' | 'unknown' = 'unknown';
 let varXmlIndex: VarXmlIndex | null = null;
 let shadowXmlPath: string | null = null;
@@ -29,6 +30,12 @@ export const setLoadedCodebookSourcePath = (path: string | null) => {
 };
 
 export const getLoadedCodebookSourcePath = () => loadedCodebookSourcePath;
+
+export const setLoadedCodebookExportHintPath = (path: string | null) => {
+    loadedCodebookExportHintPath = (typeof path === 'string' && path) ? path : null;
+};
+
+export const getLoadedCodebookExportHintPath = () => loadedCodebookExportHintPath;
 
 export const setLoadedCodebookImportSource = (source: 'menu' | 'dragdrop' | 'unknown') => {
     loadedCodebookImportSource = source || 'unknown';

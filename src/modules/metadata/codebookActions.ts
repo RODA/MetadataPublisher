@@ -9,7 +9,7 @@ import { ensureBackendReady, runOrThrow } from '../backend/helpers';
 import { escapeForR } from '../backend/rUtils';
 import { SUPPORTED_CODEBOOK_EXTENSIONS } from './codebook.constants';
 import type { DDIBundle, JsonValue } from './dditree.types';
-import { getLoadedCodebook, getLoadedCodebookImportSource, getMonolang, setCodebookDirty, setLoadedCodebook, setLoadedCodebookImportSource } from './codebook';
+import { getDDIElement, getLoadedCodebook, getLoadedCodebookExportHintPath, getLoadedCodebookImportSource, getMonolang, setCodebookDirty, setLoadedCodebook, setLoadedCodebookExportHintPath, setLoadedCodebookImportSource } from './codebook';
 import {
     clearVarXmlOverrides,
     getAllVarXmlOverrides,
@@ -37,6 +37,78 @@ const timingLog = (label: string, details?: Record<string, unknown>) => {
         // else console.log(`[Timing] ${label}`);
     } catch {}
 };
+
+let ddiwrPrewarmDone = false;
+let ddiwrPrewarmPromise: Promise<void> | null = null;
+
+const ensureDdiwrWarm = async (backend: any): Promise<void> => {
+    if (ddiwrPrewarmDone) return;
+    if (ddiwrPrewarmPromise) {
+        await ddiwrPrewarmPromise;
+        return;
+    }
+    ddiwrPrewarmPromise = (async () => {
+        try {
+            // Namespace touch only; warms package loading without changing state.
+            await runOrThrow(backend, 'invisible(DDIwR::getEnv())', { returnValue: false });
+            ddiwrPrewarmDone = true;
+        } catch {
+            // Keep lazy behavior; foreign load will still attempt and surface errors if needed.
+        } finally {
+            ddiwrPrewarmPromise = null;
+        }
+    })();
+    await ddiwrPrewarmPromise;
+};
+
+const scheduleDdiwrPrewarmWhenIdle = (backend: any) => {
+    if (ddiwrPrewarmDone || ddiwrPrewarmPromise) return;
+    const attempt = () => {
+        if (ddiwrPrewarmDone || ddiwrPrewarmPromise) return;
+        // Delay until the user is not actively interacting with the UI.
+        if (isUserActive(1800)) {
+            setTimeout(attempt, 1200);
+            return;
+        }
+        void ensureDdiwrWarm(backend);
+    };
+    setTimeout(attempt, 1200);
+};
+
+const convertForeignInputToXml = async (
+    backend: any,
+    hostSourcePath: string
+): Promise<string> => {
+    const src = String(hostSourcePath || '');
+    if (!src) throw new Error('Missing source path.');
+    const base = path.basename(src, path.extname(src) || undefined).replace(/[^\w.-]+/g, '_') || 'import';
+    const stamp = new Date().toISOString().replace(/[:.]/g, '-');
+    const outDir = path.join(app.getPath('userData'), 'imports');
+    const outHostPath = path.join(outDir, `${base}.${stamp}.converted.xml`);
+    await fs.promises.mkdir(outDir, { recursive: true });
+
+    let fromForR = src;
+    let toForR = outHostPath;
+    if (backend?.capabilities?.supportsHostMounts && typeof backend.mount === 'function') {
+        const srcDir = path.dirname(src);
+        const srcName = path.basename(src);
+        const outDirHost = path.dirname(outHostPath);
+        const outName = path.basename(outHostPath);
+        await backend.mount({ what: srcDir, where: '/hostin' });
+        await backend.mount({ what: outDirHost, where: '/hostout' });
+        fromForR = `/hostin/${srcName}`;
+        toForR = `/hostout/${outName}`;
+    }
+
+    await runOrThrow(
+        backend,
+        `DDIwR::convert("${escapeForR(fromForR)}", to = "${escapeForR(toForR)}")`,
+        { returnValue: false }
+    );
+    return outHostPath;
+};
+
+const escapeRegex = (s: string) => String(s).replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
 
 
 const extractEmbeddedDatasetBase64FromXml = async (xmlPath: string): Promise<string | null> => {
@@ -94,24 +166,305 @@ const upsertEmbeddedDatasetNoteInXml = (xml: string, b64: string): string => {
     };
 
     const fileDscrRx = /<([A-Za-z0-9_.-]+:)?fileDscr\b[\s\S]*?<\/(?:[A-Za-z0-9_.-]+:)?fileDscr\s*>/i;
-    const m = xml.match(fileDscrRx);
+    const m = fileDscrRx.exec(xml);
     if (!m || !m[0]) return xml;
 
     const fileDscrBlock = m[0];
+    const matchIndex = typeof m.index === 'number' ? m.index : xml.indexOf(fileDscrBlock);
     const open = fileDscrBlock.match(/^<([A-Za-z0-9_.-]+:)?fileDscr\b[\s\S]*?>/i)?.[0];
     const pfx = open?.match(/^<([A-Za-z0-9_.-]+:)?fileDscr\b/i)?.[1] || '';
-    const fileIndent = (fileDscrBlock.match(/^[ \t]*/) || [''])[0];
+    const lineStart = matchIndex >= 0 ? (xml.lastIndexOf('\n', Math.max(0, matchIndex - 1)) + 1) : 0;
+    const fileIndent = xml.slice(lineStart, Math.max(lineStart, matchIndex)).replace(/\r/g, '');
     const noteIndent = `${fileIndent}  `;
     const payloadIndent = `${noteIndent}  `;
-    const closeRx = new RegExp(`</${pfx.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}fileDscr\\s*>`, 'i');
+    const closeTag = `${pfx.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}fileDscr`;
+    const closeLineRx = new RegExp(`(?:\\r?\\n)[ \\t]*</${closeTag}\\s*>`, 'i');
+    const closeTagRx = new RegExp(`</${closeTag}\\s*>`, 'i');
     const cleaned = cleanRawdataNotes(fileDscrBlock);
     const noteTag = [
         `${noteIndent}<${pfx}notes ID="rawdata" subject="R dataset, serialized gzip" level="file">`,
         `${payloadIndent}${payload}`,
         `${noteIndent}</${pfx}notes>`,
     ].join(eol);
-    const patchedBlock = cleaned.replace(closeRx, `${noteTag}${eol}${fileIndent}</${pfx}fileDscr>`);
-    return xml.replace(fileDscrBlock, patchedBlock);
+    const patchedBlock = closeLineRx.test(cleaned)
+        ? cleaned.replace(closeLineRx, `${eol}${noteTag}${eol}${fileIndent}</${pfx}fileDscr>`)
+        : cleaned.replace(closeTagRx, `${noteTag}${eol}${fileIndent}</${pfx}fileDscr>`);
+    return xml.slice(0, matchIndex) + patchedBlock + xml.slice(matchIndex + fileDscrBlock.length);
+};
+
+const inferCodebookPrefix = (xml: string): string => {
+    const m = xml.match(/<([A-Za-z0-9_.-]+:)?codeBook\b/i);
+    return m?.[1] || '';
+};
+
+const mapFileTypeFromPath = (sourcePath: string): string => {
+    const ext = path.extname(sourcePath || '').toLowerCase();
+    if (ext === '.sav') return 'SPSS';
+    if (ext === '.por') return 'SPSS Portable';
+    if (ext === '.dta') return 'Stata';
+    if (ext === '.sas7bdat') return 'SAS';
+    if (ext === '.xpt') return 'SAS Transport';
+    if (ext === '.rds') return 'R';
+    if (ext === '.xls' || ext === '.xlsx') return 'Excel';
+    if (ext === '.csv') return 'CSV';
+    if (ext === '.xml') return 'DDI XML';
+    return ext ? ext.replace(/^\./, '').toUpperCase() : 'Data file';
+};
+
+const nowStamp = (): { attr: string; text: string } => {
+    const d = new Date();
+    const pad = (n: number) => String(n).padStart(2, '0');
+    const attr = `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())} ${pad(d.getHours())}:${pad(d.getMinutes())}:${pad(d.getSeconds())}`;
+    const tz = (() => {
+        try {
+            const p = new Intl.DateTimeFormat(undefined, { timeZoneName: 'short' })
+                .formatToParts(d)
+                .find((x) => x.type === 'timeZoneName')?.value;
+            return p ? ` ${p}` : '';
+        } catch {
+            return '';
+        }
+    })();
+    return { attr, text: `${attr}${tz}` };
+};
+
+const upsertDocAndFileDescriptors = (
+    xml: string,
+    opts: { sourcePath: string; caseQnty?: number | null; varQnty?: number | null }
+): string => {
+    const pfx = inferCodebookPrefix(xml);
+    const eol = xml.includes('\r\n') ? '\r\n' : '\n';
+    const childIndent = '  ';
+    const inner = `${childIndent}  `;
+    const inner2 = `${inner}  `;
+    let out = xml;
+
+    // Ensure docDscr exists (DDIwR-like default block).
+    const hasDocDscr = new RegExp(`<${pfx.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}docDscr\\b`, 'i').test(out);
+    if (!hasDocDscr) {
+        const stamp = nowStamp();
+        const softwareVersion = app.getVersion ? app.getVersion() : 'unknown';
+        const doc = [
+            `${childIndent}<${pfx}docDscr>`,
+            `${inner}<${pfx}citation>`,
+            `${inner2}<${pfx}titlStmt>`,
+            `${inner2}  <${pfx}titl>Generic title</${pfx}titl>`,
+            `${inner2}  <${pfx}IDNo agency="default">S0000</${pfx}IDNo>`,
+            `${inner2}</${pfx}titlStmt>`,
+            `${inner2}<${pfx}prodStmt>`,
+            `${inner2}  <${pfx}prodDate date="${stamp.attr}">${stamp.text}</${pfx}prodDate>`,
+            `${inner2}  <${pfx}software version="${softwareVersion}">Metadata Publisher</${pfx}software>`,
+            `${inner2}</${pfx}prodStmt>`,
+            `${inner}</${pfx}citation>`,
+            `${childIndent}</${pfx}docDscr>`,
+        ].join(eol);
+        out = spliceTopLevelSection({
+            xml: out,
+            section: 'docDscr',
+            sectionXml: doc,
+            order: ['docDscr', 'stdyDscr', 'fileDscr', 'dataDscr', 'otherMat'],
+        });
+    }
+
+    // Ensure fileDscr exists with a basic fileTxt shell.
+    const hasFileDscr = new RegExp(`<${pfx.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}fileDscr\\b`, 'i').test(out);
+    if (!hasFileDscr) {
+        const base = path.basename(opts.sourcePath || '', path.extname(opts.sourcePath || '')) || 'data';
+        const fileType = mapFileTypeFromPath(opts.sourcePath);
+        const file = [
+            `${childIndent}<${pfx}fileDscr>`,
+            `${inner}<${pfx}fileTxt>`,
+            `${inner2}<${pfx}fileName>${base}</${pfx}fileName>`,
+            `${inner}</${pfx}fileTxt>`,
+            `${childIndent}</${pfx}fileDscr>`,
+        ].join(eol);
+        out = spliceTopLevelSection({
+            xml: out,
+            section: 'fileDscr',
+            sectionXml: file,
+            order: ['docDscr', 'stdyDscr', 'fileDscr', 'dataDscr', 'otherMat'],
+        });
+        // Continue, fileDscr now exists and will be enriched below.
+        void fileType;
+    }
+
+    // Patch fileDscr/fileTxt children without replacing full fileDscr content.
+    const fileDscrRx = new RegExp(`<${pfx.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}fileDscr\\b[\\s\\S]*?<\\/${pfx.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}fileDscr\\s*>`, 'i');
+    const m = out.match(fileDscrRx);
+    if (!m || !m[0]) return out;
+    let block = m[0];
+    const fileType = mapFileTypeFromPath(opts.sourcePath);
+    const base = path.basename(opts.sourcePath || '', path.extname(opts.sourcePath || '')) || 'data';
+    const caseQnty = Number.isFinite(Number(opts.caseQnty)) ? String(Number(opts.caseQnty)) : '';
+    const varQnty = Number.isFinite(Number(opts.varQnty)) ? String(Number(opts.varQnty)) : '';
+
+    // Ensure fileTxt exists.
+    const fileTxtRx = new RegExp(`<${pfx.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}fileTxt\\b[\\s\\S]*?<\\/${pfx.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}fileTxt\\s*>`, 'i');
+    if (!fileTxtRx.test(block)) {
+        block = block.replace(
+            new RegExp(`<\\/${pfx.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}fileDscr\\s*>`, 'i'),
+            `${inner}<${pfx}fileTxt>${eol}${inner2}<${pfx}fileName>${base}</${pfx}fileName>${eol}${inner}</${pfx}fileTxt>${eol}${childIndent}</${pfx}fileDscr>`
+        );
+    }
+
+    const txtMatch = block.match(fileTxtRx);
+    if (txtMatch && txtMatch[0]) {
+        let txt = txtMatch[0];
+        if (!new RegExp(`<${pfx.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}fileName\\b`, 'i').test(txt)) {
+            txt = txt.replace(
+                new RegExp(`^<${pfx.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}fileTxt\\b[^>]*>`, 'i'),
+                `$&${eol}${inner2}<${pfx}fileName>${base}</${pfx}fileName>`
+            );
+        }
+        if (!new RegExp(`<${pfx.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}fileType\\b`, 'i').test(txt)) {
+            txt = txt.replace(
+                new RegExp(`<\\/${pfx.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}fileTxt\\s*>`, 'i'),
+                `${eol}${inner2}<${pfx}fileType>${fileType}</${pfx}fileType>${eol}${inner}</${pfx}fileTxt>`
+            );
+        }
+        if (!new RegExp(`<${pfx.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}dimensns\\b`, 'i').test(txt) && (caseQnty || varQnty)) {
+            const dim = [
+                `${inner2}<${pfx}dimensns>`,
+                caseQnty ? `${inner2}  <${pfx}caseQnty>${caseQnty}</${pfx}caseQnty>` : '',
+                varQnty ? `${inner2}  <${pfx}varQnty>${varQnty}</${pfx}varQnty>` : '',
+                `${inner2}</${pfx}dimensns>`,
+            ].filter(Boolean).join(eol);
+            txt = txt.replace(
+                new RegExp(`<\\/${pfx.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}fileTxt\\s*>`, 'i'),
+                `${eol}${dim}${eol}${inner}</${pfx}fileTxt>`
+            );
+        }
+        block = block.replace(fileTxtRx, txt);
+    }
+
+    return out.replace(m[0], block);
+};
+
+const sortAttrsByDdi = (nodeName: string, attrs?: Record<string, unknown>): Record<string, unknown> | undefined => {
+    if (!attrs || !Object.keys(attrs).length) return undefined;
+    const known = (getDDIElement(nodeName)?.attributes || []).map((a) => String(a.name || ''));
+    const keys = Object.keys(attrs);
+    const sorted = [...keys].sort((a, b) => {
+        const ia = known.indexOf(a);
+        const ib = known.indexOf(b);
+        const ka = ia >= 0 ? ia : Number.MAX_SAFE_INTEGER;
+        const kb = ib >= 0 ? ib : Number.MAX_SAFE_INTEGER;
+        if (ka !== kb) return ka - kb;
+        return a.localeCompare(b);
+    });
+    const out: Record<string, unknown> = {};
+    for (const k of sorted) out[k] = attrs[k];
+    return out;
+};
+
+const createJsonNode = (
+    name: string,
+    value?: string,
+    attrs?: Record<string, unknown>,
+    children?: Array<Record<string, unknown>>
+): Record<string, unknown> => {
+    const node: Record<string, unknown> = { name };
+    const orderedAttrs = sortAttrsByDdi(name, attrs);
+    if (orderedAttrs && Object.keys(orderedAttrs).length) node.attributes = orderedAttrs;
+    if (typeof value === 'string') node.value = value;
+    if (Array.isArray(children) && children.length) node.children = children;
+    return node;
+};
+
+const ensureJsonChildren = (parent: Record<string, unknown>): Array<Record<string, unknown>> => {
+    const raw = parent.children;
+    if (Array.isArray(raw)) return raw as Array<Record<string, unknown>>;
+    const arr: Array<Record<string, unknown>> = [];
+    parent.children = arr;
+    return arr;
+};
+
+const findJsonChild = (parent: Record<string, unknown>, name: string): Record<string, unknown> | null => {
+    const kids = ensureJsonChildren(parent);
+    for (const k of kids) {
+        if (k && typeof k === 'object' && String((k as any).name || '') === name) return k;
+    }
+    return null;
+};
+
+const ensureJsonChild = (parent: Record<string, unknown>, name: string): Record<string, unknown> => {
+    const existing = findJsonChild(parent, name);
+    if (existing) return existing;
+    const node = createJsonNode(name);
+    ensureJsonChildren(parent).push(node);
+    return node;
+};
+
+const reorderChildrenByDdi = (parent: Record<string, unknown>) => {
+    const parentName = String(parent.name || '');
+    if (!parentName) return;
+    const kids = ensureJsonChildren(parent);
+    if (!kids.length) return;
+    const known = (getDDIElement(parentName)?.children || []).map((x) => String(x || ''));
+    if (!known.length) return;
+    const withPos = kids.map((k, i) => ({ k, i }));
+    withPos.sort((a, b) => {
+        const na = String((a.k as any)?.name || '');
+        const nb = String((b.k as any)?.name || '');
+        const ia = known.indexOf(na);
+        const ib = known.indexOf(nb);
+        const ka = ia >= 0 ? ia : Number.MAX_SAFE_INTEGER;
+        const kb = ib >= 0 ? ib : Number.MAX_SAFE_INTEGER;
+        if (ka !== kb) return ka - kb;
+        return a.i - b.i;
+    });
+    parent.children = withPos.map((x) => x.k);
+};
+
+const ensureForeignDescriptorsInCodebookTree = (
+    codebook: JsonValue,
+    opts: { sourcePath: string; caseQnty?: number | null; varQnty?: number | null }
+): JsonValue => {
+    const root = (codebook && typeof codebook === 'object') ? (codebook as Record<string, unknown>) : null;
+    if (!root) return codebook;
+    if (String(root.name || '') !== 'codeBook') return codebook;
+
+    const fileType = mapFileTypeFromPath(opts.sourcePath);
+    const base = path.basename(opts.sourcePath || '', path.extname(opts.sourcePath || '')) || 'data';
+    const softwareVersion = app.getVersion ? app.getVersion() : 'unknown';
+    const stamp = nowStamp();
+
+    const touched = new Set<Record<string, unknown>>();
+    const mark = (n: Record<string, unknown>) => { touched.add(n); return n; };
+
+    const docDscr = mark(ensureJsonChild(root, 'docDscr'));
+    const citation = mark(ensureJsonChild(docDscr, 'citation'));
+    const titlStmt = mark(ensureJsonChild(citation, 'titlStmt'));
+    if (!findJsonChild(titlStmt, 'titl')) ensureJsonChildren(titlStmt).push(createJsonNode('titl', 'Generic title'));
+    if (!findJsonChild(titlStmt, 'IDNo')) ensureJsonChildren(titlStmt).push(createJsonNode('IDNo', 'S0000', { agency: 'default' }));
+    const prodStmt = mark(ensureJsonChild(citation, 'prodStmt'));
+    if (!findJsonChild(prodStmt, 'prodDate')) {
+        ensureJsonChildren(prodStmt).push(createJsonNode('prodDate', stamp.text, { date: stamp.attr }));
+    }
+    if (!findJsonChild(prodStmt, 'software')) {
+        ensureJsonChildren(prodStmt).push(createJsonNode('software', 'Metadata Publisher', { version: softwareVersion }));
+    }
+
+    const fileDscr = mark(ensureJsonChild(root, 'fileDscr'));
+    const fileTxt = mark(ensureJsonChild(fileDscr, 'fileTxt'));
+    if (!findJsonChild(fileTxt, 'fileName')) ensureJsonChildren(fileTxt).push(createJsonNode('fileName', base));
+    if (!findJsonChild(fileTxt, 'fileType')) ensureJsonChildren(fileTxt).push(createJsonNode('fileType', fileType));
+
+    if (Number.isFinite(Number(opts.caseQnty)) || Number.isFinite(Number(opts.varQnty))) {
+        const dimensns = mark(ensureJsonChild(fileTxt, 'dimensns'));
+        if (!findJsonChild(dimensns, 'caseQnty') && Number.isFinite(Number(opts.caseQnty))) {
+            ensureJsonChildren(dimensns).push(createJsonNode('caseQnty', String(Number(opts.caseQnty))));
+        }
+        if (!findJsonChild(dimensns, 'varQnty') && Number.isFinite(Number(opts.varQnty))) {
+            ensureJsonChildren(dimensns).push(createJsonNode('varQnty', String(Number(opts.varQnty))));
+        }
+    }
+
+    // Canonical DDI order for every touched level.
+    mark(root);
+    for (const n of touched) reorderChildrenByDdi(n);
+
+    return codebook;
 };
 
 const upsertVarNatureAttributesInXml = (
@@ -197,7 +550,7 @@ const decodeStringArray: Types.DecodeStringArray = (value) => {
     return Array.isArray(value) ? (value as string[]) : [];
 };
 
-export const loadCodebook: Types.LoadCodebook = async (backend, hostFilePath) => {
+export const loadCodebook: Types.LoadCodebook = async (backend, hostFilePath, opts) => {
     const totalStart = tnow();
     timingLog('loadCodebook:start', { backend: backend.mode, hostFilePath });
     const readyStart = tnow();
@@ -238,29 +591,62 @@ export const loadCodebook: Types.LoadCodebook = async (backend, hostFilePath) =>
             timingLog('loadCodebook:parseCodebookXmlJs', { ms: tnow() - jsParseStart, ok: !!parsedFromJs });
             if (!parsedFromJs) return null;
         } else {
-            const initCmd = `codeBook <- DDIwR::getCodebook("${escapeForR(filePath)}", ignore = "dataDscr", dataset = FALSE)`;
+            if (backend?.mode === 'webr') {
+                try { opts?.onStage?.('loading-ddiwr'); } catch {}
+                await ensureDdiwrWarm(backend);
+                try { opts?.onStage?.('loading-file'); } catch {}
+            }
+            // Foreign inputs should still hydrate dataset for Variables/Statistics,
+            // but dataDscr is intentionally hidden in the main tree UI.
+            const initCmd = `codeBook <- DDIwR::getCodebook("${escapeForR(filePath)}", ignore = "dataDscr", dataset = TRUE)`;
             const parseStart = tnow();
             await runOrThrow(backend, initCmd, { returnValue: false });
-            timingLog('loadCodebook:getCodebook(ignore=dataDscr)', { ms: tnow() - parseStart });
+            timingLog('loadCodebook:getCodebook(foreign)', { ms: tnow() - parseStart });
         }
-        // Fast-path dataset load: extract embedded payload in JS, then hand only the
-        // base64 blob to R for decode/unserialize (no XML scanning in R).
-        const datasetStart = tnow();
-        if (!isXmlInput) {
-            embeddedB64 = await extractEmbeddedDatasetBase64FromXml(hostFilePath);
+        // XML-only fast-path dataset load: extract embedded payload in JS,
+        // then hand only the base64 blob to R for decode/unserialize.
+        if (isXmlInput) {
+            const datasetStart = tnow();
+            if (!embeddedB64) {
+                embeddedB64 = await extractEmbeddedDatasetBase64FromXml(hostFilePath);
+            }
+            if (embeddedB64 && embeddedB64.length) await sendEmbeddedDatasetB64ToR(backend, embeddedB64);
+            else await runOrThrow(backend, 'load_embedded_dataset_b64("")', { returnValue: false });
+            timingLog('loadCodebook:load_embedded_dataset_b64', {
+                ms: tnow() - datasetStart,
+                found: !!embeddedB64,
+                b64_len: embeddedB64 ? embeddedB64.length : 0,
+            });
+            // XML-first flow: prioritize XML + variable prefetch path, then warm DDIwR lazily.
+            if (backend?.mode === 'webr') scheduleDdiwrPrewarmWhenIdle(backend);
         }
-        if (embeddedB64 && embeddedB64.length) await sendEmbeddedDatasetB64ToR(backend, embeddedB64);
-        else await runOrThrow(backend, 'load_embedded_dataset_b64("")', { returnValue: false });
-        timingLog('loadCodebook:load_embedded_dataset_b64', {
-            ms: tnow() - datasetStart,
-            found: !!embeddedB64,
-            b64_len: embeddedB64 ? embeddedB64.length : 0,
-        });
         let normalized: JsonValue | null = parsedFromJs;
         if (!normalized) {
             const normalizeStart = tnow();
             normalized = await runOrThrow(backend, 'normalize_codebook(codeBook)') as JsonValue;
             timingLog('loadCodebook:normalize_codebook', { ms: tnow() - normalizeStart });
+        }
+        if (!isXmlInput && normalized) {
+            let caseQnty: number | null = null;
+            let varQnty: number | null = null;
+            try {
+                const dims = await runOrThrow(
+                    backend,
+                    'if (exists("dataset", envir = .GlobalEnv)) list(caseQnty = nrow(dataset), varQnty = ncol(dataset)) else list(caseQnty = NA_integer_, varQnty = NA_integer_)'
+                );
+                if (dims && typeof dims === 'object') {
+                    const d = dims as Record<string, unknown>;
+                    const cq = Number((d as any).caseQnty);
+                    const vq = Number((d as any).varQnty);
+                    caseQnty = Number.isFinite(cq) ? cq : null;
+                    varQnty = Number.isFinite(vq) ? vq : null;
+                }
+            } catch {}
+            normalized = ensureForeignDescriptorsInCodebookTree(normalized, {
+                sourcePath: hostFilePath,
+                caseQnty,
+                varQnty,
+            });
         }
         timingLog('loadCodebook:done', { ms: tnow() - totalStart });
         return normalized as JsonValue;
@@ -512,6 +898,12 @@ const toNodeRecord = (v: unknown): Record<string, unknown> | null => {
     return (v && typeof v === 'object') ? (v as Record<string, unknown>) : null;
 };
 
+const localName = (name: unknown): string => {
+    const s = String(name ?? '');
+    const i = s.indexOf(':');
+    return (i >= 0 ? s.slice(i + 1) : s).toLowerCase();
+};
+
 const serializeJsonNodeToXml = (node: unknown, level = 0): string => {
     const obj = toNodeRecord(node);
     if (!obj) return '';
@@ -534,17 +926,36 @@ const serializeJsonNodeToXml = (node: unknown, level = 0): string => {
     return `${indent}<${name}${attrs}>${escapeXmlText(value)}\n${body}\n${indent}</${name}>`;
 };
 
-const getTopSectionXmlFromLoadedCodebook = (section: string): string | null => {
-    const root = toNodeRecord(getLoadedCodebook());
+const findCodebookRoot = (book: unknown): Record<string, unknown> | null => {
+    const root = toNodeRecord(book);
     if (!root) return null;
+    if (localName(root.name) === 'codebook') return root;
+    // Sometimes normalized payload can be wrapped one level deeper.
+    for (const v of Object.values(root)) {
+        const r = toNodeRecord(v);
+        if (r && localName(r.name) === 'codebook') return r;
+    }
+    return null;
+};
+
+const getTopSectionXmlFromCodebook = (book: unknown, section: string): string | null => {
+    const root = findCodebookRoot(book);
+    if (!root) return null;
+    const sectionLocal = localName(section);
     const kids = Array.isArray(root.children) ? root.children : [];
     const sec = kids.find((k) => {
         const o = toNodeRecord(k);
-        return !!o && String(o.name || '') === section;
+        return !!o && localName(o.name) === sectionLocal;
     });
     if (!sec) return null;
-    const xml = serializeJsonNodeToXml(sec, 0).trim();
+    // Keep top-level sections indented one level under <codeBook>.
+    // Do not trim leading spaces, otherwise children lose one indentation level.
+    const xml = serializeJsonNodeToXml(sec, 1).trimEnd();
     return xml || null;
+};
+
+const getTopSectionXmlFromLoadedCodebook = (section: string): string | null => {
+    return getTopSectionXmlFromCodebook(getLoadedCodebook(), section);
 };
 
 export type VarSignalsBatchItem = { name: string; signal: VarSignalPayload };
@@ -691,50 +1102,56 @@ export const rebuildShadowXmlFromState = async () => {
 };
 
 export const exportDdiXmlToPath = async (backend: any, outPath: string) => {
+    const tExport = Date.now();
     const sourcePath = getLoadedCodebookSourcePath();
     const shadowPath = getShadowXmlPath();
     const index = getVarXmlIndex();
     const overrides = getAllVarXmlOverrides();
     if (!outPath) return { ok: false as const, error: 'no-target' };
+    const sourceExt = path.extname(sourcePath || '').toLowerCase();
+    const isForeignSource = !!sourcePath && sourceExt !== '.xml';
+    let xml = '';
 
-    // "New" / untitled codebook: export directly from the JS in-memory codebook.
-    if (!sourcePath) {
+    const tBuildXml = Date.now();
+    if ((!sourcePath && !shadowPath) || (isForeignSource && !shadowPath)) {
+        // Untitled/new codebook without a shadow yet.
+        // Also used as a safety fallback for foreign sources when shadow generation failed.
         try {
             const book = getLoadedCodebook();
-            const xml = serializeJsonNodeToXml(book, 0);
+            xml = serializeJsonNodeToXml(book, 0);
             if (!xml) return { ok: false as const, error: 'missing-xml' };
-            await fs.promises.writeFile(outPath, xml, 'utf8');
-            return { ok: true as const };
-        } catch (err) {
-            const message = err instanceof Error ? err.message : String(err);
-            return { ok: false as const, error: message };
-        }
-    }
-
-    // Ensure the shadow file exists and includes latest var overrides (force: ignore pause gating).
-    if (shadowPath && index) {
-        try {
-            await rebuildShadowXml({
-                sourcePath,
-                outPath: shadowPath,
-                index,
-                overrides,
-                shouldPause: () => false,
-            });
         } catch (err) {
             const message = err instanceof Error ? err.message : String(err);
             return { ok: false as const, error: message };
         }
     } else {
-        // If we have var overrides but no index/shadow, exporting would lose edits.
-        if (overrides.size > 0) return { ok: false as const, error: 'shadow-not-ready' };
+        // Prefer shadow XML whenever available (XML and foreign flows).
+        if (!isForeignSource && shadowPath && index) {
+            try {
+                const sourceForRebuild = sourcePath || shadowPath;
+                if (!sourceForRebuild) return { ok: false as const, error: 'missing-source' };
+                await rebuildShadowXml({
+                    sourcePath: sourceForRebuild,
+                    outPath: shadowPath,
+                    index,
+                    overrides,
+                    shouldPause: () => false,
+                });
+            } catch (err) {
+                const message = err instanceof Error ? err.message : String(err);
+                return { ok: false as const, error: message };
+            }
+        } else if (!isForeignSource) {
+            // If we have var overrides but no index/shadow, exporting would lose edits.
+            if (overrides.size > 0) return { ok: false as const, error: 'shadow-not-ready' };
+        }
+
+        // Never fall back to copying foreign binaries.
+        const basePath: string | null = isForeignSource ? shadowPath : (shadowPath || sourcePath);
+        if (!basePath) return { ok: false as const, error: 'missing-source' };
+        xml = await fs.promises.readFile(basePath, 'utf8');
     }
-
-    const basePath = (shadowPath && index) ? shadowPath : sourcePath;
-    await fs.promises.copyFile(basePath, outPath);
-
     // Patch non-dataDscr sections from the JS loaded codebook state.
-    let xml = await fs.promises.readFile(outPath, 'utf8');
     const order = ['docDscr', 'stdyDscr', 'fileDscr', 'dataDscr', 'otherMat'];
     const sections = ['docDscr', 'stdyDscr', 'fileDscr', 'otherMat'];
 
@@ -743,6 +1160,32 @@ export const exportDdiXmlToPath = async (backend: any, outPath: string) => {
         if (!sectionXml || !sectionXml.trim()) continue;
         xml = spliceTopLevelSection({ xml, section, sectionXml, order });
     }
+
+    // Foreign import exports: ensure standard descriptor scaffolding is present.
+    try {
+        if (sourceExt && sourceExt !== '.xml' && sourcePath) {
+            let caseQnty: number | null = null;
+            let varQnty: number | null = null;
+            try {
+                const dims = await runOrThrow(
+                    backend,
+                    'if (exists("dataset", envir = .GlobalEnv)) list(caseQnty = nrow(dataset), varQnty = ncol(dataset)) else list(caseQnty = NA_integer_, varQnty = NA_integer_)'
+                );
+                if (dims && typeof dims === 'object') {
+                    const d = dims as Record<string, unknown>;
+                    const cq = Number((d as any).caseQnty);
+                    const vq = Number((d as any).varQnty);
+                    caseQnty = Number.isFinite(cq) ? cq : null;
+                    varQnty = Number.isFinite(vq) ? vq : null;
+                }
+            } catch {}
+            xml = upsertDocAndFileDescriptors(xml, {
+                sourcePath: sourcePath || '',
+                caseQnty,
+                varQnty,
+            });
+        }
+    } catch {}
 
     // Portability: persist measurement in XML var@nature, not only in embedded dataset attrs.
     try {
@@ -770,6 +1213,14 @@ export const exportDdiXmlToPath = async (backend: any, outPath: string) => {
         }
     } catch {}
 
+    const nulCount = (xml.match(/\u0000/g) || []).length;
+    if (nulCount > 0) {
+        xml = xml.replace(/\u0000/g, '');
+    }
+    const firstNonWs = (xml.match(/\S/)?.[0] || '');
+    if (firstNonWs !== '<') {
+        return { ok: false as const, error: 'export-generated-non-xml-content' };
+    }
     await fs.promises.writeFile(outPath, xml, 'utf8');
     return { ok: true as const };
 };
@@ -833,11 +1284,18 @@ export const createCodebookActions = (deps: CodebookActionsDeps) => {
             return;
         }
 
+        const backend = getBackend();
         const win = getWindow();
+        const ext = path.extname(hostFilePath || '').toLowerCase();
+        const isXmlInput = ext === '.xml';
         if (win) {
             try {
                 const fname = path.basename(hostFilePath || '');
-                const msg = fname ? `${i18n.t('page.main.loader')} ${fname}` : i18n.t('page.main.loader');
+                const msg = isXmlInput
+                    ? (fname ? `${i18n.t('page.main.loader')} ${fname}` : i18n.t('page.main.loader'))
+                    : (backend.mode === 'webr'
+                        ? 'Loading DDIwR...'
+                        : (fname ? `${i18n.t('page.main.loader')} ${fname}` : i18n.t('page.main.loader')));
                 win.webContents.send('addCover', msg);
             } catch {
                 win.webContents.send('addCover', i18n.t('page.main.loader'));
@@ -860,9 +1318,35 @@ export const createCodebookActions = (deps: CodebookActionsDeps) => {
                 stableSourcePath = hostFilePath;
             }
 
-            const backend = getBackend();
+            let effectiveLoadPath = stableSourcePath;
+            if (!isXmlInput) {
+                if (backend.mode === 'webr') {
+                    try { win?.webContents.send('addCover', 'Loading DDIwR...'); } catch {}
+                    await ensureDdiwrWarm(backend);
+                }
+                try {
+                    const fname = path.basename(stableSourcePath || hostFilePath || '');
+                    const msg = fname ? `${i18n.t('page.main.loader')} ${fname}` : i18n.t('page.main.loader');
+                    win?.webContents.send('addCover', msg);
+                } catch {}
+                effectiveLoadPath = await convertForeignInputToXml(backend, stableSourcePath);
+            }
+
             const backendLoadStart = tnow();
-            const codebook = await loadCodebook(backend, hostFilePath);
+            const codebook = await loadCodebook(backend, effectiveLoadPath, {
+                onStage: (stage) => {
+                    if (!win || win.isDestroyed() || backend.mode !== 'webr') return;
+                    try {
+                        if (stage === 'loading-ddiwr') {
+                            win.webContents.send('addCover', 'Loading DDIwR...');
+                        } else if (stage === 'loading-file') {
+                            const fname = path.basename(effectiveLoadPath || '');
+                            const msg = fname ? `${i18n.t('page.main.loader')} ${fname}` : i18n.t('page.main.loader');
+                            win.webContents.send('addCover', msg);
+                        }
+                    } catch {}
+                },
+            });
             timingLog('loadCodebookFile:loadCodebook-call', { ms: tnow() - backendLoadStart });
             if (!codebook) {
                 // Do not fall back automatically; user can switch explicitly.
@@ -870,24 +1354,26 @@ export const createCodebookActions = (deps: CodebookActionsDeps) => {
                 return;
             }
             setLoadedCodebook(codebook);
-            setLoadedCodebookSourcePath(stableSourcePath);
+            setLoadedCodebookSourcePath(effectiveLoadPath);
+            setLoadedCodebookExportHintPath(stableSourcePath);
             setCodebookDirty(false);
             // Reset shadow/override state for the newly loaded codebook.
             clearVarXmlOverrides();
-            const shadowPath = makeShadowPathForSource(stableSourcePath);
+            const shadowPath = makeShadowPathForSource(effectiveLoadPath);
             setShadowXmlPath(shadowPath);
             // Keep a shadow XML file ready for export.
             try {
+                const tshadow = Date.now();
                 const shadowStart = tnow();
                 await fs.promises.mkdir(path.dirname(shadowPath), { recursive: true });
-                await fs.promises.copyFile(stableSourcePath, shadowPath);
+                await fs.promises.copyFile(effectiveLoadPath, shadowPath);
                 timingLog('loadCodebookFile:shadow-copy', { ms: tnow() - shadowStart });
             } catch {
                 setShadowXmlPath(null);
             }
             // Background: delay var index/signals so early variable metadata prefetch
             // gets backend priority right after load.
-            scheduleBackgroundIndexAndSignals(stableSourcePath, 250);
+            scheduleBackgroundIndexAndSignals(effectiveLoadPath, 250);
             broadcastMonolang();
             if (win && !win.isDestroyed()) {
                 win.webContents.send('xmlcodebook', getLoadedCodebook());
@@ -939,7 +1425,7 @@ export const createCodebookActions = (deps: CodebookActionsDeps) => {
                 true
             );
         } catch {}
-        const sourcePath = getLoadedCodebookSourcePath();
+        const sourcePath = getLoadedCodebookExportHintPath() || getLoadedCodebookSourcePath();
         const codebook = getLoadedCodebook();
         if (!codebook) {
             dialog.showErrorBox(i18n.t('messages.export.failed'), i18n.t('messages.export.nocodebook'));
@@ -947,9 +1433,8 @@ export const createCodebookActions = (deps: CodebookActionsDeps) => {
         }
 
         const defaultBase = path.basename(sourcePath || 'codeBook.xml');
-        const defaultName = defaultBase.toLowerCase().endsWith('.xml')
-            ? defaultBase.replace(/\.xml$/i, '.export.xml')
-            : `${defaultBase}.export.xml`;
+        const baseNoExt = defaultBase.replace(/\.[^.]+$/i, '');
+        const defaultName = `${baseNoExt || 'codeBook'}.export.xml`;
 
         const importSource = getLoadedCodebookImportSource();
         const defaultDir = (importSource === 'menu' && sourcePath)
@@ -964,6 +1449,13 @@ export const createCodebookActions = (deps: CodebookActionsDeps) => {
         if (canceled || !filePath) return;
 
         try {
+            try {
+                const fname = path.basename(filePath || '');
+                const msg = fname ? `Exporting ${fname}...` : i18n.t('page.main.loader');
+                win.webContents.send('addCover', msg);
+            } catch {
+                win.webContents.send('addCover', i18n.t('page.main.loader'));
+            }
             const res = await exportDdiXmlToPath(getBackend(), filePath);
             if (!res.ok) {
                 const msg = typeof (res as any).error === 'string' ? (res as any).error : i18n.t('messages.export.failed');
@@ -974,6 +1466,8 @@ export const createCodebookActions = (deps: CodebookActionsDeps) => {
         } catch (err) {
             const msg = err instanceof Error ? err.message : String(err);
             dialog.showErrorBox(i18n.t('messages.export.failed'), msg);
+        } finally {
+            try { win.webContents.send('removeCover'); } catch {}
         }
     };
 
@@ -991,6 +1485,7 @@ export const createCodebookActions = (deps: CodebookActionsDeps) => {
             if (bgIndexAbort) bgIndexAbort.aborted = true;
             setLoadedCodebook({ name: 'codeBook', children: [] } as JsonValue);
             setLoadedCodebookSourcePath(null);
+            setLoadedCodebookExportHintPath(null);
             setLoadedCodebookImportSource('unknown');
             setCodebookDirty(false);
             clearVarXmlOverrides();

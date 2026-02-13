@@ -1940,6 +1940,102 @@ env$get_embedded_dataset_b64 <- function() {
     as.character(tc$value)[1]
 }
 
+env$get_dataDscr_payload <- function() {
+    if (!exists("dataset", envir = .GlobalEnv)) {
+        return(list(vars = list()))
+    }
+
+    ds <- get("dataset", envir = .GlobalEnv)
+    if (is.null(ds) || !inherits(ds, "data.frame")) {
+        return(list(vars = list()))
+    }
+
+    vars <- lapply(names(ds), function(nm) {
+        variable <- ds[[nm]]
+        ctype <- DDIwR::checkType(variable)
+
+        lab <- attr(variable, "label", exact = TRUE)
+        if (is.null(lab) || !length(lab)) lab <- ""
+        lab <- as.character(lab)[1]
+
+        w <- attr(variable, "width", exact = TRUE)
+        d <- attr(variable, "decimals", exact = TRUE)
+        w <- if (is.null(w) || !length(w)) NA_integer_ else suppressWarnings(as.integer(w[1]))
+        d <- if (is.null(d) || !length(d)) NA_integer_ else suppressWarnings(as.integer(d[1]))
+
+        labels_attr <- attr(variable, "labels", exact = TRUE)
+        label_rows <- list()
+        if (!is.null(labels_attr) && length(labels_attr) > 0) {
+            vals <- unname(labels_attr)
+            lbs <- names(labels_attr)
+            if (is.null(lbs) || length(lbs) != length(vals)) lbs <- as.character(vals)
+            for (i in seq_along(vals)) {
+                label_rows[[length(label_rows) + 1L]] <- list(
+                    value = as.character(vals[[i]])[1],
+                    label = as.character(lbs[[i]])[1]
+                )
+            }
+        }
+
+        mv <- NULL
+        tc_mv <- admisc::tryCatchWEM(mv <- declared::missing_values(variable), capture = TRUE)
+        if (!is.null(tc_mv$error)) mv <- attr(variable, "na_values", exact = TRUE)
+        if (is.null(mv)) mv <- c()
+        mv <- as.character(unname(mv))
+
+        mr <- NULL
+        tc_mr <- admisc::tryCatchWEM(mr <- declared::missing_range(variable), capture = TRUE)
+        if (!is.null(tc_mr$error)) mr <- attr(variable, "na_range", exact = TRUE)
+        if (is.null(mr) || length(mr) < 2) mr <- c(NA, NA)
+        mr <- suppressWarnings(as.numeric(mr))
+
+        freq_rows <- list()
+        # declared stores user-missing as NA in data, with metadata in attributes.
+        # undeclare(..., drop=TRUE) restores original values (incl. missings) for counting.
+        x_count <- admisc::tryCatchWEM(declared::undeclare(variable, drop = TRUE), capture = TRUE)
+        if (!is.null(x_count$error) || is.null(x_count$value)) x_count <- list(value = variable)
+        x_count <- x_count$value
+        count_for_value <- function(x, val_chr) {
+            if (is.null(x) || !length(x)) return(0L)
+            v <- as.character(val_chr)[1]
+            if (!nzchar(v) || tolower(v) %in% c("na", "nan", "null")) {
+                return(as.integer(sum(is.na(x))))
+            }
+            xv_num <- suppressWarnings(admisc::asNumeric(x))
+            vv_num <- suppressWarnings(admisc::asNumeric(v))
+            if (!all(is.na(xv_num)) && !is.na(vv_num)) {
+                return(as.integer(sum(!is.na(xv_num) & xv_num == vv_num)))
+            }
+            xv_chr <- as.character(x)
+            as.integer(sum(!is.na(xv_chr) & xv_chr == v))
+        }
+        if (length(label_rows)) {
+            for (lr in label_rows) {
+                vv <- as.character(lr$value)[1]
+                ff <- count_for_value(x_count, vv)
+                freq_rows[[length(freq_rows) + 1L]] <- list(
+                    value = vv,
+                    freq = ff
+                )
+            }
+        }
+
+        list(
+            name = nm,
+            label = lab,
+            type = as.character(ctype)[1],
+            width = w,
+            decimals = d,
+            labels = label_rows,
+            missing_values = mv,
+            missing_range = mr,
+            freqs = freq_rows
+        )
+    })
+
+    list(vars = vars)
+}
+
 env$run_cmd <- local({
     mp_env <- as.environment("MetadataPublisher")
     function(cmd, return = TRUE) {
