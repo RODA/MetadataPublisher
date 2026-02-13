@@ -6,6 +6,14 @@ type AnyNode = {
     [k: string]: unknown;
 };
 
+const VAR_CHILD_ORDER = [
+    'location', 'labl', 'imputation', 'security', 'embargo', 'respunit', 'anlysunit',
+    'qstn', 'valrng', 'invalrng', 'undoccod', 'universe', 'totlresp', 'sumstat', 'txt',
+    'stdcatgry', 'catgrygrp', 'catgry', 'codinstr', 'verstmt', 'concept', 'derivation',
+    'varformat', 'geomap', 'catlevel', 'notes',
+] as const;
+const VAR_CHILD_RANK: Map<string, number> = new Map<string, number>(VAR_CHILD_ORDER.map((n, i) => [n, i]));
+
 export type VarCategorySignal = { value: string; label: string; missing: boolean };
 export type VarSignalPayload = {
     label: string | null;
@@ -233,6 +241,40 @@ const getOrCreateFirstChildByName = (parent: AnyNode, name: string): AnyNode => 
     return child;
 };
 
+const getOrCreateVarChildByOrder = (parent: AnyNode, name: string): AnyNode => {
+    const found = getFirstChildByName(parent, name);
+    if (found) return found;
+    const child: AnyNode = { name };
+    if (!Array.isArray(parent.children)) parent.children = [];
+    const targetRank = VAR_CHILD_RANK.get(String(name).toLowerCase()) ?? Number.MAX_SAFE_INTEGER;
+    const norm = (s: string) => String(s || '').trim().toLowerCase();
+    let insertAt = parent.children.length;
+    for (let i = 0; i < parent.children.length; i += 1) {
+        const nm = norm((parent.children[i] as any)?.name);
+        const r = VAR_CHILD_RANK.has(nm) ? (VAR_CHILD_RANK.get(nm) as number) : Number.MAX_SAFE_INTEGER;
+        if (r > targetRank) {
+            insertAt = i;
+            break;
+        }
+    }
+    parent.children.splice(insertAt, 0, child);
+    return child;
+};
+
+const normalizeVarChildOrder = (root: AnyNode) => {
+    if (!root || String(root.name).toLowerCase() !== 'var') return;
+    const kids = Array.isArray(root.children) ? root.children : [];
+    if (!kids.length) return;
+    const norm = (s: string) => String(s || '').trim().toLowerCase();
+    const decorated = kids.map((k, idx) => {
+        const nm = norm((k as any)?.name);
+        const rank = VAR_CHILD_RANK.has(nm) ? (VAR_CHILD_RANK.get(nm) as number) : Number.MAX_SAFE_INTEGER;
+        return { k, idx, rank };
+    });
+    decorated.sort((a, b) => (a.rank - b.rank) || (a.idx - b.idx));
+    root.children = decorated.map((x) => x.k);
+};
+
 const parseVarFormatNumbers = (fmt: string): { width: number | null; decimals: number | null } => {
     const s = String(fmt || '').trim();
     if (!s) return { width: null, decimals: null };
@@ -392,6 +434,7 @@ export const applyCommandToVarXmlJs = (
     if (!parsed.ok || !parsed.cmd) return { ok: false, error: parsed.error || 'invalid-command' };
     const applied = applyCommandToTree(root, parsed.cmd);
     if (!applied.ok) return applied;
+    normalizeVarChildOrder(root);
     return { ok: true, xml: serializeNode(root, 0) };
 };
 
@@ -441,7 +484,7 @@ export const applyVariableMetaPatchToVarXmlJs = (
     const needsVarFormat = !!typeRaw || widthPatch !== undefined || decPatch !== undefined;
 
     if (needsVarFormat) {
-        const vf = getOrCreateFirstChildByName(root, 'varFormat');
+        const vf = getOrCreateVarChildByOrder(root, 'varFormat');
         const vfAttrs = ensureAttributes(vf);
         const currentFmt = String(vf.value ?? '');
         const parsed = parseVarFormatNumbers(currentFmt);
@@ -599,9 +642,29 @@ export const applyVariableCategoriesPatchToVarXmlJs = (
     const insertAt = firstCatIdx >= 0 ? firstCatIdx : nonCatKids.length;
     const rebuilt = [...nonCatKids];
     rebuilt.splice(insertAt, 0, ...outCats);
-    if (invNode) rebuilt.splice(insertAt + outCats.length, 0, invNode);
+    if (invNode) {
+        // Keep DDI var child order: invalrng should appear right after valrng when valrng exists.
+        // Fallback: insert according to canonical var child order.
+        const norm = (s: string) => String(s || '').trim().toLowerCase();
+        const invRank = VAR_CHILD_RANK.get('invalrng') ?? 9;
+
+        let invInsertAt = -1;
+        const valrngIdx = rebuilt.findIndex((k) => norm((k as any)?.name) === 'valrng');
+        if (valrngIdx >= 0) {
+            invInsertAt = valrngIdx + 1;
+        } else {
+            for (let i = 0; i < rebuilt.length; i += 1) {
+                const nm = norm((rebuilt[i] as any)?.name);
+                const r = VAR_CHILD_RANK.has(nm) ? (VAR_CHILD_RANK.get(nm) as number) : Number.MAX_SAFE_INTEGER;
+                if (r > invRank) { invInsertAt = i; break; }
+            }
+            if (invInsertAt < 0) invInsertAt = rebuilt.length;
+        }
+        rebuilt.splice(invInsertAt, 0, invNode);
+    }
     root.children = rebuilt;
 
+    normalizeVarChildOrder(root);
     return { ok: true, xml: serializeNode(root, 0) };
 };
 

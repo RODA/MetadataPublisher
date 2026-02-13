@@ -28,13 +28,13 @@ import { spliceTopLevelSection } from './ddiXmlSplice';
 import { parseCodebookXmlJs } from './xmlLoad';
 import { deriveVarSignalsFromVarXmlJs, type VarSignalPayload } from './codebookMutations';
 
-const TIMING_LOGS = process.env.MP_TIMING_LOGS === '1' || process.env.NODE_ENV === 'development';
+const TIMING_LOGS = false; // process.env.MP_TIMING_LOGS === '1' || process.env.NODE_ENV === 'development';
 const tnow = () => Date.now();
 const timingLog = (label: string, details?: Record<string, unknown>) => {
     if (!TIMING_LOGS) return;
     try {
-        if (details) console.log(`[Timing] ${label}`, details);
-        else console.log(`[Timing] ${label}`);
+        // if (details) console.log(`[Timing] ${label}`, details);
+        // else console.log(`[Timing] ${label}`);
     } catch {}
 };
 
