@@ -383,7 +383,7 @@ export function mountAriaTree(
           const select = document.createElement('select') as HTMLSelectElement;
           select.className = 'custom-select';
           select.classList.add('vars-table__select');
-          if (key === 'measure') {
+          if (key === 'measure' || key === 'type') {
             const placeholder = document.createElement('option');
             placeholder.value = '';
             placeholder.textContent = '---';
@@ -627,8 +627,8 @@ export function mountAriaTree(
             measureSelect.addEventListener('change', () => { void apply(); });
           }
 
-          const wireIntField = (input: HTMLInputElement | null, key: 'width' | 'decimals') => {
-            if (!input) return;
+        const wireIntField = (input: HTMLInputElement | null, key: 'width' | 'decimals') => {
+          if (!input) return;
             if (key === 'width') {
               let patchTimer: any = null;
               const scheduleDocPatch = () => {
@@ -665,7 +665,39 @@ export function mountAriaTree(
               const patch: Record<string, unknown> = {};
               patch[key] = raw === '' ? '' : Number(raw);
               const r = await applyVarPatch(originalName, patch);
-              if (r.ok) void refreshVariableList(r.name);
+              if (!r.ok) return;
+              const nextName = r.name || originalName;
+              try {
+                const normalizedValue = raw === '' ? '' : String(Number(raw));
+                input.value = normalizedValue;
+                if (cachedVariableMetadata) {
+                  const idx = cachedVariableMetadata.findIndex((x) => x.name === nextName || x.name === originalName);
+                  if (idx >= 0) {
+                    cachedVariableMetadata[idx] = {
+                      ...cachedVariableMetadata[idx],
+                      [key]: normalizedValue === '' ? null : Number(normalizedValue),
+                      name: nextName,
+                    } as VariableMeta;
+                    renderState.cachedVariableMetadataGlobal = [...cachedVariableMetadata];
+                  }
+                }
+              } catch {}
+              // Reconcile from backend for this row only.
+              try {
+                const one = await ipcRenderer.invoke('get-variable-meta-one', nextName);
+                const normalized = normalizeVariableMetadata(one ? [one] : []);
+                const meta = normalized.length ? normalized[0] : null;
+                if (meta) {
+                  input.value = String((key === 'width' ? meta.width : meta.decimals) ?? '');
+                  if (cachedVariableMetadata) {
+                    const idx = cachedVariableMetadata.findIndex((x) => x.name === nextName || x.name === originalName);
+                    if (idx >= 0) {
+                      cachedVariableMetadata[idx] = { ...cachedVariableMetadata[idx], ...meta };
+                      renderState.cachedVariableMetadataGlobal = [...cachedVariableMetadata];
+                    }
+                  }
+                }
+              } catch {}
             };
             input.addEventListener('blur', () => { void apply(); });
             input.addEventListener('change', () => { void apply(); });
@@ -742,6 +774,15 @@ export function mountAriaTree(
           if (meta.width !== undefined && meta.width !== null) setInput('width', String(meta.width));
           if (meta.decimals !== undefined && meta.decimals !== null) setInput('decimals', String(meta.decimals));
           if (typeof meta.measure === 'string') setSelect('measure', meta.measure);
+          // Keep Dec. readonly state aligned when type changes programmatically.
+          const typeSel = row.querySelector('.vars-table__cell[data-column="type"] select') as HTMLSelectElement | null;
+          const decInput = row.querySelector('.vars-table__cell[data-column="decimals"] input') as HTMLInputElement | null;
+          if (typeSel && decInput) {
+            const t = String(typeSel.value || '').toLowerCase();
+            const isString = t === 'string';
+            decInput.readOnly = isString;
+            decInput.classList.toggle('vars-table__input--readonly', isString);
+          }
         };
         const isVisibleRowIncomplete = (row: HTMLElement): boolean => {
           const typeSel = row.querySelector('.vars-table__cell[data-column="type"] select') as HTMLSelectElement | null;
