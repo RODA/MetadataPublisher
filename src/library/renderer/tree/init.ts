@@ -1540,12 +1540,16 @@ export const initTree: InitTree = () => {
             if (warmCount > 0) {
               void (async () => {
                 try {
+                  const warmNames = arr.slice(0, warmCount).map((x) => String(x ?? '')).filter(Boolean);
+                  const rows: unknown = await ipcRenderer.invoke('get-variable-meta-batch', warmNames);
                   const byName = new Map<string, Record<string, unknown>>();
-                  for (let i = 0; i < warmCount; i += 1) {
-                    const name = String(arr[i] ?? '');
-                    if (!name) continue;
-                    const one = await ipcRenderer.invoke('get-variable-meta-one', name);
-                    if (one && typeof one === 'object') byName.set(name, one as Record<string, unknown>);
+                  if (Array.isArray(rows)) {
+                    for (const row of rows) {
+                      if (!row || typeof row !== 'object') continue;
+                      const nm = String((row as any).name ?? '');
+                      if (!nm) continue;
+                      byName.set(nm, row as Record<string, unknown>);
+                    }
                   }
                   if (!byName.size) return;
                   const current = Array.isArray(renderState.cachedVariableMetadataGlobal)
@@ -1561,6 +1565,29 @@ export const initTree: InitTree = () => {
                 }
               })();
             }
+            // Prime full XML fragments in 20-row batches during idle periods.
+            void (async () => {
+              try {
+                let queue = [...arr];
+                const BATCH = 20;
+                const sleep = (ms: number) => new Promise<void>((resolve) => setTimeout(resolve, ms));
+                while (queue.length) {
+                  const chunk = queue.slice(0, BATCH);
+                  queue = queue.slice(BATCH);
+                  const res: any = await ipcRenderer.invoke('prime-variable-fragments-batch', chunk);
+                  const rem = Array.isArray(res?.remaining) ? (res.remaining as string[]) : [];
+                  if (rem.length) {
+                    // User is active; requeue the current remaining chunk and pause.
+                    queue = [...rem, ...queue];
+                    await sleep(1200);
+                  } else {
+                    await sleep(50);
+                  }
+                }
+              } catch {
+                // Best effort background priming only.
+              }
+            })();
           } catch {
             // Best effort prefetch only.
           } finally {

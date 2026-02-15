@@ -54,6 +54,117 @@ const safeSend = (win: BrowserWindow | null, channel: string, ...args: any[]) =>
     } catch {}
 };
 
+const varFragFileName = (varName: string): string => `${encodeURIComponent(String(varName || ''))}.xml`;
+
+const readVarXmlFragmentFast = async (
+    varName: string
+): Promise<{ xml: string; prefix: string; xmlns: string } | null> => {
+    const name = String(varName || '').trim();
+    if (!name) return null;
+    const index = cdb.getVarXmlIndex();
+    const sourcePath = cdb.getLoadedCodebookSourcePath();
+    const entry = index?.vars.get(name) ?? null;
+    const xmlns = index?.xmlns || '';
+
+    const mem = cdb.getVarXmlFragment(name);
+    if (mem?.xml) return { xml: mem.xml, prefix: mem.prefix || entry?.prefix || '', xmlns };
+
+    const ov = cdb.getVarXmlOverride(name);
+    if (ov?.xml) {
+        try { cdb.setVarXmlFragment(name, ov.xml, ov.prefix || entry?.prefix || ''); } catch {}
+        return { xml: ov.xml, prefix: ov.prefix || entry?.prefix || '', xmlns };
+    }
+
+    const storeDir = cdb.getVarFragmentStoreDir();
+    if (storeDir) {
+        const fp = path.join(storeDir, varFragFileName(name));
+        try {
+            const xml = await fs.promises.readFile(fp, 'utf8');
+            if (xml) {
+                try { cdb.setVarXmlFragment(name, xml, entry?.prefix || ''); } catch {}
+                return { xml, prefix: entry?.prefix || '', xmlns };
+            }
+        } catch {}
+    }
+
+    if (index && sourcePath && entry) {
+        const len = Math.max(0, entry.end - entry.start);
+        const fh = await fs.promises.open(sourcePath, 'r');
+        try {
+            const buf = Buffer.alloc(len);
+            await fh.read(buf, 0, len, entry.start);
+            const xml = buf.toString('utf8');
+            try { cdb.setVarXmlFragment(name, xml, entry.prefix || ''); } catch {}
+            void cdbact.persistVarFragmentShadowVoid(name, xml);
+            return { xml, prefix: entry.prefix || '', xmlns };
+        } finally {
+            await fh.close();
+        }
+    }
+
+    return null;
+};
+
+const readVarMetaFromFragment = (varName: string, xml: string) => {
+    const signals = deriveVarSignalsFromVarXmlJs(xml);
+    if (!signals) return null;
+    const mNature = /\bnature\s*=\s*"([^"]*)"/i.exec(xml);
+    const rawMeasure = String(mNature?.[1] ?? '').trim().toLowerCase();
+    const measure = (['nominal', 'ordinal', 'interval', 'ratio', 'percent', 'other'] as const).includes(rawMeasure as any)
+        ? rawMeasure
+        : '';
+
+    let type = '';
+    const mFmtType = /<\s*(?:[A-Za-z0-9_.-]+:)?varFormat\b[^>]*\btype\s*=\s*"([^"]*)"/i.exec(xml);
+    const rawType = String(mFmtType?.[1] ?? '').trim().toLowerCase();
+    if (rawType === 'numeric') type = 'numeric';
+    else if (rawType === 'character') type = 'string';
+    else if (rawType === 'date') type = 'date';
+
+    return {
+        name: String(varName || ''),
+        label: signals.label ?? '',
+        type,
+        width: signals.width,
+        decimals: signals.decimals,
+        measure,
+        has_more_doc: signals.has_more_doc,
+        possible_weight: true,
+    };
+};
+
+const fetchVarFragmentsFromBackendBatch = async (
+    backend: any,
+    variableNames: string[]
+): Promise<Map<string, string>> => {
+    const out = new Map<string, string>();
+    const names = Array.isArray(variableNames)
+        ? variableNames.map((x) => String(x ?? '').trim()).filter(Boolean)
+        : [];
+    if (!names.length) return out;
+    const rows = await (cdbact as any).getVariableMetadataBatch?.(backend, names);
+    if (!Array.isArray(rows)) return out;
+    for (const row of rows) {
+        if (!row || typeof row !== 'object') continue;
+        const nm = String((row as any).name ?? '').trim();
+        const xml = String((row as any).var_xml ?? '');
+        if (!nm || !xml.trim()) continue;
+        out.set(nm, xml);
+    }
+    return out;
+};
+
+const ensureVarFragmentFromBackend = async (backend: any, varName: string): Promise<string | null> => {
+    const map = await fetchVarFragmentsFromBackendBatch(backend, [varName]);
+    const xml = map.get(varName) ?? '';
+    if (!xml) return null;
+    try {
+        cdb.setVarXmlFragment(varName, xml, '');
+        await cdbact.persistVarFragmentShadowVoid(varName, xml);
+    } catch {}
+    return xml;
+};
+
 // temp dir for (copying) dropped files
 const DROP_TEMP_DIR = path.join(os.tmpdir(), 'metadata-publisher-drops');
 
@@ -554,26 +665,26 @@ function setupIPC() {
                 const sourcePath = cdb.getLoadedCodebookSourcePath();
                 const shadowPath = cdb.getShadowXmlPath();
                 const entry = index?.vars.get(name) ?? null;
-                if (!index || !sourcePath || !entry || !shadowPath) {
+                if (!shadowPath) {
                     return { ok: false, reason: 'shadow-not-ready' };
                 }
 
                 // Read current <var> XML from overrides or from source, apply the command in JS,
                 // then store the updated fragment as an override and rebuild the shadow file in background.
                 const existingOverride = cdb.getVarXmlOverride(name);
-                const currentXml = existingOverride?.xml
-                    ? existingOverride.xml
-                    : await (async () => {
-                        const len = Math.max(0, entry.end - entry.start);
-                        const fh = await fs.promises.open(sourcePath, 'r');
-                        try {
-                            const buf = Buffer.alloc(len);
-                            await fh.read(buf, 0, len, entry.start);
-                            return buf.toString('utf8');
-                        } finally {
-                            await fh.close();
-                        }
-                    })();
+                let currentXml = existingOverride?.xml || '';
+                if (!currentXml) {
+                    const fast = await readVarXmlFragmentFast(name);
+                    if (fast?.xml) currentXml = fast.xml;
+                }
+                if (!currentXml) {
+                    // Foreign source: create on demand from dataset metadata.
+                    const built = await ensureVarFragmentFromBackend(backend, name);
+                    if (built) currentXml = built;
+                }
+                if (!currentXml) {
+                    return { ok: false, reason: 'shadow-not-ready' };
+                }
                 const finalRes = applyCommandToVarXmlJs(currentXml, payload);
                 if (!finalRes.ok || typeof finalRes.xml !== 'string') {
                     try {
@@ -587,9 +698,11 @@ function setupIPC() {
                 }
 
                 const outXml = finalRes.xml;
-                const prefix = (existingOverride?.prefix ?? entry.prefix ?? '') || '';
+                const prefix = (existingOverride?.prefix ?? entry?.prefix ?? '') || '';
                 const outPrefixed = prefixXmlFragment(outXml, prefix);
                 cdb.setVarXmlOverride(name, outPrefixed, prefix);
+                cdb.setVarXmlFragment(name, outPrefixed, prefix);
+                void cdbact.persistVarFragmentShadowVoid(name, outPrefixed);
                 try { cdb.setCodebookDirty(true); } catch {}
 
                 // If Documentation edits touched labels/missing values, keep the dataset metadata in sync.
@@ -604,6 +717,7 @@ function setupIPC() {
                 } catch {}
 
                 cdbact.scheduleShadowRebuild();
+                try { (cdbact as any).invalidateForeignDataDscrCache?.(cdb.getLoadedCodebookSourcePath()); } catch {}
                 return { ok: true, xml: outPrefixed };
             } catch (e) {
                 try { console.error('[codebook] apply variable doc command failed', e); } catch {}
@@ -614,30 +728,8 @@ function setupIPC() {
             const name = typeof variableName === 'string' ? variableName : '';
             if (!name) return { ok: false, reason: 'invalid-name' };
             try {
-                const index = cdb.getVarXmlIndex();
-                const sourcePath = cdb.getLoadedCodebookSourcePath();
-                const entry = index?.vars.get(name) ?? null;
-                const existingOverride = cdb.getVarXmlOverride(name);
-                if (existingOverride?.xml) {
-                    return {
-                        ok: true,
-                        xml: existingOverride.xml,
-                        xmlns: index?.xmlns || '',
-                        prefix: existingOverride.prefix || entry?.prefix || '',
-                    };
-                }
-                if (index && sourcePath && entry) {
-                    const len = Math.max(0, entry.end - entry.start);
-                    const fh = await fs.promises.open(sourcePath, 'r');
-                    try {
-                        const buf = Buffer.alloc(len);
-                        await fh.read(buf, 0, len, entry.start);
-                        const xml = buf.toString('utf8');
-                        return { ok: true, xml, xmlns: index.xmlns || '', prefix: entry.prefix || '' };
-                    } finally {
-                        await fh.close();
-                    }
-                }
+                const out = await readVarXmlFragmentFast(name);
+                if (out?.xml) return { ok: true, xml: out.xml, xmlns: out.xmlns || '', prefix: out.prefix || '' };
                 return { ok: false, reason: 'not-found' };
             } catch (e) {
                 return { ok: false, reason: 'read-failed', error: String((e as any)?.message ?? e) };
@@ -779,18 +871,120 @@ function setupIPC() {
                 return [] as unknown[];
             }
         });
-        ipcMain.handle('get-variable-meta-one', async (_event, variableName: unknown) => {
+        ipcMain.handle('set-variable-order', async (_event, names: unknown) => {
             try {
-                const name = typeof variableName === 'string' ? variableName.trim() : '';
-                if (!name) return null;
-                const backend = getBackend();
-                const one = await cdbact.getVariableMetadataOne(backend, name);
+                const list = Array.isArray(names) ? names.map((x) => String(x ?? '')).filter(Boolean) : [];
+                if (!list.length) return { ok: false, reason: 'invalid-order' };
+                await (cdbact as any).setVarFragmentOrderAndPersistVoid?.(list);
+                return { ok: true };
+            } catch (e) {
+                return { ok: false, reason: String((e as any)?.message ?? e) };
+            }
+        });
+        ipcMain.handle('get-variable-meta-batch', async (_event, variableNames: unknown) => {
+            try {
+                const names = Array.isArray(variableNames)
+                    ? variableNames.map((x) => String(x ?? '').trim()).filter(Boolean)
+                    : [];
+                if (!names.length) return [] as unknown[];
+                const out: Array<Record<string, unknown>> = [];
+                const pending = new Set<string>(names);
+                // Fast batch from backend (native R path can use makeXMLvars(data = dataset[, batch], MetadataPublisher=TRUE)).
                 try {
-                    const measure = (one && typeof one === 'object')
-                        ? ((one as any).measure ?? (one as any).Measure ?? null)
-                        : null;
+                    const backend = getBackend();
+                    const rows = await (cdbact as any).getVariableMetadataBatch?.(backend, names);
+                    if (Array.isArray(rows)) {
+                        for (const row of rows) {
+                            if (!row || typeof row !== 'object') continue;
+                            const nm = String((row as any).name ?? '').trim();
+                            if (!nm) continue;
+                            const cleaned = { ...(row as Record<string, unknown>) };
+                            delete (cleaned as any).var_xml;
+                            out.push(cleaned);
+                            pending.delete(nm);
+                        }
+                    }
                 } catch {}
-                return one;
+                // Fallback for any missing names.
+                for (const name of Array.from(pending)) {
+                    try {
+                        const frag = await readVarXmlFragmentFast(name);
+                        if (frag?.xml) {
+                            const fromFrag = readVarMetaFromFragment(name, frag.xml);
+                            if (fromFrag) {
+                                out.push(fromFrag as Record<string, unknown>);
+                                continue;
+                            }
+                        }
+                    } catch {}
+                    try {
+                        const backend = getBackend();
+                        const one = await cdbact.getVariableMetadataOne(backend, name);
+                        if (one && typeof one === 'object') out.push(one as Record<string, unknown>);
+                    } catch {}
+                }
+                return out;
+            } catch {
+                return [] as unknown[];
+            }
+        });
+        ipcMain.handle('prime-variable-fragments-batch', async (_event, variableNames: unknown) => {
+            try {
+                const names = Array.isArray(variableNames)
+                    ? variableNames.map((x) => String(x ?? '').trim()).filter(Boolean)
+                    : [];
+                if (!names.length) return { ok: true, processed: [] as string[], remaining: [] as string[] };
+                const backend = getBackend();
+                const processed: string[] = [];
+                let stopAt = names.length;
+                const missingForBatch: string[] = [];
+                for (let i = 0; i < names.length; i += 1) {
+                    if (cdb.isUserActive(1200)) {
+                        stopAt = i;
+                        break;
+                    }
+                    const name = names[i];
+                    const existing = await readVarXmlFragmentFast(name);
+                    if (existing?.xml) {
+                        processed.push(name);
+                        continue;
+                    }
+                    missingForBatch.push(name);
+                }
+                if (missingForBatch.length) {
+                    const builtMap = await fetchVarFragmentsFromBackendBatch(backend, missingForBatch);
+                    for (const name of missingForBatch) {
+                        const built = builtMap.get(name) ?? '';
+                        if (!built) continue;
+                        try {
+                            cdb.setVarXmlFragment(name, built, '');
+                            await cdbact.persistVarFragmentShadowVoid(name, built);
+                            processed.push(name);
+                        } catch {}
+                    }
+                }
+                const remaining = names.slice(stopAt).filter((n) => !processed.includes(n));
+                return { ok: true, processed, remaining };
+            } catch (e) {
+                return { ok: false, error: String((e as any)?.message ?? e), processed: [] as string[], remaining: [] as string[] };
+            }
+        });
+        ipcMain.handle('get-variable-categories-from-fragment', async (_event, variableName: unknown) => {
+            const name = typeof variableName === 'string' ? variableName.trim() : '';
+            if (!name) return null;
+            try {
+                const frag = await readVarXmlFragmentFast(name);
+                if (!frag?.xml) return null;
+                const signal = deriveVarSignalsFromVarXmlJs(frag.xml);
+                if (!signal) return null;
+                return {
+                    values: signal.categories.map((c) => String(c.value ?? '')),
+                    labels: signal.categories.map((c) => String(c.label ?? '')),
+                    na_values: Array.isArray(signal.missing_values) ? [...signal.missing_values] : [],
+                    na_range: signal.missing_range ?? null,
+                    possible_weight: true,
+                    type: [],
+                };
             } catch {
                 return null;
             }
@@ -806,6 +1000,17 @@ function setupIPC() {
                 return null;
             }
         });
+        ipcMain.handle('describe-variable-stats', async (_event, variableName: string, weightVariableName?: string) => {
+            const name = typeof variableName === 'string' ? variableName : '';
+            if (!name) return null;
+            try {
+                const backend = getBackend();
+                // Stats endpoint is intentionally separate from labels rendering path in renderer.
+                return await cdbact.describeVariableStats(backend, name, weightVariableName);
+            } catch {
+                return null;
+            }
+        });
         ipcMain.handle('update-variable-meta', async (_event, variableName: unknown, patch: unknown) => {
             try { cdb.markUserAction(); } catch {}
             const name = typeof variableName === 'string' ? variableName : '';
@@ -816,33 +1021,30 @@ function setupIPC() {
                 const res = await cdbact.updateVariableMeta(backend, name, patchObj);
                 if (!res.ok) return { ok: false, reason: 'apply-failed', error: res.error };
                 try { cdb.setCodebookDirty(true); } catch {}
+                try { (cdbact as any).invalidateForeignDataDscrCache?.(cdb.getLoadedCodebookSourcePath()); } catch {}
                 // Best-effort: patch the existing full <var> fragment and store as override so edits persist
                 // without collapsing the variable subtree (the backend codeBook may be loaded with ignore="dataDscr").
                 try {
                     const index = cdb.getVarXmlIndex();
-                    const sourcePath = cdb.getLoadedCodebookSourcePath();
                     const entry = index?.vars.get(name) ?? null;
                     const existingOverride = cdb.getVarXmlOverride(name);
-                    if (index && entry && sourcePath) {
-                        const currentXml = existingOverride?.xml
-                            ? existingOverride.xml
-                            : await (async () => {
-                                const len = Math.max(0, entry.end - entry.start);
-                                const fh = await fs.promises.open(sourcePath, 'r');
-                                try {
-                                    const buf = Buffer.alloc(len);
-                                    await fh.read(buf, 0, len, entry.start);
-                                    return buf.toString('utf8');
-                                } finally {
-                                    await fh.close();
-                                }
-                            })();
+                    const fast = existingOverride?.xml
+                        ? { xml: existingOverride.xml, prefix: existingOverride.prefix || '' }
+                        : await readVarXmlFragmentFast(name);
+                    let currentXml = fast?.xml || '';
+                    if (!currentXml) {
+                        const built = await ensureVarFragmentFromBackend(backend, name);
+                        if (built) currentXml = built;
+                    }
+                    if (currentXml) {
                         const out = applyVariableMetaPatchToVarXmlJs(currentXml, patchObj ?? {});
                         if (out.ok && typeof out.xml === 'string') {
                             const outXml = out.xml;
-                            const prefix = (existingOverride?.prefix ?? entry.prefix ?? '') || '';
+                            const prefix = (existingOverride?.prefix ?? fast?.prefix ?? entry?.prefix ?? '') || '';
                             const outPrefixed = prefixXmlFragment(outXml, prefix);
                             cdb.setVarXmlOverride(name, outPrefixed, prefix);
+                            cdb.setVarXmlFragment(name, outPrefixed, prefix);
+                            void cdbact.persistVarFragmentShadowVoid(name, outPrefixed);
                             cdbact.scheduleShadowRebuild();
                         }
                     }
@@ -862,33 +1064,30 @@ function setupIPC() {
                 const res = await cdbact.updateVariableCategories(backend, name, obj);
                 if (!res.ok) return { ok: false, reason: 'apply-failed', error: res.error };
                 try { cdb.setCodebookDirty(true); } catch {}
+                try { (cdbact as any).invalidateForeignDataDscrCache?.(cdb.getLoadedCodebookSourcePath()); } catch {}
                 // Best-effort: patch the existing full <var> fragment and store as override so label edits persist
                 // without collapsing the variable subtree (the backend codeBook may be loaded with ignore="dataDscr").
                 try {
                     const index = cdb.getVarXmlIndex();
-                    const sourcePath = cdb.getLoadedCodebookSourcePath();
                     const entry = index?.vars.get(name) ?? null;
                     const existingOverride = cdb.getVarXmlOverride(name);
-                    if (index && entry && sourcePath) {
-                        const currentXml = existingOverride?.xml
-                            ? existingOverride.xml
-                            : await (async () => {
-                                const len = Math.max(0, entry.end - entry.start);
-                                const fh = await fs.promises.open(sourcePath, 'r');
-                                try {
-                                    const buf = Buffer.alloc(len);
-                                    await fh.read(buf, 0, len, entry.start);
-                                    return buf.toString('utf8');
-                                } finally {
-                                    await fh.close();
-                                }
-                            })();
+                    const fast = existingOverride?.xml
+                        ? { xml: existingOverride.xml, prefix: existingOverride.prefix || '' }
+                        : await readVarXmlFragmentFast(name);
+                    let currentXml = fast?.xml || '';
+                    if (!currentXml) {
+                        const built = await ensureVarFragmentFromBackend(backend, name);
+                        if (built) currentXml = built;
+                    }
+                    if (currentXml) {
                         const out = applyVariableCategoriesPatchToVarXmlJs(currentXml, obj ?? {});
                         if (out.ok && typeof out.xml === 'string') {
                             const outXml = out.xml;
-                            const prefix = (existingOverride?.prefix ?? entry.prefix ?? '') || '';
+                            const prefix = (existingOverride?.prefix ?? fast?.prefix ?? entry?.prefix ?? '') || '';
                             const outPrefixed = prefixXmlFragment(outXml, prefix);
                             cdb.setVarXmlOverride(name, outPrefixed, prefix);
+                            cdb.setVarXmlFragment(name, outPrefixed, prefix);
+                            void cdbact.persistVarFragmentShadowVoid(name, outPrefixed);
                             cdbact.scheduleShadowRebuild();
                         }
                     }
@@ -908,6 +1107,7 @@ function setupIPC() {
                 const res = await cdbact.updateVariableDocState(backend, name, obj);
                 if (!res.ok) return { ok: false, reason: 'apply-failed', error: res.error };
                 try { cdb.setCodebookDirty(true); } catch {}
+                try { (cdbact as any).invalidateForeignDataDscrCache?.(cdb.getLoadedCodebookSourcePath()); } catch {}
                 return { ok: true };
             } catch {
                 return { ok: false, reason: 'apply-failed' };
@@ -1048,7 +1248,7 @@ function buildMainMenuTemplate(): MenuItemConstructorOptions[] {
                         const res = dialog.showMessageBoxSync(mainWindow ?? undefined, {
                             type: 'warning',
                             buttons: [
-                                i18n.t('messages.close.export'),
+                                i18n.t('messages.close.save'),
                                 i18n.t('messages.close.discard'),
                                 i18n.t('messages.close.cancel'),
                             ],
@@ -1060,8 +1260,8 @@ function buildMainMenuTemplate(): MenuItemConstructorOptions[] {
                         });
                         if (res === 2) return; // cancel
                         if (res === 0) {
-                            await (codebookActions as any).promptExportDDIXml?.();
-                            // If export didn't happen or failed, keep document open.
+                            await (codebookActions as any).promptSaveDDIXml?.();
+                            // If save didn't happen or failed, keep document open.
                             if (cdb.isCodebookDirty()) return;
                         }
                     }
@@ -1070,10 +1270,12 @@ function buildMainMenuTemplate(): MenuItemConstructorOptions[] {
                     cdb.setLoadedCodebook(null);
                     try { cdb.setLoadedCodebookSourcePath(null); } catch {}
                     try { cdb.setLoadedCodebookExportHintPath(null); } catch {}
+                    try { cdb.setLoadedCodebookSavePath(null); } catch {}
                     try { cdb.setLoadedCodebookImportSource('unknown'); } catch {}
                     try { cdb.setVarXmlIndex(null); } catch {}
                     try { cdb.setShadowXmlPath(null); } catch {}
                     try { cdb.clearVarXmlOverrides(); } catch {}
+                    try { cdb.clearVarXmlFragments(); } catch {}
                     try { cdb.setCodebookDirty(false); } catch {}
 
                     BrowserWindow.getAllWindows().forEach((win) => {
@@ -1087,10 +1289,15 @@ function buildMainMenuTemplate(): MenuItemConstructorOptions[] {
             accelerator: 'CommandOrControl+L',
             click: async () => { await codebookActions.promptLoadCodebook(); }
         },
-        { // Export DDI XML
-            label: i18n.t('menu.file.exportddi'),
-            accelerator: 'CommandOrControl+Shift+E',
-            click: async () => { await (codebookActions as any).promptExportDDIXml?.(); }
+        { // Save
+            label: i18n.t('menu.file.save'),
+            accelerator: 'CommandOrControl+S',
+            click: async () => { await (codebookActions as any).promptSaveDDIXml?.(); }
+        },
+        { // Save As
+            label: i18n.t('menu.file.saveas'),
+            accelerator: 'CommandOrControl+Shift+S',
+            click: async () => { await (codebookActions as any).promptSaveAsDDIXml?.(); }
         },
         { role: 'quit', label: i18n.t('menu.quit') },
     ];

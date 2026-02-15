@@ -11,10 +11,14 @@ let loadedCodebook: JsonValue | null = null;
 let monolang = false;
 let loadedCodebookSourcePath: string | null = null;
 let loadedCodebookExportHintPath: string | null = null;
+let loadedCodebookSavePath: string | null = null;
 let loadedCodebookImportSource: 'menu' | 'dragdrop' | 'unknown' = 'unknown';
 let varXmlIndex: VarXmlIndex | null = null;
 let shadowXmlPath: string | null = null;
 let varXmlOverrides: Map<string, { xml: string; prefix: string }> = new Map();
+let varXmlFragments: Map<string, { xml: string; prefix: string }> = new Map();
+let varFragmentStoreDir: string | null = null;
+let varFragmentOrder: string[] = [];
 let lastUserActionAt = 0;
 let codebookDirty = false;
 
@@ -37,6 +41,12 @@ export const setLoadedCodebookExportHintPath = (path: string | null) => {
 
 export const getLoadedCodebookExportHintPath = () => loadedCodebookExportHintPath;
 
+export const setLoadedCodebookSavePath = (path: string | null) => {
+    loadedCodebookSavePath = (typeof path === 'string' && path) ? path : null;
+};
+
+export const getLoadedCodebookSavePath = () => loadedCodebookSavePath;
+
 export const setLoadedCodebookImportSource = (source: 'menu' | 'dragdrop' | 'unknown') => {
     loadedCodebookImportSource = source || 'unknown';
 };
@@ -53,6 +63,27 @@ export const clearVarXmlOverrides = () => {
     varXmlOverrides = new Map();
 };
 
+export const clearVarXmlFragments = () => {
+    varXmlFragments = new Map();
+};
+
+export const setVarFragmentStoreDir = (dir: string | null) => {
+    varFragmentStoreDir = (typeof dir === 'string' && dir) ? dir : null;
+};
+
+export const getVarFragmentStoreDir = () => varFragmentStoreDir;
+
+export const setVarFragmentOrder = (order: string[]) => {
+    varFragmentOrder = Array.isArray(order) ? order.map((x) => String(x || '')).filter(Boolean) : [];
+};
+
+export const getVarFragmentOrder = () => varFragmentOrder;
+
+export const clearVarFragmentStore = () => {
+    varFragmentStoreDir = null;
+    varFragmentOrder = [];
+};
+
 export const setVarXmlOverride = (name: string, xml: string, prefix = '') => {
     if (!name) return;
     varXmlOverrides.set(String(name), { xml: String(xml ?? ''), prefix: String(prefix ?? '') });
@@ -64,6 +95,18 @@ export const getVarXmlOverride = (name: string) => {
 };
 
 export const getAllVarXmlOverrides = () => varXmlOverrides;
+
+export const setVarXmlFragment = (name: string, xml: string, prefix = '') => {
+    if (!name) return;
+    varXmlFragments.set(String(name), { xml: String(xml ?? ''), prefix: String(prefix ?? '') });
+};
+
+export const getVarXmlFragment = (name: string) => {
+    if (!name) return null;
+    return varXmlFragments.get(String(name)) ?? null;
+};
+
+export const getAllVarXmlFragments = () => varXmlFragments;
 
 export const setVarXmlIndex = (index: VarXmlIndex | null) => {
     // Stop any previous background reader.

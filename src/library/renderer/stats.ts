@@ -638,8 +638,29 @@ export const loadVariableDetails: LoadVariableDetails = async (varName, opts) =>
     renderLabelsArea(varName, undefined, { loading: true });
     renderStatsArea(varName, null, { loading: true });
   }
+  let fragmentCategories: VariableCategories | null = null;
+  if (!statsOnly) {
+    try {
+      const fastPayload: unknown = await ipcRenderer.invoke('get-variable-categories-from-fragment', varName);
+      if (nonce !== renderState.variableDetailsNonce) return;
+      if (fastPayload && typeof fastPayload === 'object') {
+        const raw = fastPayload as Record<string, unknown>;
+        fragmentCategories = {
+          values: raw.values,
+          labels: raw.labels,
+          na_values: raw.na_values,
+          na_range: raw.na_range,
+          type: raw.type,
+          possibleWeight: true,
+        };
+        renderLabelsArea(varName, fragmentCategories, { statsAvailable: false });
+      }
+    } catch {
+      // ignore fast-path errors and continue with backend response
+    }
+  }
   try {
-    const payload: unknown = await ipcRenderer.invoke('describe-variable', varName, renderState.weightVariableName);
+    const payload: unknown = await ipcRenderer.invoke('describe-variable-stats', varName, renderState.weightVariableName);
     if (nonce !== renderState.variableDetailsNonce) return;
     let categories: VariableCategories | null = null;
     let statsDetails: VariableStatsDetails | null = null;
@@ -685,7 +706,7 @@ export const loadVariableDetails: LoadVariableDetails = async (varName, opts) =>
     if (!statsOnly) {
       renderLabelsArea(
         varName,
-        categories || { possibleWeight: possibleWeightRaw } as VariableCategories,
+        fragmentCategories || categories || { possibleWeight: possibleWeightRaw } as VariableCategories,
         { statsAvailable: !!statsDetails }
       );
     }

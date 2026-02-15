@@ -208,6 +208,189 @@ env$get_dataset_origin <- function() {
     o
 }
 
+env$mp_clear_fast_cache <- function() {
+    mp_env <- as.environment("MetadataPublisher")
+    if (exists("mp_fast_payload_cache", envir = mp_env, inherits = FALSE)) {
+        rm(list = "mp_fast_payload_cache", envir = mp_env)
+    }
+    invisible(TRUE)
+}
+
+env$mp_parse_var_fragment_meta <- function(var_xml) {
+    x <- as.character(var_xml)[1]
+    if (!nzchar(x)) return(list())
+
+    pick <- function(rx) {
+        m <- regexec(rx, x, perl = TRUE)
+        r <- regmatches(x, m)[[1]]
+        if (length(r) >= 2) as.character(r[2]) else ""
+    }
+
+    unesc <- function(s) {
+        s <- gsub("&lt;", "<", s, fixed = TRUE)
+        s <- gsub("&gt;", ">", s, fixed = TRUE)
+        s <- gsub("&quot;", "\"", s, fixed = TRUE)
+        s <- gsub("&apos;", "'", s, fixed = TRUE)
+        s <- gsub("&amp;", "&", s, fixed = TRUE)
+        s
+    }
+
+    id <- pick("<\\s*var\\b[^>]*\\bID\\s*=\\s*\"([^\"]*)\"")
+    name <- pick("<\\s*var\\b[^>]*\\bname\\s*=\\s*\"([^\"]*)\"")
+    dcml <- pick("<\\s*var\\b[^>]*\\bdcml\\s*=\\s*\"([^\"]*)\"")
+    nature <- tolower(trimws(pick("<\\s*var\\b[^>]*\\bnature\\s*=\\s*\"([^\"]*)\"")))
+    label <- pick("<\\s*labl\\b[^>]*>([\\s\\S]*?)</\\s*labl\\s*>")
+    vf_type <- tolower(trimws(pick("<\\s*varFormat\\b[^>]*\\btype\\s*=\\s*\"([^\"]*)\"")))
+    vf_val <- trimws(pick("<\\s*varFormat\\b[^>]*>([\\s\\S]*?)</\\s*varFormat\\s*>"))
+
+    width <- NA_integer_
+    decimals <- NA_integer_
+    if (nzchar(vf_val)) {
+        mF <- regexec("^[Ff]([0-9]+)(?:\\.([0-9]+))?$", vf_val, perl = TRUE)
+        rF <- regmatches(vf_val, mF)[[1]]
+        if (length(rF) >= 2) {
+            width <- suppressWarnings(as.integer(rF[2]))
+            if (length(rF) >= 3 && nzchar(rF[3])) decimals <- suppressWarnings(as.integer(rF[3]))
+        } else {
+            mA <- regexec("^[Aa]([0-9]+)$", vf_val, perl = TRUE)
+            rA <- regmatches(vf_val, mA)[[1]]
+            if (length(rA) >= 2) {
+                width <- suppressWarnings(as.integer(rA[2]))
+            }
+        }
+    }
+    if (nzchar(dcml)) {
+        d <- suppressWarnings(as.integer(dcml))
+        if (!is.na(d)) decimals <- d
+    }
+
+    out_type <- NA_character_
+    if (identical(vf_type, "character")) out_type <- "String"
+    if (identical(vf_type, "numeric")) out_type <- "Numeric"
+    if (identical(vf_type, "numeric") && grepl("ISO dates", vf_val, ignore.case = TRUE)) out_type <- "Date"
+
+    if (!nature %in% c("nominal", "ordinal", "interval", "ratio", "percent", "other")) nature <- NA_character_
+
+    list(
+        id = if (nzchar(id)) id else NA_character_,
+        name = if (nzchar(name)) name else NA_character_,
+        label = if (nzchar(label)) unesc(label) else "",
+        type = out_type,
+        measure = nature,
+        width = width,
+        decimals = decimals
+    )
+}
+
+env$mp_get_fast_payload <- function(var_names = NULL, force = FALSE) {
+    mp_env <- as.environment("MetadataPublisher")
+    if (!exists("dataset", envir = .GlobalEnv)) return(NULL)
+    ds <- get("dataset", envir = .GlobalEnv)
+    if (is.null(ds) || !inherits(ds, "data.frame")) return(NULL)
+
+    req_names <- NULL
+    if (!is.null(var_names)) {
+        req_names <- as.character(unlist(var_names, use.names = FALSE))
+        req_names <- req_names[nzchar(trimws(req_names))]
+        req_names <- req_names[is.element(req_names, names(ds))]
+        if (!length(req_names)) return(list(vars = list(), stats = NULL))
+    }
+
+    cache <- NULL
+    if (!isTRUE(force) && exists("mp_fast_payload_cache", envir = mp_env, inherits = FALSE)) {
+        cache <- get("mp_fast_payload_cache", envir = mp_env, inherits = FALSE)
+    }
+    if (!is.null(cache) && is.list(cache) && is.null(req_names)) return(cache$payload)
+
+    tc_fast <- admisc::tryCatchWEM({
+        ns_ddi <- asNamespace("DDIwR")
+        if (!exists("makeXMLvars", envir = ns_ddi, inherits = FALSE)) return(NULL)
+        mk <- get("makeXMLvars", envir = ns_ddi, inherits = FALSE)
+        ds_use <- if (is.null(req_names)) ds else ds[req_names]
+        out <- mk(data = ds_use, MetadataPublisher = TRUE)
+        if (is.null(out) || !is.list(out)) return(NULL)
+        var_xml <- as.character(out$xml)
+        if (!length(var_xml)) return(NULL)
+        nm <- names(ds_use)
+        n <- min(length(var_xml), length(nm))
+        stats <- out$stats
+        stats_by_var <- list()
+        if (!is.null(stats) && (is.data.frame(stats) || is.list(stats))) {
+            sn <- names(stats)
+            if (!is.null(sn) && is.element("variable", sn)) {
+                vn <- as.character(stats$variable)
+                for (j in seq_along(vn)) {
+                    key <- as.character(vn[j])
+                    if (!nzchar(key)) next
+                    row <- list()
+                    for (k in sn) {
+                        col <- stats[[k]]
+                        if (!is.null(col) && length(col) >= j) row[[k]] <- col[[j]]
+                    }
+                    stats_by_var[[key]] <- row
+                }
+            }
+        }
+        rows <- vector("list", n)
+        for (i in seq_len(n)) {
+            meta <- mp_parse_var_fragment_meta(var_xml[i])
+            vn <- as.character(meta$name)
+            if (is.na(vn) || !nzchar(vn)) vn <- nm[i]
+            st <- stats_by_var[[vn]]
+            var_obj <- ds_use[[vn]]
+            if (is.null(var_obj) && i <= ncol(ds_use)) var_obj <- ds_use[[i]]
+            possible_weight <- FALSE
+            if (!is.null(var_obj)) {
+                ctype <- DDIwR::checkType(var_obj)
+                labels <- attr(var_obj, "labels", exact = TRUE)
+                if (grepl("num", ctype)) {
+                    vs <- var_obj[!is.na(var_obj)]
+                    if (length(vs) > 512) vs <- vs[seq_len(512)]
+                    vn2 <- suppressWarnings(admisc::asNumeric(vs))
+                    vn2 <- vn2[!is.na(vn2)]
+                    possible_weight <- length(labels) == 0 && length(vn2) > 0 && all(vn2 >= 0)
+                }
+            }
+            rows[[i]] <- list(
+                id = if (!is.null(st$id) && nzchar(as.character(st$id))) as.character(st$id) else meta$id,
+                name = vn,
+                var_xml = var_xml[i],
+                label = if (!is.null(st$label) && nzchar(as.character(st$label))) as.character(st$label) else meta$label,
+                type = {
+                    if (!is.null(st$type) && nzchar(as.character(st$type))) {
+                        t0 <- tolower(trimws(as.character(st$type)))
+                        if (grepl("char", t0)) "String" else if (grepl("date", t0)) "Date" else if (grepl("num", t0)) "Numeric" else meta$type
+                    } else {
+                        meta$type
+                    }
+                },
+                measure = {
+                    m0 <- if (!is.null(st$measurement)) as.character(st$measurement) else meta$measure
+                    m0 <- tolower(trimws(m0))
+                    if (!m0 %in% c("nominal", "ordinal", "interval", "ratio", "percent", "other")) NA_character_ else m0
+                },
+                width = {
+                    w0 <- if (!is.null(st$width)) suppressWarnings(as.integer(st$width)) else meta$width
+                    if (is.na(w0)) NA_integer_ else w0
+                },
+                decimals = {
+                    d0 <- if (!is.null(st$dcml)) suppressWarnings(as.integer(st$dcml)) else meta$decimals
+                    if (is.na(d0)) NA_integer_ else d0
+                },
+                possible_weight = possible_weight
+            )
+        }
+        list(vars = rows, stats = out$stats)
+    }, capture = TRUE)
+    if (!is.null(tc_fast$error) || is.null(tc_fast$value)) return(NULL)
+
+    payload <- tc_fast$value
+    if (is.null(req_names)) {
+        assign("mp_fast_payload_cache", list(payload = payload, built_at = Sys.time()), envir = mp_env)
+    }
+    payload
+}
+
 env$apply_cmd <- function(cmd_json) {
     if (
         missing(cmd_json) ||
@@ -792,173 +975,33 @@ env$variable_names <- function() {
 }
 
 env$list_variables <- function() {
-    # on.exit("sink()")
-    # sink("~/log.txt")
-    # cat("Listing variables...\n")
     if (!exists("dataset", envir = .GlobalEnv)) {
-        # JS-first XML flow: when no dataset is mounted, metadata rows are provided by JS.
         return(list())
     }
-    ds_origin <- get_dataset_origin()
-
-    # cat("Dataset found with", ncol(dataset), "variables.\n")
-
-    sample_non_na <- function(x, n = 512L) {
-        if (length(x) == 0L) return(x)
-        idx <- which(!is.na(x))
-        if (!length(idx)) return(x[0])
-        if (length(idx) > n) idx <- idx[seq_len(n)]
-        x[idx]
-    }
-
-    normalize_measure <- function(x) {
-        if (is.null(x) || !length(x)) return(NA_character_)
-        v <- tolower(trimws(as.character(x)[1]))
-        if (!nzchar(v) || v %in% c("na", "null", "undefined", "unspecified")) return(NA_character_)
-        if (v %in% c("nominal", "ordinal", "interval", "ratio", "percent", "other")) return(v)
-        NA_character_
-    }
-
-    measure_width <- function(x) {
-        xs <- sample_non_na(x, 512L)
-        if (!length(xs)) return(NA_integer_)
-        if (admisc::possibleNumeric(xs)) {
-            xsn <- suppressWarnings(admisc::asNumeric(xs))
-            xsn <- xsn[!is.na(xsn)]
-            if (length(xsn)) {
-                w <- suppressWarnings(max(nchar(as.character(floor(abs(xsn)))), na.rm = TRUE))
-                if (is.finite(w)) return(as.integer(w))
-            }
-            return(NA_integer_)
-        }
-        w <- suppressWarnings(max(nchar(as.character(xs)), na.rm = TRUE))
-        if (!is.finite(w)) return(NA_integer_)
-        as.integer(w)
-    }
-
-    measure_decimals <- function(x) {
-        xs <- sample_non_na(x, 512L)
-        if (!length(xs)) return(NA_integer_)
-        if (!admisc::possibleNumeric(xs)) return(NA_integer_)
-        y <- suppressWarnings(admisc::asNumeric(xs))
-        y <- y[!is.na(y)]
-        if (!length(y)) return(NA_integer_)
-        k <- 0L
-        # Limit the loop so it can't run forever with floating-point noise
-        while (!admisc::wholeNumeric(y) && k < 20L) {
-            y <- y * 10
-            k <- k + 1L
-        }
-        as.integer(k)
-    }
-
-    vars <- names(dataset)
-
-    result <- lapply(vars, function(v) {
-
-        variable <- dataset[[v]]
-        # pnvar <- admisc::possibleNumeric(variable)
-
-        # "char" just character
-        # "catchar": categorical with character codes
-        # "num": pure numeric
-        # "numcat": numeric with few values, can be interpreted as categorical
-        # "cat": pure categorical
-        # "catnum": categorical with many numeric codes, can be interpreted as numeric
-        ctype <- DDIwR::checkType(variable)
-        tc_meas <- admisc::tryCatchWEM(declared::measurement(variable), capture = TRUE)
-        if (is.null(tc_meas$error)) {
-            measure <- tc_meas$value
-        } else {
-            measure <- NULL
-        }
-        if (is.null(measure) || !length(measure) || grepl("^Unspecified", as.character(measure)[1])) {
-            measure <- attr(variable, "measurement", exact = TRUE)
-            if (is.null(measure) || !length(measure)) measure <- attr(variable, "nature", exact = TRUE)
-        }
-        labels <- attr(variable, "labels", exact = TRUE)
-        possible_weight <- FALSE
-
-        if (grepl("num", ctype)) {
-            vs <- sample_non_na(variable, 512L)
-            vn <- suppressWarnings(admisc::asNumeric(vs))
-            vn <- vn[!is.na(vn)]
-            possible_weight <- length(labels) == 0 &&
-                length(vn) > 0 &&
-                all(vn >= 0)
-        }
-
-        measure <- normalize_measure(measure)
-        if (is.na(measure) && identical(ctype, "catchar")) {
-            measure <- "nominal"
-        }
-
-        # Allow UI-set overrides for display/export metadata
-        width_override <- attr(variable, "width", exact = TRUE)
-        decimals_override <- attr(variable, "decimals", exact = TRUE)
-
-        if (all(is.na(variable))) {
-            labels <- attr(variable, "labels", exact = TRUE)
-            if (length(labels)) {
-                type <- ifelse(admisc::possibleNumeric(labels), "Numeric", "String")
-            } else {
-                type <- NA
-            }
-
-            if (!is.null(width_override)) {
-                width <- width_override
-            } else {
-                width <- NA
-            }
-            if (!is.null(decimals_override)) {
-                decimals <- decimals_override
-            } else {
-                decimals <- NA
-            }
-        } else {
-            type <- ifelse(
-                is.character(variable)
-                , "String"
-                , ifelse(
-                    inherits(variable, c("Date", "POSIXct", "POSIXlt"))
-                    , "Date"
-                    , "Numeric"
+    tc_fast <- admisc::tryCatchWEM(mp_get_fast_payload(), capture = TRUE)
+    if (is.null(tc_fast$error) && !is.null(tc_fast$value) && is.list(tc_fast$value$vars)) {
+        fast <- tc_fast$value$vars
+        if (length(fast) > 0) {
+            out <- lapply(fast, function(v) {
+                list(
+                    name = as.character(v$name),
+                    label = as.character(v$label),
+                    type = as.character(v$type),
+                    measure = as.character(v$measure),
+                    width = v$width,
+                    decimals = v$decimals,
+                    possible_weight = isTRUE(v$possible_weight),
+                    has_more_doc = {
+                        vn <- as.character(v$name)[1]
+                        h <- attr(dataset[[vn]], "xml_more_doc", exact = TRUE)
+                        isTRUE(h)
+                    }
                 )
-            )
-
-            if (!is.null(width_override)) {
-                width <- width_override
-            } else if (!identical(ds_origin, "foreign")) {
-                width <- NA
-            } else {
-                width <- measure_width(variable)
-            }
-            if (!is.null(decimals_override)) {
-                decimals <- decimals_override
-            } else if (!identical(ds_origin, "foreign")) {
-                decimals <- NA
-            } else {
-                decimals <- measure_decimals(variable)
-            }
+            })
+            return(out)
         }
-
-
-        list(
-            name = v
-            , label = attr(variable, "label", exact = TRUE)
-            , type = type
-            , measure = measure
-            , width = width
-            , decimals = decimals
-            , possible_weight = possible_weight
-            , has_more_doc = {
-                h <- attr(variable, "xml_more_doc", exact = TRUE)
-                isTRUE(h)
-            }
-        )
-    })
-
-    return(result)
+    }
+    list()
 }
 
 env$get_variable_meta <- function(name) {
@@ -969,120 +1012,25 @@ env$get_variable_meta <- function(name) {
         # JS-first XML flow: when no dataset is mounted, variable metadata comes from JS.
         return(NULL)
     }
-    ds_origin <- get_dataset_origin()
-
-    if (!is.element(name, names(dataset))) return(NULL)
-    variable <- dataset[[name]]
-
-    sample_non_na <- function(x, n = 512L) {
-        if (length(x) == 0L) return(x)
-        idx <- which(!is.na(x))
-        if (!length(idx)) return(x[0])
-        if (length(idx) > n) idx <- idx[seq_len(n)]
-        x[idx]
-    }
-
-    measure_width <- function(x) {
-        xs <- sample_non_na(x, 512L)
-        if (!length(xs)) return(NA_integer_)
-        if (admisc::possibleNumeric(xs)) {
-            xsn <- suppressWarnings(admisc::asNumeric(xs))
-            xsn <- xsn[!is.na(xsn)]
-            if (length(xsn)) {
-                w <- suppressWarnings(max(nchar(as.character(floor(abs(xsn)))), na.rm = TRUE))
-                if (is.finite(w)) return(as.integer(w))
+    tc_fast <- admisc::tryCatchWEM(mp_get_fast_payload(var_names = c(name)), capture = TRUE)
+    if (is.null(tc_fast$error) && !is.null(tc_fast$value) && is.list(tc_fast$value$vars) && length(tc_fast$value$vars) > 0) {
+        row <- tc_fast$value$vars[[1]]
+        return(list(
+            name = as.character(row$name),
+            label = as.character(row$label),
+            type = as.character(row$type),
+            measure = as.character(row$measure),
+            width = row$width,
+            decimals = row$decimals,
+            possible_weight = isTRUE(row$possible_weight),
+            has_more_doc = {
+                vn <- as.character(row$name)[1]
+                h <- attr(dataset[[vn]], "xml_more_doc", exact = TRUE)
+                isTRUE(h)
             }
-            return(NA_integer_)
-        }
-        w <- suppressWarnings(max(nchar(as.character(xs)), na.rm = TRUE))
-        if (!is.finite(w)) return(NA_integer_)
-        as.integer(w)
+        ))
     }
-
-    measure_decimals <- function(x) {
-        xs <- sample_non_na(x, 512L)
-        if (!length(xs)) return(NA_integer_)
-        if (!admisc::possibleNumeric(xs)) return(NA_integer_)
-        y <- suppressWarnings(admisc::asNumeric(xs))
-        y <- y[!is.na(y)]
-        if (!length(y)) return(NA_integer_)
-        k <- 0L
-        while (!admisc::wholeNumeric(y) && k < 20L) {
-            y <- y * 10
-            k <- k + 1L
-        }
-        as.integer(k)
-    }
-
-    ctype <- DDIwR::checkType(variable)
-    normalize_measure <- function(x) {
-        if (is.null(x) || !length(x)) return(NA_character_)
-        v <- tolower(trimws(as.character(x)[1]))
-        if (!nzchar(v) || v %in% c("na", "null", "undefined", "unspecified")) return(NA_character_)
-        if (v %in% c("nominal", "ordinal", "interval", "ratio", "percent", "other")) return(v)
-        NA_character_
-    }
-    tc_meas <- admisc::tryCatchWEM(declared::measurement(variable), capture = TRUE)
-    if (is.null(tc_meas$error)) {
-        measure <- tc_meas$value
-    } else {
-        measure <- NULL
-    }
-    if (is.null(measure) || !length(measure) || grepl("^Unspecified", as.character(measure)[1])) {
-        measure <- attr(variable, "measurement", exact = TRUE)
-        if (is.null(measure) || !length(measure)) measure <- attr(variable, "nature", exact = TRUE)
-    }
-    labels <- attr(variable, "labels", exact = TRUE)
-    possible_weight <- FALSE
-    if (grepl("num", ctype)) {
-        vs <- sample_non_na(variable, 512L)
-        vn <- suppressWarnings(admisc::asNumeric(vs))
-        vn <- vn[!is.na(vn)]
-        possible_weight <- length(labels) == 0 && length(vn) > 0 && all(vn >= 0)
-    }
-
-    measure <- normalize_measure(measure)
-    if (is.na(measure) && identical(ctype, "catchar")) {
-        measure <- "nominal"
-    }
-
-    width_override <- attr(variable, "width", exact = TRUE)
-    decimals_override <- attr(variable, "decimals", exact = TRUE)
-
-    if (all(is.na(variable))) {
-        labels <- attr(variable, "labels", exact = TRUE)
-        if (length(labels)) {
-            type <- ifelse(admisc::possibleNumeric(labels), "Numeric", "String")
-        } else {
-            type <- NA
-        }
-        if (!is.null(width_override)) width <- width_override else width <- NA
-        if (!is.null(decimals_override)) decimals <- decimals_override else decimals <- NA
-    } else {
-        type <- ifelse(
-            is.character(variable),
-            "String",
-            ifelse(inherits(variable, c("Date", "POSIXct", "POSIXlt")), "Date", "Numeric")
-        )
-        if (!is.null(width_override)) width <- width_override else width <- measure_width(variable)
-        if (is.null(width_override) && !identical(ds_origin, "foreign")) width <- NA
-        if (!is.null(decimals_override)) decimals <- decimals_override else decimals <- measure_decimals(variable)
-        if (is.null(decimals_override) && !identical(ds_origin, "foreign")) decimals <- NA
-    }
-
-    list(
-        name = name,
-        label = attr(variable, "label", exact = TRUE),
-        type = type,
-        measure = measure,
-        width = width,
-        decimals = decimals,
-        possible_weight = possible_weight,
-        has_more_doc = {
-            h <- attr(variable, "xml_more_doc", exact = TRUE)
-            isTRUE(h)
-        }
-    )
+    NULL
 }
 
 env$get_variable_measure_map <- function() {
@@ -1408,6 +1356,130 @@ env$describe_variable <- function(name, wt = NULL) {
     return(result)
 }
 
+env$describe_variable_stats <- function(name, wt = NULL) {
+    if (!exists("dataset", envir = .GlobalEnv)) {
+        return(list())
+    }
+
+    if (identical(wt, name) || identical(wt, "")) {
+        wt <- NULL
+    }
+    if (!is.null(wt)) {
+        wt <- dataset[[wt]]
+    }
+
+    variable <- dataset[[name]]
+
+    ctype <- DDIwR::checkType(variable)
+    typesplit <- NULL
+    if (grepl("char", ctype)) {
+        typesplit <- c(typesplit, "character")
+    }
+    if (grepl("num", ctype)) {
+        typesplit <- c(typesplit, "numeric")
+    }
+    if (grepl("cat", ctype)) {
+        typesplit <- c(typesplit, "categorical")
+    }
+
+    result <- list(
+        type = typesplit,
+        numeric = admisc::possibleNumeric(variable),
+        possible_weight = FALSE
+    )
+
+    if (is.element("categorical", typesplit)) {
+        unweighted_table <- declared::wtable(variable)
+        output <- capture.output(print(unweighted_table, force = TRUE))
+        toprint <- attr(
+            unweighted_table
+            , "toprint"
+            , exact = TRUE
+        )
+
+        attr(toprint, "labels") <- rep("", length(unweighted_table))
+        attr(unweighted_table, "toprint") <- toprint
+        outputnolab <- capture.output(print(unweighted_table, force = TRUE))
+
+        result$unweighted_table = c(
+            list(
+                output = paste(
+                    output[-range(seq(length(output)))]
+                    , collapse = "\n"
+                )
+                , output_nolabels = paste(
+                    outputnolab[-range(seq(length(outputnolab)))]
+                    , collapse = "\n"
+                )
+                , values = attr(toprint, "values")
+                , names = names(unweighted_table)
+            )
+            , as.list(toprint)
+        )
+
+        if (!is.null(wt)) {
+            weighted_table <- declared::wtable(
+                variable
+                , wt = wt
+            )
+            output <- capture.output(print(weighted_table, force = TRUE))
+            toprint <- attr(
+                weighted_table
+                , "toprint"
+                , exact = TRUE
+            )
+
+            attr(toprint, "labels") <- rep("", length(weighted_table))
+            attr(weighted_table, "toprint") <- toprint
+            outputnolab <- capture.output(print(weighted_table, force = TRUE))
+
+            result$weighted_table = c(
+                list(
+                    output = paste(
+                        output[-range(seq(length(output)))]
+                        , collapse = "\n"
+                    )
+                    , output_nolabels = paste(
+                        outputnolab[-range(seq(length(outputnolab)))]
+                        , collapse = "\n"
+                    )
+                    , values = attr(toprint, "values")
+                    , names = names(weighted_table)
+                )
+                , as.list(toprint)
+            )
+        }
+    }
+
+    if (is.element("numeric", typesplit)) {
+        unweighted_summary <- c(
+            declared::wsummary(variable)[c(1:3, 5, 6, 4)]
+            , St.Dev. = declared::wsd(variable)
+        )
+
+        result$unweighted_summary = list(
+            values = as.vector(unweighted_summary)
+            , names = names(unweighted_summary)
+        )
+
+        if (!is.null(wt)) {
+            weighted_summary <- c(
+                declared::wsummary(variable, wt = wt)[c(1:3, 5, 6, 4)]
+                , St.Dev. = declared::wsd(variable, wt = wt)
+            )
+
+            result$weighted_summary = list(
+                values = as.vector(weighted_summary)
+                , names = names(weighted_summary)
+            )
+        }
+
+        result$possible_weight <- !anyNA(variable) && all(variable >= 0)
+    }
+
+    return(result)
+}
+
 env$update_variable_meta <- function(name, patch_json) {
     if (
         missing(name) ||
@@ -1579,6 +1651,7 @@ env$update_variable_meta <- function(name, patch_json) {
     }
     ds[[new_name]] <- variable
     assign("dataset", ds, envir = .GlobalEnv)
+    mp_clear_fast_cache()
 
     return(list(ok = TRUE, name = new_name))
 }
@@ -1687,6 +1760,7 @@ env$update_variable_categories <- function(name, categories_json) {
 
     ds[[var_name]] <- variable
     assign("dataset", ds, envir = .GlobalEnv)
+    mp_clear_fast_cache()
 
     return(list(ok = TRUE))
 }
@@ -1726,6 +1800,7 @@ env$update_variable_doc_state <- function(name, doc_json) {
     attr(variable, "mp_doc_state") <- as.character(doc_json)[1]
     ds[[var_name]] <- variable
     assign("dataset", ds, envir = .GlobalEnv)
+    mp_clear_fast_cache()
 
     return(list(ok = TRUE))
 }
@@ -1856,6 +1931,7 @@ env$update_dataset_var_signals_batch <- function(batch_json) {
     }
 
     assign("dataset", ds, envir = .GlobalEnv)
+    mp_clear_fast_cache()
     return(list(ok = TRUE, updated = updated))
 }   
 
@@ -1883,6 +1959,7 @@ env$load_embedded_dataset_b64 <- function(b64) {
         if (exists("dataset", envir = mp_env, inherits = FALSE)) {
             rm("dataset", envir = mp_env)
         }
+        mp_clear_fast_cache()
         set_dataset_origin("unknown")
         set_cb_dataset_missing(TRUE)
         return(list(ok = TRUE, loaded = FALSE))
@@ -1901,6 +1978,7 @@ env$load_embedded_dataset_b64 <- function(b64) {
         }
 
         assign("dataset", data, envir = mp_env)
+        mp_clear_fast_cache()
         set_dataset_origin("xml")
         set_cb_dataset_missing(FALSE)
 
@@ -1911,6 +1989,7 @@ env$load_embedded_dataset_b64 <- function(b64) {
         if (exists("dataset", envir = mp_env, inherits = FALSE)) {
             rm("dataset", envir = mp_env)
         }
+        mp_clear_fast_cache()
         set_dataset_origin("unknown")
         set_cb_dataset_missing(TRUE)
         return(list(ok = TRUE, loaded = FALSE))
@@ -1978,90 +2057,30 @@ env$get_dataDscr_payload <- function() {
         return(list(vars = list()))
     }
 
-    vars <- lapply(names(ds), function(nm) {
-        variable <- ds[[nm]]
-        ctype <- DDIwR::checkType(variable)
+    # Fast path for newer DDIwR builds: makeXMLvars() can return per-variable XML
+    # fragments (and stats) in one call. This is ideal for MetadataPublisher's
+    # fragment-based export pipeline.
+    tc_fast <- admisc::tryCatchWEM(mp_get_fast_payload(force = TRUE), capture = TRUE)
+    if (is.null(tc_fast$error) && !is.null(tc_fast$value)) return(tc_fast$value)
 
-        lab <- attr(variable, "label", exact = TRUE)
-        if (is.null(lab) || !length(lab)) lab <- ""
-        lab <- as.character(lab)[1]
+    list(vars = list())
+}
 
-        w <- attr(variable, "width", exact = TRUE)
-        d <- attr(variable, "decimals", exact = TRUE)
-        w <- if (is.null(w) || !length(w)) NA_integer_ else suppressWarnings(as.integer(w[1]))
-        d <- if (is.null(d) || !length(d)) NA_integer_ else suppressWarnings(as.integer(d[1]))
-
-        labels_attr <- attr(variable, "labels", exact = TRUE)
-        label_rows <- list()
-        if (!is.null(labels_attr) && length(labels_attr) > 0) {
-            vals <- unname(labels_attr)
-            lbs <- names(labels_attr)
-            if (is.null(lbs) || length(lbs) != length(vals)) lbs <- as.character(vals)
-            for (i in seq_along(vals)) {
-                label_rows[[length(label_rows) + 1L]] <- list(
-                    value = as.character(vals[[i]])[1],
-                    label = as.character(lbs[[i]])[1]
-                )
-            }
+env$get_dataDscr_payload_batch <- function(var_names_json = NULL) {
+    if (!exists("dataset", envir = .GlobalEnv)) {
+        return(list(vars = list()))
+    }
+    names_vec <- NULL
+    if (!is.null(var_names_json) && is.character(var_names_json) && length(var_names_json) == 1) {
+        tc <- admisc::tryCatchWEM(jsonlite::fromJSON(var_names_json, simplifyVector = TRUE), capture = TRUE)
+        if (is.null(tc$error) && !is.null(tc$value)) {
+            if (is.character(tc$value)) names_vec <- as.character(tc$value)
+            if (is.list(tc$value)) names_vec <- as.character(unlist(tc$value, use.names = FALSE))
         }
-
-        mv <- NULL
-        tc_mv <- admisc::tryCatchWEM(mv <- declared::missing_values(variable), capture = TRUE)
-        if (!is.null(tc_mv$error)) mv <- attr(variable, "na_values", exact = TRUE)
-        if (is.null(mv)) mv <- c()
-        mv <- as.character(unname(mv))
-
-        mr <- NULL
-        tc_mr <- admisc::tryCatchWEM(mr <- declared::missing_range(variable), capture = TRUE)
-        if (!is.null(tc_mr$error)) mr <- attr(variable, "na_range", exact = TRUE)
-        if (is.null(mr) || length(mr) < 2) mr <- c(NA, NA)
-        mr <- suppressWarnings(as.numeric(mr))
-
-        freq_rows <- list()
-        # declared stores user-missing as NA in data, with metadata in attributes.
-        # undeclare(..., drop=TRUE) restores original values (incl. missings) for counting.
-        x_count <- admisc::tryCatchWEM(declared::undeclare(variable, drop = TRUE), capture = TRUE)
-        if (!is.null(x_count$error) || is.null(x_count$value)) x_count <- list(value = variable)
-        x_count <- x_count$value
-        count_for_value <- function(x, val_chr) {
-            if (is.null(x) || !length(x)) return(0L)
-            v <- as.character(val_chr)[1]
-            if (!nzchar(v) || tolower(v) %in% c("na", "nan", "null")) {
-                return(as.integer(sum(is.na(x))))
-            }
-            xv_num <- suppressWarnings(admisc::asNumeric(x))
-            vv_num <- suppressWarnings(admisc::asNumeric(v))
-            if (!all(is.na(xv_num)) && !is.na(vv_num)) {
-                return(as.integer(sum(!is.na(xv_num) & xv_num == vv_num)))
-            }
-            xv_chr <- as.character(x)
-            as.integer(sum(!is.na(xv_chr) & xv_chr == v))
-        }
-        if (length(label_rows)) {
-            for (lr in label_rows) {
-                vv <- as.character(lr$value)[1]
-                ff <- count_for_value(x_count, vv)
-                freq_rows[[length(freq_rows) + 1L]] <- list(
-                    value = vv,
-                    freq = ff
-                )
-            }
-        }
-
-        list(
-            name = nm,
-            label = lab,
-            type = as.character(ctype)[1],
-            width = w,
-            decimals = d,
-            labels = label_rows,
-            missing_values = mv,
-            missing_range = mr,
-            freqs = freq_rows
-        )
-    })
-
-    list(vars = vars)
+    }
+    tc_fast <- admisc::tryCatchWEM(mp_get_fast_payload(var_names = names_vec, force = FALSE), capture = TRUE)
+    if (is.null(tc_fast$error) && !is.null(tc_fast$value)) return(tc_fast$value)
+    list(vars = list())
 }
 
 env$run_cmd <- local({

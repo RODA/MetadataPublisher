@@ -169,7 +169,7 @@ export function mountAriaTree(
       if (val === null || val === undefined) return '';
       const s = String(val).trim().toLowerCase();
       if (!s || s === 'na' || s === 'null' || s === 'undefined' || s === 'unspecified') return '';
-      if (s === 'nominal' || s === 'ordinal' || s === 'interval' || s === 'ratio') return s;
+      if (s === 'nominal' || s === 'ordinal' || s === 'interval' || s === 'ratio' || s === 'percent' || s === 'other') return s;
       return '';
     };
 
@@ -605,24 +605,6 @@ export function mountAriaTree(
                   }
                 }
               } catch {}
-              // Reconcile from backend for this row only.
-              try {
-                const one = await ipcRenderer.invoke('get-variable-meta-one', nextName);
-                const normalized = normalizeVariableMetadata(one ? [one] : []);
-                const meta = normalized.length ? normalized[0] : null;
-                if (meta) {
-                  if (measureSelect.value !== String(meta.measure ?? '')) {
-                    measureSelect.value = String(meta.measure ?? '');
-                  }
-                  if (cachedVariableMetadata) {
-                    const idx = cachedVariableMetadata.findIndex((x) => x.name === nextName || x.name === originalName);
-                    if (idx >= 0) {
-                      cachedVariableMetadata[idx] = { ...cachedVariableMetadata[idx], ...meta };
-                      renderState.cachedVariableMetadataGlobal = [...cachedVariableMetadata];
-                    }
-                  }
-                }
-              } catch {}
             };
             measureSelect.addEventListener('change', () => { void apply(); });
           }
@@ -679,22 +661,6 @@ export function mountAriaTree(
                       name: nextName,
                     } as VariableMeta;
                     renderState.cachedVariableMetadataGlobal = [...cachedVariableMetadata];
-                  }
-                }
-              } catch {}
-              // Reconcile from backend for this row only.
-              try {
-                const one = await ipcRenderer.invoke('get-variable-meta-one', nextName);
-                const normalized = normalizeVariableMetadata(one ? [one] : []);
-                const meta = normalized.length ? normalized[0] : null;
-                if (meta) {
-                  input.value = String((key === 'width' ? meta.width : meta.decimals) ?? '');
-                  if (cachedVariableMetadata) {
-                    const idx = cachedVariableMetadata.findIndex((x) => x.name === nextName || x.name === originalName);
-                    if (idx >= 0) {
-                      cachedVariableMetadata[idx] = { ...cachedVariableMetadata[idx], ...meta };
-                      renderState.cachedVariableMetadataGlobal = [...cachedVariableMetadata];
-                    }
                   }
                 }
               } catch {}
@@ -819,26 +785,31 @@ export function mountAriaTree(
           let processed = 0;
           try {
             const batch = targets.slice(0, visibleProbeBatchSize);
-            for (const { row, name } of batch) {
-              inFlightOneShot.add(name);
-              try {
-                const one = await ipcRenderer.invoke('get-variable-meta-one', name);
-                const normalized = normalizeVariableMetadata(one ? [one] : []);
-                const meta = normalized.length ? normalized[0] : null;
+            for (const { name } of batch) inFlightOneShot.add(name);
+            try {
+              const names = batch.map((x) => x.name);
+              const rowsPayload: unknown = await ipcRenderer.invoke('get-variable-meta-batch', names);
+              const normalized = normalizeVariableMetadata(rowsPayload);
+              const byName = new Map<string, VariableMeta>();
+              normalized.forEach((m) => byName.set(String(m.name || ''), m));
+              for (const { row, name } of batch) {
+                const meta = byName.get(name);
                 if (!meta) continue;
                 patchRowFromMeta(row, meta);
                 if (cachedVariableMetadata) {
                   const idx = cachedVariableMetadata.findIndex((x) => x.name === name);
                   if (idx >= 0) cachedVariableMetadata[idx] = { ...cachedVariableMetadata[idx], ...meta };
-                  renderState.cachedVariableMetadataGlobal = [...cachedVariableMetadata];
                 }
                 processed += 1;
                 attemptedOneShot.add(name);
-              } catch {
-                // Leave for retry on next probe if needed.
-              } finally {
-                inFlightOneShot.delete(name);
               }
+              if (cachedVariableMetadata) {
+                renderState.cachedVariableMetadataGlobal = [...cachedVariableMetadata];
+              }
+            } catch {
+              // Leave for retry on next probe if needed.
+            } finally {
+              for (const { name } of batch) inFlightOneShot.delete(name);
             }
           } finally {
             visibleProbeInFlight = false;
@@ -891,6 +862,9 @@ export function mountAriaTree(
       if (reordered.length === varsOrder.length) {
         varsOrder = reordered;
         updateVariableCache(reordered);
+        try {
+          void ipcRenderer.invoke('set-variable-order', reordered.map((x) => x.name));
+        } catch {}
         persistTreeState();
       }
       updateRowNumbers();

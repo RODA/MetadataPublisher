@@ -438,6 +438,13 @@ export const applyCommandToVarXmlJs = (
     return { ok: true, xml: serializeNode(root, 0) };
 };
 
+export const normalizeVarXmlFragmentJs = (xml: string): string => {
+    const root = parseXmlToTree(String(xml || ''));
+    if (!root || String(root.name) !== 'var') return String(xml || '');
+    normalizeVarChildOrder(root);
+    return serializeNode(root, 0);
+};
+
 export const applyVariableMetaPatchToVarXmlJs = (
     xml: string,
     patch: Record<string, unknown>

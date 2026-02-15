@@ -261,23 +261,27 @@ export const renderDocMeta: RenderDocMeta = (elementName) => {
       : (renderState.docSelectedPath ? [...renderState.docSelectedPath] : []);
     if (!idxPath.length) return false;
 
-    // Find nearest materialized ancestor; var is implicit.
-    let ancestorIdx: number[] = [];
-    let ancestorXpath = 'var';
-    for (let d = idxPath.length; d > 0; d -= 1) {
-      const prefix = idxPath.slice(0, d);
-      const loc = getDocLocationByPath(root, prefix);
-      if (loc?.node?.mp?.materialized) {
-        const xp = docIdxPathToRelXpath(root, prefix);
-        if (xp) {
-          ancestorIdx = prefix;
-          ancestorXpath = xp;
-          break;
-        }
+    const leafXpath = docIdxPathToRelXpath(root, idxPath);
+    if (!leafXpath) return false;
+
+    // `makePath` is idempotent; it avoids duplicating nodes when placeholders already
+    // exist in XML but local mp.materialized flags are stale.
+    const mk = await applyCmd({ op: 'makePath', xpath: leafXpath });
+    if (!mk || typeof mk !== 'object' || (mk as any).ok !== true) return false;
+
+    if (leafPatch.attrs && Object.keys(leafPatch.attrs).length) {
+      const ar = await applyCmd({ op: 'addAttributes', xpath: leafXpath, attrs: leafPatch.attrs });
+      if (!ar || typeof ar !== 'object' || (ar as any).ok !== true) return false;
+    }
+    if (leafPatch.value !== undefined) {
+      const val = String(leafPatch.value ?? '');
+      const add = await applyCmd({ op: 'addContent', xpath: leafXpath, value: val });
+      if (!add || typeof add !== 'object' || (add as any).ok !== true) {
+        const chg = await applyCmd({ op: 'changeContent', xpath: leafXpath, value: val });
+        if (!chg || typeof chg !== 'object' || (chg as any).ok !== true) return false;
       }
     }
 
-    // Build lineage nodes for the missing tail.
     const lineage: any[] = [];
     let cur: any = root;
     lineage.push(cur);
@@ -287,53 +291,11 @@ export const renderDocMeta: RenderDocMeta = (elementName) => {
       if (!cur) break;
       lineage.push(cur);
     }
-    const missing = lineage.slice(ancestorIdx.length + 1);
-    if (!missing.length) return false;
-
-    // Defensive: placeholder/template nodes should always have names, but if any
-    // are blank, recover names from the resolved xpath tail to avoid generating <>...</>.
-    try {
-      const fullXp = docIdxPathToRelXpath(root, idxPath);
-      const ancXp = ancestorXpath;
-      const toBaseSegs = (xp: string | null): string[] => {
-        if (!xp) return [];
-        return String(xp)
-          .split('/')
-          .filter(Boolean)
-          .map((s) => String(s).replace(/\[\d+\]$/g, ''));
-      };
-      const fullSegs = toBaseSegs(fullXp);
-      const ancSegs = toBaseSegs(ancXp);
-      const tail = fullSegs.slice(ancSegs.length);
-      for (let i = 0; i < missing.length; i += 1) {
-        const n: any = missing[i];
-        const nm = String(n?.name ?? '').trim();
-        if (!nm && tail[i]) n.name = String(tail[i]);
-      }
-    } catch {}
-
-    const buildNested = (nodes: any[]): any => {
-      const [head, ...rest] = nodes;
-      const rawName = String(head?.name ?? '').trim();
-      if (!rawName) throw new Error('Missing element name while materializing Documentation node.');
-      const out: any = { name: rawName };
-      if (rest.length) out.children = [buildNested(rest)];
-      else {
-        if (leafPatch.value !== undefined) out.value = leafPatch.value;
-        if (leafPatch.attrs && Object.keys(leafPatch.attrs).length) out.attrs = leafPatch.attrs;
-      }
-      return out;
-    };
-
-    const res = await applyCmd({ op: 'addChildren', xpath: ancestorXpath, with: buildNested(missing) });
-    if (!res || typeof res !== 'object' || (res as any).ok !== true) {
-      return false;
-    }
-    missing.forEach((n) => {
+    lineage.slice(1).forEach((n, i, arr) => {
       if (!n.mp) n.mp = { attrs: {} };
       if (!n.mp.attrs) n.mp.attrs = {};
       n.mp.materialized = true;
-      if (leafPatch.value !== undefined && n === missing[missing.length - 1]) {
+      if (leafPatch.value !== undefined && i === arr.length - 1) {
         n.mp.content = true;
         n.mp.hasTextNode = true;
         n.mp.text = String(leafPatch.value ?? '');
