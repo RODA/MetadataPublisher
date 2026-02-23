@@ -21,6 +21,7 @@ let varFragmentStoreDir: string | null = null;
 let varFragmentOrder: string[] = [];
 let lastUserActionAt = 0;
 let codebookDirty = false;
+let dataDscrTouched = false;
 
 const normalizeAttrName: Types.NormalizeAttrName = (name) => {
     const lower = name.toLowerCase();
@@ -83,6 +84,12 @@ export const clearVarFragmentStore = () => {
     varFragmentStoreDir = null;
     varFragmentOrder = [];
 };
+
+export const setDataDscrTouched = (touched: boolean) => {
+    dataDscrTouched = !!touched;
+};
+
+export const isDataDscrTouched = () => dataDscrTouched;
 
 export const setVarXmlOverride = (name: string, xml: string, prefix = '') => {
     if (!name) return;

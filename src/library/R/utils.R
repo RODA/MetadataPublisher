@@ -2083,6 +2083,30 @@ env$get_dataDscr_payload_batch <- function(var_names_json = NULL) {
     list(vars = list())
 }
 
+env$get_dataDscr_from_convert <- function() {
+    if (!exists("dataset", envir = .GlobalEnv)) return("")
+    ds <- get("dataset", envir = .GlobalEnv)
+    if (is.null(ds) || !inherits(ds, "data.frame")) return("")
+
+    tc <- admisc::tryCatchWEM({
+        tf <- tempfile(fileext = ".xml")
+        on.exit(unlink(tf), add = TRUE)
+        DDIwR::convert(ds, to = tf)
+        xml <- paste(readLines(tf, warn = FALSE, encoding = "UTF-8"), collapse = "\n")
+        m_start <- regexpr("<dataDscr(?:\\s|>)", xml, perl = TRUE)
+        if (is.na(m_start) || m_start[1] < 1) return("")
+        m_end <- regexpr("</dataDscr>", xml, perl = TRUE)
+        if (is.na(m_end) || m_end[1] < 1) return("")
+        s <- as.integer(m_start[1])
+        e <- as.integer(m_end[1]) + nchar("</dataDscr>") - 1L
+        if (e < s) return("")
+        substr(xml, s, e)
+    }, capture = TRUE)
+
+    if (!is.null(tc$error) || is.null(tc$value) || !is.character(tc$value) || !length(tc$value)) return("")
+    as.character(tc$value)[1]
+}
+
 env$run_cmd <- local({
     mp_env <- as.environment("MetadataPublisher")
     function(cmd, return = TRUE) {

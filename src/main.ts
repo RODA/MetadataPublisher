@@ -703,6 +703,7 @@ function setupIPC() {
                 cdb.setVarXmlOverride(name, outPrefixed, prefix);
                 cdb.setVarXmlFragment(name, outPrefixed, prefix);
                 void cdbact.persistVarFragmentShadowVoid(name, outPrefixed);
+                try { cdb.setDataDscrTouched(true); } catch {}
                 try { cdb.setCodebookDirty(true); } catch {}
 
                 // If Documentation edits touched labels/missing values, keep the dataset metadata in sync.
@@ -876,6 +877,7 @@ function setupIPC() {
                 const list = Array.isArray(names) ? names.map((x) => String(x ?? '')).filter(Boolean) : [];
                 if (!list.length) return { ok: false, reason: 'invalid-order' };
                 await (cdbact as any).setVarFragmentOrderAndPersistVoid?.(list);
+                try { cdb.setDataDscrTouched(true); } catch {}
                 return { ok: true };
             } catch (e) {
                 return { ok: false, reason: String((e as any)?.message ?? e) };
@@ -1020,6 +1022,7 @@ function setupIPC() {
                 const backend = getBackend();
                 const res = await cdbact.updateVariableMeta(backend, name, patchObj);
                 if (!res.ok) return { ok: false, reason: 'apply-failed', error: res.error };
+                try { cdb.setDataDscrTouched(true); } catch {}
                 try { cdb.setCodebookDirty(true); } catch {}
                 try { (cdbact as any).invalidateForeignDataDscrCache?.(cdb.getLoadedCodebookSourcePath()); } catch {}
                 // Best-effort: patch the existing full <var> fragment and store as override so edits persist
@@ -1063,6 +1066,7 @@ function setupIPC() {
                 const backend = getBackend();
                 const res = await cdbact.updateVariableCategories(backend, name, obj);
                 if (!res.ok) return { ok: false, reason: 'apply-failed', error: res.error };
+                try { cdb.setDataDscrTouched(true); } catch {}
                 try { cdb.setCodebookDirty(true); } catch {}
                 try { (cdbact as any).invalidateForeignDataDscrCache?.(cdb.getLoadedCodebookSourcePath()); } catch {}
                 // Best-effort: patch the existing full <var> fragment and store as override so label edits persist
@@ -1106,6 +1110,7 @@ function setupIPC() {
                 const backend = getBackend();
                 const res = await cdbact.updateVariableDocState(backend, name, obj);
                 if (!res.ok) return { ok: false, reason: 'apply-failed', error: res.error };
+                try { cdb.setDataDscrTouched(true); } catch {}
                 try { cdb.setCodebookDirty(true); } catch {}
                 try { (cdbact as any).invalidateForeignDataDscrCache?.(cdb.getLoadedCodebookSourcePath()); } catch {}
                 return { ok: true };

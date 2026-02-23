@@ -9,7 +9,7 @@ import { ensureBackendReady, runOrThrow } from '../backend/helpers';
 import { escapeForR } from '../backend/rUtils';
 import { SUPPORTED_CODEBOOK_EXTENSIONS } from './codebook.constants';
 import type { DDIBundle, JsonValue } from './dditree.types';
-import { getDDIElement, getLoadedCodebook, getLoadedCodebookExportHintPath, getLoadedCodebookImportSource, getLoadedCodebookSavePath, getMonolang, isCodebookDirty, setCodebookDirty, setLoadedCodebook, setLoadedCodebookExportHintPath, setLoadedCodebookImportSource, setLoadedCodebookSavePath } from './codebook';
+import { getDDIElement, getLoadedCodebook, getLoadedCodebookExportHintPath, getLoadedCodebookImportSource, getLoadedCodebookSavePath, getMonolang, isCodebookDirty, isDataDscrTouched, setCodebookDirty, setDataDscrTouched, setLoadedCodebook, setLoadedCodebookExportHintPath, setLoadedCodebookImportSource, setLoadedCodebookSavePath } from './codebook';
 import {
     clearVarFragmentStore,
     clearVarXmlOverrides,
@@ -1409,8 +1409,23 @@ export const exportDdiXmlToPath = async (backend: any, outPath: string) => {
         } else if (isForeignSource) {
             const tData = tnow();
             let dataDscrXml: string | null = null;
+            const canUseConvertFastPath = !isDataDscrTouched() && overrides.size === 0;
+
+            if (canUseConvertFastPath) {
+                try {
+                    const fromConvert = await runOrThrow(backend, 'get_dataDscr_from_convert()');
+                    if (typeof fromConvert === 'string' && fromConvert.trim()) {
+                        dataDscrXml = fromConvert;
+                        exportTimingLog('dataDscr-foreign-convert-hit', { len: dataDscrXml.length });
+                    }
+                } catch {}
+            }
+
             // Prefer per-variable fragment stitching first (fast path after 20-row priming).
             try {
+                if (dataDscrXml) {
+                    // Skip fragment/cache paths when direct convert fast path succeeded.
+                } else {
                 const varNames = await listVariableNames(backend);
                 const rows: Array<{ name: string; var_xml: string; preserve_xml?: boolean }> = [];
                 const fragmentCache = getAllVarXmlFragments();
@@ -1483,6 +1498,7 @@ export const exportDdiXmlToPath = async (backend: any, outPath: string) => {
                     } finally {
                         try { await fs.promises.unlink(tmpDataDscrPath); } catch {}
                     }
+                }
                 }
             } catch {}
             // Fallback: build from dataset payload when fragments are incomplete.
@@ -1676,6 +1692,7 @@ export const createCodebookActions = (deps: CodebookActionsDeps) => {
             setLoadedCodebookExportHintPath(stableSourcePath);
             setLoadedCodebookSavePath(isXmlInput ? stableSourcePath : null);
             setCodebookDirty(false);
+            setDataDscrTouched(false);
             invalidateForeignDataDscrCache(effectiveLoadPath);
             // Reset shadow/override state for the newly loaded codebook.
             clearVarXmlOverrides();
@@ -1874,6 +1891,7 @@ export const createCodebookActions = (deps: CodebookActionsDeps) => {
             setLoadedCodebookSavePath(null);
             setLoadedCodebookImportSource('unknown');
             setCodebookDirty(false);
+            setDataDscrTouched(false);
             clearVarXmlOverrides();
             clearVarXmlFragments();
             clearVarFragmentStore();
