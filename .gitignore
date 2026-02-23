@@ -12,8 +12,6 @@ log-*
 Instructions.Rmd
 coms.md
 
-node_modules
-dist
 *.local
 *.wal
 *.Rhistory
@@ -33,3 +31,9 @@ package-lock.json
 *.sln
 *.sw?
 .vs/*
+
+
+node_modules
+dist
+R_portable
+R_portable_development
