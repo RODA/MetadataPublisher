@@ -1,4 +1,4 @@
-export type BackendMode = 'nativer' | 'webr';
+export type BackendMode = 'nativer';
 export type BackendInitStatus = 'ready' | 'refused';
 
 export type BackendCapabilities = {

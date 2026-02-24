@@ -459,7 +459,7 @@ const sendEmbeddedDatasetB64ToR = async (backend: any, b64: string): Promise<voi
     }
     // We intentionally hand off via a temp .b64 file instead of passing raw base64
     // directly in the command string: this avoids large IPC/escaping overhead and
-    // command-size edge cases in Electron/WebR for bigger embedded payloads.
+    // command-size edge cases in Electron for bigger embedded payloads.
     // (R still supports direct load_embedded_dataset_b64(); file handoff is the fast/stable path.)
     const tmpDir = os.tmpdir();
     const prepStart = tnow();
@@ -468,7 +468,7 @@ const sendEmbeddedDatasetB64ToR = async (backend: any, b64: string): Promise<voi
     await fs.promises.writeFile(hostPath, payload, 'utf8');
     timingLog('dataset-b64:write-temp', { ms: tnow() - prepStart, bytes: payload.length });
     try {
-        if (backend?.mode === 'webr' && backend?.capabilities?.supportsHostMounts && typeof backend.mount === 'function') {
+        if (backend?.capabilities?.supportsHostMounts && typeof backend.mount === 'function') {
             const mountStart = tnow();
             await backend.mount({ what: tmpDir, where: '/hosttmpb64' });
             timingLog('dataset-b64:mount-tempdir', { ms: tnow() - mountStart });
@@ -1673,7 +1673,7 @@ export const createCodebookActions = (deps: CodebookActionsDeps) => {
             const backendLoadStart = tnow();
             const codebook = await loadCodebook(backend, effectiveLoadPath, {
                 onStage: (stage) => {
-                    if (!win || win.isDestroyed() || backend.mode !== 'webr') return;
+                    if (!win || win.isDestroyed()) return;
                     try {
                         const fname = path.basename(effectiveLoadPath || '');
                         const msg = fname ? `${i18n.t('page.main.loader')} ${fname}` : i18n.t('page.main.loader');

@@ -8,8 +8,8 @@ import * as os from "os";
 import { i18n } from './i18n';
 import * as utils from './library/utils';
 import * as cdbact from './modules/metadata/codebookActions';
-import { getBackendMode, settings } from './modules/settings';
-import { getBackend, type BackendMode } from './modules/backend';
+import { settings } from './modules/settings';
+import { getBackend } from './modules/backend';
 import type { JsonValue } from './modules/metadata/dditree.types';
 import type { SearchOptions } from './modules/metadata/codebook.types';
 import { getOrBuildDDITree } from './modules/metadata/dditree';
@@ -286,12 +286,7 @@ function createMainWindow() {
             uiReady = true;
             safeSend(mainWindow, 'i18nLanguageChanged', i18n.getLocale());
             // Always show the startup cover once the DOM is ready to avoid a white flash.
-            const backend = getBackend();
-            const useWebR = backend.mode === 'webr';
-            let key = useWebR ? 'messages.app.initializing.webr' : 'messages.app.initializing';
-            // Finding Rscript is typically fast; avoid showing "Determining R location..." during normal startup.
-
-            safeSend(mainWindow, 'addCover', i18n.t(key));
+            safeSend(mainWindow, 'addCover', i18n.t('messages.app.initializing'));
 
             if (!backendInitStarted) {
                 void ensureBackendBoot();
@@ -473,9 +468,7 @@ function setupIPC() {
                 if (filePath) {
                     if (booting) {
                         try {
-                            const b = getBackend();
-                            const key = b.mode === 'webr' ? 'messages.app.initializing.webr' : 'messages.app.initializing';
-                            safeSend(mainWindow, 'addCover', i18n.t(key));
+                            safeSend(mainWindow, 'addCover', i18n.t('messages.app.initializing'));
                         } catch {}
                         try { await ensureBackendBoot(); } catch { return; }
                     }
@@ -498,9 +491,7 @@ function setupIPC() {
             if (channel === 'openLoadDialog') {
                 if (booting) {
                     try {
-                        const b = getBackend();
-                        const key = b.mode === 'webr' ? 'messages.app.initializing.webr' : 'messages.app.initializing';
-                        safeSend(mainWindow, 'addCover', i18n.t(key));
+                        safeSend(mainWindow, 'addCover', i18n.t('messages.app.initializing'));
                     } catch {}
                     try { await ensureBackendBoot(); } catch { return; }
                 }
@@ -1200,9 +1191,7 @@ function setupIPC() {
         ipcMain.handle('load-dropped-file', async (_event, name: string, data: Buffer) => {
             if (booting) {
                 try {
-                    const b = getBackend();
-                    const key = b.mode === 'webr' ? 'messages.app.initializing.webr' : 'messages.app.initializing';
-                    safeSend(mainWindow, 'addCover', i18n.t(key));
+                    safeSend(mainWindow, 'addCover', i18n.t('messages.app.initializing'));
                 } catch {}
                 try { await ensureBackendBoot(); } catch { return ''; }
             }
@@ -1395,52 +1384,10 @@ function buildMainMenuTemplate(): MenuItemConstructorOptions[] {
         { label: i18n.t('tree.nametitles'), type: 'radio', checked: currentLabelMode === 'both', click: () => setMode('both') },
     ];
 
-    const currentBackendMode = getBackendMode();
-    const setBackend = (mode: BackendMode) => {
-        try { settings.set('backendMode', mode); } catch {}
-        const mainMenu = Menu.buildFromTemplate(buildMainMenuTemplate());
-        Menu.setApplicationMenu(mainMenu);
-        if (mode === 'webr') {
-            safeSend(mainWindow, 'addCover', i18n.t('messages.app.initializing.webr'));
-            getBackend().ensureReady()
-                .catch(() => { /* ignore; UI will surface on next action if needed */ })
-                .finally(() => { safeSend(mainWindow, 'removeCover'); });
-        } else if (mode === 'nativer') {
-            const backend = getBackend();
-            backend.resetNotifications?.();
-            // Finding Rscript is cheap; the slow part is starting R + loading the app library.
-            // Always show "Initializing..." to avoid misleading "Determining R location..." during normal startup.
-            safeSend(mainWindow, 'addCover', i18n.t('messages.app.initializing'));
-            backend.ensureReady()
-                .catch(() => { /* ignore; UI will surface on next action if needed */ })
-                .finally(() => { safeSend(mainWindow, 'removeCover'); });
-        }
-    };
-
-    const backendSubmenu: MenuItemConstructorOptions[] = [
-        {
-            label: i18n.t('settings.backend.nativer'),
-            type: 'radio',
-            checked: currentBackendMode === 'nativer',
-            click: () => setBackend('nativer')
-        },
-        {
-            label: i18n.t('settings.backend.webr'),
-            type: 'radio',
-            checked: currentBackendMode === 'webr',
-            click: () => setBackend('webr')
-        },
-    ];
-
     const settingsSubmenu: MenuItemConstructorOptions[] = [
         {
             label: i18n.t('tree.labels'),
             submenu: treeLabelsSubmenu
-        },
-        { type: 'separator' },
-        {
-            label: i18n.t('settings.backend'),
-            submenu: backendSubmenu
         },
     ];
 
@@ -1500,11 +1447,6 @@ app.whenReady().then(async () => {
     try {
         const v = settings.get('treeLabelMode');
         if (v !== 'name' && v !== 'title' && v !== 'both') settings.set('treeLabelMode', 'both');
-    } catch {}
-    try {
-        const raw = settings.get('backendMode');
-        const normalized = getBackendMode();
-        if (raw !== normalized) settings.set('backendMode', normalized);
     } catch {}
 });
 

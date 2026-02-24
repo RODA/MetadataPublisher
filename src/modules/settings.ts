@@ -41,10 +41,7 @@ export const settings = {
   },
 };
 
-export const getBackendMode = (): 'nativer' | 'webr' => {
-  const value = settings.get('backendMode');
-  if (value === 'webr') return 'webr';
-  if (value === 'native') return 'nativer'; // legacy value
+export const getBackendMode = (): 'nativer' => {
   return 'nativer';
 };
 

@@ -1,15 +1,13 @@
 import { dialog } from 'electron';
 import * as fs from 'fs';
 import * as path from 'path';
-import { execFile, spawn } from 'child_process';
+import { spawn } from 'child_process';
 import type { ChildProcess } from 'child_process';
 import * as readline from 'readline';
 import { i18n } from '../../i18n';
-import { resolveBundledRDir } from '../appPaths';
+import { resolveBundledRDir, resolveBundledRscriptPath } from '../appPaths';
 import type { Backend, BackendInitStatus, BackendRunOptions, BackendRunResult } from './types';
 import { parseRunResult } from './rUtils';
-
-const Windows_OS = process.platform === 'win32';
 
 class NativeWorkerInitError extends Error {
     public missingPackages: string[];
@@ -39,7 +37,7 @@ class NativeRWorker {
     private readyReject: ((error: NativeWorkerInitError) => void) | null = null;
     private initialized = false;
 
-    start(rscript: string, _scriptPath: string, libraryDir: string): Promise<void> {
+    start(rscript: string, _scriptPath: string, libraryDir: string, runtimeLibraryDir?: string): Promise<void> {
         if (this.readyPromise) return this.readyPromise;
         this.nextId = 1;
         this.pending.clear();
@@ -87,6 +85,10 @@ class NativeRWorker {
             }
         }, 8000);
         this.readyPromise.finally(() => clearTimeout(initTimeout));
+        // If we launch a bundled runtime, force its library first for deterministic package loading.
+        if (runtimeLibraryDir && fs.existsSync(runtimeLibraryDir)) {
+            this.proc.stdin?.write(`.libPaths(c(${JSON.stringify(runtimeLibraryDir)}, .libPaths()))` + '\n');
+        }
         // Bootstrap R: source dependencies.R which emits a single JSON init line
         const libDirLiteral = JSON.stringify(libraryDir);
         this.proc.stdin?.write(`source(file.path(${libDirLiteral}, "dependencies.R"))` + '\n');
@@ -269,76 +271,19 @@ const notifyNativeInitFailed = async (errorMessage?: string) => {
     } catch {}
 };
 
-const findNativeRscript = async (): Promise<string | null> => {
-    const exe = Windows_OS ? 'Rscript.exe' : 'Rscript';
-
-    const envCandidates: string[] = [];
-    const envRscript = (process.env.RSCRIPT_PATH || process.env.RSCRIPT || '').trim();
-    if (envRscript) envCandidates.push(envRscript);
-    const envRHome = (process.env.R_HOME || '').trim();
-    if (envRHome) envCandidates.push(path.join(envRHome, 'bin', exe));
-
-    for (const candidate of envCandidates) {
-        if (candidate && fs.existsSync(candidate)) return candidate;
-    }
-
-    const finder = Windows_OS ? 'where' : 'which';
-    const fromPath = await new Promise<string | null>((resolve) => {
-        execFile(finder, ['Rscript'], (error, stdout) => {
-            if (error || !stdout) {
-                resolve(null);
-                return;
-            }
-            const lines = stdout.toString().split(/\r?\n/);
-            const candidate = (lines[0] || '').trim();
-            resolve(candidate || null);
-        });
-    });
-    if (fromPath) return fromPath;
-
-    if (Windows_OS) {
-        const windowsDirs = [
-            process.env.ProgramFiles ? path.join(process.env.ProgramFiles, 'R') : '',
-            process.env['ProgramFiles(x86)'] ? path.join(process.env['ProgramFiles(x86)'] as string, 'R') : '',
-            process.env.LOCALAPPDATA ? path.join(process.env.LOCALAPPDATA, 'Programs', 'R') : '',
-        ].filter(Boolean) as string[];
-        for (const baseDir of windowsDirs) {
-            try {
-                const entries = fs.readdirSync(baseDir, { withFileTypes: true });
-                const versions = entries
-                    .filter((entry) => entry.isDirectory() && /^R-/i.test(entry.name))
-                    .map((entry) => entry.name)
-                    .sort((a, b) => b.localeCompare(a, undefined, { numeric: true }));
-                for (const name of versions) {
-                    const candidate = path.join(baseDir, name, 'bin', exe);
-                    if (fs.existsSync(candidate)) return candidate;
-                }
-            } catch {
-                // ignore missing or inaccessible base dirs
-            }
-        }
+const resolveRuntimeLibraryDirFromRscript = (rscriptPath: string | null): string | null => {
+    if (!rscriptPath) return null;
+    try {
+        const runtimeDir = path.resolve(path.dirname(rscriptPath), '..');
+        const libDir = path.join(runtimeDir, 'library');
+        return fs.existsSync(libDir) ? libDir : null;
+    } catch {
         return null;
     }
+};
 
-    const unixCandidates = process.platform === 'darwin'
-        ? [
-            '/opt/homebrew/bin/Rscript',
-            '/usr/local/bin/Rscript',
-            '/Library/Frameworks/R.framework/Resources/bin/Rscript',
-            '/Applications/R.app/Contents/Resources/bin/Rscript',
-        ]
-        : [
-            '/usr/bin/Rscript',
-            '/usr/local/bin/Rscript',
-            '/opt/local/bin/Rscript',
-            '/snap/bin/Rscript',
-        ];
-
-    for (const candidate of unixCandidates) {
-        if (fs.existsSync(candidate)) return candidate;
-    }
-
-    return null;
+const findNativeRscript = async (): Promise<string | null> => {
+    return resolveBundledRscriptPath({ fromDir: __dirname });
 };
 
 const ensureReady = async (): Promise<BackendInitStatus> => {
@@ -359,7 +304,8 @@ const ensureReady = async (): Promise<BackendInitStatus> => {
 
     try {
         const nativeRLibraryDir = resolveBundledRDir({ fromDir: __dirname, allowAsar: false });
-        await nativeRWorker.start(nativeRscriptPath, '', nativeRLibraryDir);
+        const runtimeLibraryDir = resolveRuntimeLibraryDirFromRscript(nativeRscriptPath);
+        await nativeRWorker.start(nativeRscriptPath, '', nativeRLibraryDir, runtimeLibraryDir || undefined);
         nativeRInitialized = true;
         return 'ready';
     } catch (error) {

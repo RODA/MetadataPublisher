@@ -7,7 +7,6 @@
     "build": "tsc",
     "watch": "tsc -w",
     "lint": "eslint -c .eslintrc --ext .ts ./src",
-    "postinstall": "node scripts/apply-webr-patch.js",
     "start": "npm run build && cross-env NODE_ENV=development electron .",
     "i18n:check": "node scripts/i18n-check.js",
     "predist": "cross-env NODE_ENV=production node scripts/check-env.js",
@@ -37,6 +36,13 @@
     },
     "extraResources": [
       "LICENSE",
+      {
+        "from": "R_Portable",
+        "to": "R_Portable",
+        "filter": [
+          "**/*"
+        ]
+      },
       {
         "from": "src/i18n/locales",
         "to": "i18n/locales",
@@ -101,7 +107,6 @@
     "sortablejs": "^1.15.6",
     "tippy.js": "^6.3.7",
     "uuid": "^13.0.0",
-    "webr": "^0.5.8",
     "ws": "^8.18.3"
   }
 }
