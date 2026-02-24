@@ -12,6 +12,33 @@ type Meta = {
     createdAt: string;
 };
 
+const REQUIRED_BUNDLE_FILES = ['tree.json', 'elements.json', 'meta.json'];
+
+function hasBundleFiles(dir: string): boolean {
+    try {
+        return REQUIRED_BUNDLE_FILES.every((name) => fs.existsSync(path.join(dir, name)));
+    } catch {
+        return false;
+    }
+}
+
+function shippedDir(): string | null {
+    const resourcesPath = (process as any).resourcesPath as string | undefined;
+    const candidates = [
+        path.resolve(__dirname, '../../../src/library/renderer/tree/json'),
+        path.resolve(__dirname, '../../src/library/renderer/tree/json'),
+        path.resolve(__dirname, '../src/library/renderer/tree/json'),
+        path.resolve(process.cwd(), 'src/library/renderer/tree/json'),
+        resourcesPath ? path.resolve(resourcesPath, 'app.asar', 'src/library/renderer/tree/json') : '',
+        resourcesPath ? path.resolve(resourcesPath, 'src/library/renderer/tree/json') : '',
+    ].filter(Boolean) as string[];
+
+    for (const candidate of candidates) {
+        if (hasBundleFiles(candidate)) return candidate;
+    }
+    return null;
+}
+
 function cacheDir() {
     // Bump cache version to ensure new bundle format (tree + elements)
     return path.join(app.getPath('userData'), 'ddiTreeCache', 'v2');
@@ -35,11 +62,7 @@ function globalAttributesPath() {
 
 export function computeSignature(): string {
     const hash = crypto.createHash('sha256');
-    try {
-        hash.update(String(app.getVersion?.() ?? '0'));
-    } catch {}
-
-    // Rebuild tree only when the DDI codebook builder changes
+    // Rebuild tree only when the bundled R package payload that produces the DDI tree changes.
     try {
         const libraryDir = app.isPackaged
             ? resolveBundledRDir({ fromDir: __dirname, allowAsar: true })
@@ -54,20 +77,25 @@ export function computeSignature(): string {
     return hash.digest('hex');
 }
 
-function loadFromCache(expectedSig: string): JsonValue | DDIBundle | null {
+function loadFromDir(baseDir: string, expectedSig: string, enforceSig: boolean): JsonValue | DDIBundle | null {
     try {
-        const metaRaw = fs.readFileSync(metaPath(), 'utf8');
+        const mpath = path.join(baseDir, 'meta.json');
+        const tpath = path.join(baseDir, 'tree.json');
+        const epath = path.join(baseDir, 'elements.json');
+        const gpath = path.join(baseDir, 'global_attributes.json');
+
+        const metaRaw = fs.readFileSync(mpath, 'utf8');
         const meta = JSON.parse(metaRaw) as Meta;
-        if (meta.signature !== expectedSig) return null;
-        const rawTree = fs.readFileSync(treePath(), 'utf8');
+        if (enforceSig && meta.signature !== expectedSig) return null;
+        const rawTree = fs.readFileSync(tpath, 'utf8');
         const parsedTree = JSON.parse(rawTree) as JsonValue;
         // If elements.json exists, return a bundle
         try {
-            const eraw = fs.readFileSync(elementsPath(), 'utf8');
+            const eraw = fs.readFileSync(epath, 'utf8');
             const elements = JSON.parse(eraw) as JsonValue;
             let globalAttributes: JsonValue | undefined;
             try {
-                const graw = fs.readFileSync(globalAttributesPath(), 'utf8');
+                const graw = fs.readFileSync(gpath, 'utf8');
                 globalAttributes = JSON.parse(graw) as JsonValue;
             } catch {
                 // optional file; ignore if missing for backward compatibility
@@ -84,6 +112,16 @@ function loadFromCache(expectedSig: string): JsonValue | DDIBundle | null {
     } catch {
         return null;
     }
+}
+
+function loadFromCache(expectedSig: string): JsonValue | DDIBundle | null {
+    return loadFromDir(cacheDir(), expectedSig, true);
+}
+
+function loadFromShipped(expectedSig: string, enforceSig: boolean): JsonValue | DDIBundle | null {
+    const dir = shippedDir();
+    if (!dir) return null;
+    return loadFromDir(dir, expectedSig, enforceSig);
 }
 
 function saveToCache(sig: string, payload: JsonValue | DDIBundle) {
@@ -121,15 +159,51 @@ function saveToCache(sig: string, payload: JsonValue | DDIBundle) {
     }
 }
 
+function saveToShipped(sig: string, payload: JsonValue | DDIBundle) {
+    const dir = shippedDir();
+    if (!dir) return;
+    try {
+        fs.mkdirSync(dir, { recursive: true });
+        if (isBundle(payload)) {
+            const bundle = payload as DDIBundle;
+            fs.writeFileSync(path.join(dir, 'tree.json'), JSON.stringify(bundle.tree), 'utf8');
+            fs.writeFileSync(path.join(dir, 'elements.json'), JSON.stringify(bundle.elements), 'utf8');
+            if (bundle.global_attributes !== undefined) {
+                fs.writeFileSync(path.join(dir, 'global_attributes.json'), JSON.stringify(bundle.global_attributes), 'utf8');
+            }
+        } else {
+            fs.writeFileSync(path.join(dir, 'tree.json'), JSON.stringify(payload as JsonValue), 'utf8');
+        }
+        const meta: Meta = { signature: sig, createdAt: new Date().toISOString() };
+        fs.writeFileSync(path.join(dir, 'meta.json'), JSON.stringify(meta, null, 2), 'utf8');
+    } catch {
+        // best-effort: ignore write failures
+    }
+}
+
 function isBundle(v: unknown): v is DDIBundle {
     return !!v && typeof v === 'object' && 'tree' in (v as any) && 'elements' in (v as any);
 }
 
 export async function getOrBuildDDITree(buildFn: () => Promise<JsonValue | DDIBundle>): Promise<JsonValue | DDIBundle> {
     const sig = computeSignature();
-    const cached = loadFromCache(sig);
-    if (cached) return cached;
+    const development = process.env.NODE_ENV === 'development';
+
+    // Production: prefer shipped bundle (signature not enforced).
+    if (!development) {
+        const shipped = loadFromShipped(sig, false);
+        if (shipped) return shipped;
+        const cached = loadFromCache(sig);
+        if (cached) return cached;
+        const fresh = await buildFn();
+        saveToCache(sig, fresh);
+        return fresh;
+    }
+
+    // Development: keep shipped bundle up to date by signature.
+    const shipped = loadFromShipped(sig, true);
+    if (shipped) return shipped;
     const fresh = await buildFn();
-    saveToCache(sig, fresh);
+    saveToShipped(sig, fresh);
     return fresh;
 }
