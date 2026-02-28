@@ -8,7 +8,6 @@ type BundledRDirOptions = {
 
 type BundledRscriptOptions = {
   fromDir?: string;
-  preferDevPortable?: boolean;
 };
 
 const isAsarPath = (p: string): boolean => /app\.asar([\\/]|$)/.test(p);
@@ -65,28 +64,21 @@ const isFile = (p: string): boolean => {
   }
 };
 
-const portableRuntimeCandidates = (fromDir: string, preferDevPortable: boolean): string[] => {
+const portableRuntimeCandidates = (fromDir: string): string[] => {
   const resourcesPath = (process as any).resourcesPath as string | undefined;
-  const primary = preferDevPortable ? 'R_Portable_development' : 'R_Portable';
-  const secondary = preferDevPortable ? 'R_Portable' : 'R_Portable_development';
   return [
-    path.resolve(fromDir, `../../${primary}`),
-    path.resolve(fromDir, `../../${secondary}`),
-    path.resolve(fromDir, `../${primary}`),
-    path.resolve(fromDir, `../${secondary}`),
-    path.resolve(process.cwd(), primary),
-    path.resolve(process.cwd(), secondary),
-    resourcesPath ? path.resolve(resourcesPath, primary) : '',
-    resourcesPath ? path.resolve(resourcesPath, secondary) : '',
+    path.resolve(fromDir, '../../R_Portable'),
+    path.resolve(fromDir, '../R_Portable'),
+    path.resolve(process.cwd(), 'R_Portable'),
+    resourcesPath ? path.resolve(resourcesPath, 'R_Portable') : '',
   ].filter(Boolean);
 };
 
 export function resolveBundledRscriptPath(options: BundledRscriptOptions = {}): string | null {
   const fromDir = options.fromDir ?? __dirname;
-  const preferDevPortable = options.preferDevPortable ?? (process.env.NODE_ENV !== 'production');
   const exeName = process.platform === 'win32' ? 'Rscript.exe' : 'Rscript';
 
-  for (const runtimeDir of portableRuntimeCandidates(fromDir, preferDevPortable)) {
+  for (const runtimeDir of portableRuntimeCandidates(fromDir)) {
     const candidate = path.join(runtimeDir, 'bin', exeName);
     if (isFile(candidate)) return candidate;
   }
