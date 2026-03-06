@@ -1,3 +1,4 @@
+import { app } from 'electron';
 import * as fs from 'fs';
 import * as path from 'path';
 
@@ -38,20 +39,11 @@ const hasRequiredFiles = (dir: string, requiredFiles: readonly string[]): boolea
   }
 };
 
-export function resolveBundledRDir(options: BundledRDirOptions = {}): string {
-  const fromDir = options.fromDir ?? __dirname;
-  const allowAsar = options.allowAsar ?? false;
-  const requiredFiles = options.requiredFiles ?? R_HELPER_REQUIRED_FILES;
-  const resourcesPath = (process as any).resourcesPath as string | undefined;
-
-  const candidates = [
-    path.resolve(fromDir, '../../src/library/R'),
-    path.resolve(fromDir, '../src/library/R'),
-    path.resolve(fromDir, 'library/R'),
-    resourcesPath ? path.resolve(resourcesPath, 'library/R') : '',
-    resourcesPath ? path.resolve(resourcesPath, 'app.asar', 'src/library/R') : '',
-  ];
-
+const preferExistingDir = (
+  candidates: string[],
+  requiredFiles: readonly string[],
+  allowAsar: boolean
+): string | null => {
   for (const candidate of candidates) {
     if (!candidate) continue;
     if (!allowAsar && isAsarPath(candidate)) continue;
@@ -63,6 +55,39 @@ export function resolveBundledRDir(options: BundledRDirOptions = {}): string {
     if (!allowAsar && isAsarPath(candidate)) continue;
     if (isDir(candidate)) return candidate;
   }
+
+  return null;
+};
+
+export function resolveBundledRDir(options: BundledRDirOptions = {}): string {
+  const fromDir = options.fromDir ?? __dirname;
+  const allowAsar = options.allowAsar ?? false;
+  const requiredFiles = options.requiredFiles ?? R_HELPER_REQUIRED_FILES;
+  const resourcesPath = (process as any).resourcesPath as string | undefined;
+
+  if (app.isPackaged) {
+    const packaged = preferExistingDir(
+      [
+        resourcesPath ? path.resolve(resourcesPath, 'library/R') : '',
+        allowAsar && resourcesPath ? path.resolve(resourcesPath, 'app.asar', 'src/library/R') : '',
+      ],
+      requiredFiles,
+      allowAsar
+    );
+    if (packaged) return packaged;
+    return resourcesPath ? path.resolve(resourcesPath, 'library/R') : path.resolve(fromDir, 'library/R');
+  }
+
+  const dev = preferExistingDir(
+    [
+      path.resolve(fromDir, '../../src/library/R'),
+      path.resolve(fromDir, '../src/library/R'),
+      path.resolve(process.cwd(), 'src/library/R'),
+    ],
+    requiredFiles,
+    allowAsar
+  );
+  if (dev) return dev;
 
   return path.resolve(process.cwd(), 'src/library/R');
 }
@@ -77,11 +102,16 @@ const isFile = (p: string): boolean => {
 
 const portableRuntimeCandidates = (fromDir: string): string[] => {
   const resourcesPath = (process as any).resourcesPath as string | undefined;
+  if (app.isPackaged) {
+    return [
+      resourcesPath ? path.resolve(resourcesPath, 'R_Portable') : '',
+    ].filter(Boolean);
+  }
+
   return [
     path.resolve(fromDir, '../../R_Portable'),
     path.resolve(fromDir, '../R_Portable'),
     path.resolve(process.cwd(), 'R_Portable'),
-    resourcesPath ? path.resolve(resourcesPath, 'R_Portable') : '',
   ].filter(Boolean);
 };
 
