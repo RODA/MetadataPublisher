@@ -35,5 +35,4 @@ package-lock.json
 
 node_modules
 dist
-R_portable
-R_portable_development
+**/R_Portable/

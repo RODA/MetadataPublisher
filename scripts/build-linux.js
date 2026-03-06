@@ -15,7 +15,17 @@ const cfgPath = path.join(tmpDir, 'electron-builder-linux.json');
 
 function run(cmd, args, opts = {}) {
   return new Promise((resolve, reject) => {
-    const child = spawn(cmd, args, { stdio: 'inherit', ...opts });
+    const child = spawn(cmd, args, {
+      stdio: 'inherit',
+      env: {
+        ...process.env,
+        npm_config_loglevel: process.env.npm_config_loglevel || 'silent',
+        npm_config_update_notifier: process.env.npm_config_update_notifier || 'false',
+        npm_config_fund: process.env.npm_config_fund || 'false',
+        npm_config_audit: process.env.npm_config_audit || 'false',
+      },
+      ...opts
+    });
     child.on('exit', (code) => {
       if (code === 0) resolve();
       else reject(new Error(`${cmd} exited with code ${code}`));
@@ -27,6 +37,9 @@ function run(cmd, args, opts = {}) {
 (async () => {
   const pkg = JSON.parse(fs.readFileSync(pkgPath, 'utf8'));
   const base = pkg.build || {};
+  const baseDesktop = base.linux?.desktop || {};
+  const legacyDesktopComment = baseDesktop.Comment;
+  const existingEntry = baseDesktop.entry || {};
 
   const linuxConfig = Object.assign({}, base, {
     // Remove mac section to avoid any cross-platform confusion
@@ -39,8 +52,11 @@ function run(cmd, args, opts = {}) {
       category: base.linux?.category || 'Utility',
       vendor: base.linux?.vendor || 'RODA',
       maintainer: base.linux?.maintainer || 'Adrian Dusa <dusa.adrian@gmail.com>',
-      desktop: Object.assign({}, base.linux?.desktop || {}, {
-        Comment: base.linux?.desktop?.Comment || 'Academic Non-Commercial License (see LICENSE file for details).'
+      desktop: Object.assign({}, baseDesktop, {
+        entry: Object.assign({}, existingEntry, {
+          Comment: existingEntry.Comment || legacyDesktopComment || 'Academic Non-Commercial License (see LICENSE file for details).'
+        }),
+        Comment: undefined
       })
     })
   });
@@ -68,4 +84,3 @@ function run(cmd, args, opts = {}) {
   console.error(err.message || err);
   process.exit(1);
 });
-

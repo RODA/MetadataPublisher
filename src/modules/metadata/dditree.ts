@@ -2,7 +2,7 @@ import { app } from 'electron';
 import * as fs from 'fs';
 import * as path from 'path';
 import * as crypto from 'crypto';
-import { resolveBundledRDir } from '../appPaths';
+import { R_LIBRARY_PAYLOAD_REQUIRED_FILES, resolveBundledRDir } from '../appPaths';
 import type { DDIBundle, JsonValue } from './dditree.types';
 
 export type { JsonPrimitive, JsonValue, DDIBundle } from './dditree.types';
@@ -65,7 +65,11 @@ export function computeSignature(): string {
     // Rebuild tree only when the bundled R package payload that produces the DDI tree changes.
     try {
         const libraryDir = app.isPackaged
-            ? resolveBundledRDir({ fromDir: __dirname, allowAsar: true })
+            ? resolveBundledRDir({
+                fromDir: __dirname,
+                allowAsar: true,
+                requiredFiles: R_LIBRARY_PAYLOAD_REQUIRED_FILES,
+            })
             : path.join(__dirname, '../src/library/R');
         // const libraryDir = path.join(__dirname, '../src/library/R');
         const pkgData = fs.readFileSync(path.join(libraryDir, 'library.data.gz'));

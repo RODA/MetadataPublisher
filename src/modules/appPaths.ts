@@ -4,6 +4,7 @@ import * as path from 'path';
 type BundledRDirOptions = {
   fromDir?: string;
   allowAsar?: boolean;
+  requiredFiles?: string[];
 };
 
 type BundledRscriptOptions = {
@@ -11,11 +12,14 @@ type BundledRscriptOptions = {
 };
 
 const isAsarPath = (p: string): boolean => /app\.asar([\\/]|$)/.test(p);
-const REQUIRED_FILES = [
-  'library.data.gz',
-  'library.js.metadata',
+export const R_HELPER_REQUIRED_FILES = [
   'dependencies.R',
   'utils.R',
+];
+
+export const R_LIBRARY_PAYLOAD_REQUIRED_FILES = [
+  'library.data.gz',
+  'library.js.metadata',
 ];
 
 const isDir = (p: string): boolean => {
@@ -26,9 +30,9 @@ const isDir = (p: string): boolean => {
   }
 };
 
-const hasRequiredFiles = (dir: string): boolean => {
+const hasRequiredFiles = (dir: string, requiredFiles: readonly string[]): boolean => {
   try {
-    return REQUIRED_FILES.every((name) => fs.existsSync(path.join(dir, name)));
+    return requiredFiles.every((name) => fs.existsSync(path.join(dir, name)));
   } catch {
     return false;
   }
@@ -37,6 +41,7 @@ const hasRequiredFiles = (dir: string): boolean => {
 export function resolveBundledRDir(options: BundledRDirOptions = {}): string {
   const fromDir = options.fromDir ?? __dirname;
   const allowAsar = options.allowAsar ?? false;
+  const requiredFiles = options.requiredFiles ?? R_HELPER_REQUIRED_FILES;
   const resourcesPath = (process as any).resourcesPath as string | undefined;
 
   const candidates = [
@@ -50,7 +55,13 @@ export function resolveBundledRDir(options: BundledRDirOptions = {}): string {
   for (const candidate of candidates) {
     if (!candidate) continue;
     if (!allowAsar && isAsarPath(candidate)) continue;
-    if (isDir(candidate) && hasRequiredFiles(candidate)) return candidate;
+    if (isDir(candidate) && hasRequiredFiles(candidate, requiredFiles)) return candidate;
+  }
+
+  for (const candidate of candidates) {
+    if (!candidate) continue;
+    if (!allowAsar && isAsarPath(candidate)) continue;
+    if (isDir(candidate)) return candidate;
   }
 
   return path.resolve(process.cwd(), 'src/library/R');

@@ -5,7 +5,7 @@ import { spawn } from 'child_process';
 import type { ChildProcess } from 'child_process';
 import * as readline from 'readline';
 import { i18n } from '../../i18n';
-import { resolveBundledRDir, resolveBundledRscriptPath } from '../appPaths';
+import { R_HELPER_REQUIRED_FILES, resolveBundledRDir, resolveBundledRscriptPath } from '../appPaths';
 import type { Backend, BackendInitStatus, BackendRunOptions, BackendRunResult } from './types';
 import { parseRunResult } from './rUtils';
 
@@ -27,6 +27,26 @@ type NativeWorkerResponse = {
     result?: unknown;
 };
 
+const resolveNativeRBinaryPath = (rscript: string): string => {
+    if (process.platform !== 'win32') {
+        return rscript.replace(/Rscript(?:\.exe)?$/i, 'R');
+    }
+
+    const scriptDir = path.dirname(rscript);
+    const candidates = [
+        path.join(scriptDir, 'Rterm.exe'),
+        path.join(scriptDir, 'x64', 'Rterm.exe'),
+        path.join(scriptDir, 'R.exe'),
+        path.join(scriptDir, 'x64', 'R.exe'),
+    ];
+
+    for (const candidate of candidates) {
+        if (fs.existsSync(candidate)) return candidate;
+    }
+
+    return rscript.replace(/Rscript(?:\.exe)?$/i, 'R.exe');
+};
+
 class NativeRWorker {
     private proc: ChildProcess | null = null;
     private reader: readline.Interface | null = null;
@@ -41,8 +61,7 @@ class NativeRWorker {
         if (this.readyPromise) return this.readyPromise;
         this.nextId = 1;
         this.pending.clear();
-        // Derive the R binary from the Rscript path
-        const rbin = rscript.replace(/Rscript(?:\.exe)?$/i, 'R');
+        const rbin = resolveNativeRBinaryPath(rscript);
         const args = ['--vanilla', '--quiet', '--no-save', '--no-restore', '--slave'];
         this.proc = spawn(rbin, args, { stdio: ['pipe', 'pipe', 'pipe'] });
         const proc = this.proc!;
@@ -57,9 +76,17 @@ class NativeRWorker {
             if (/^\s*$/.test(msg)) return;
             console.error('[NativeR stderr]', msg.trim());
         });
-        proc.on('exit', () => {
+        proc.on('exit', (code: number | null, signal: NodeJS.Signals | null) => {
             if (!this.initialized && this.readyReject) {
-                this.readyReject(new NativeWorkerInitError('Native R exited before initialization'));
+                const details: string[] = [];
+                if (typeof code === 'number') details.push(`exit code ${code}`);
+                if (signal) details.push(`signal ${signal}`);
+                const suffix = details.length ? ` (${details.join(', ')})` : '';
+                const stderrMessage = stderrBuf.trim();
+                const message = stderrMessage
+                    ? `Native R exited before initialization${suffix}\n\n${stderrMessage}`
+                    : `Native R exited before initialization${suffix}`;
+                this.readyReject(new NativeWorkerInitError(message));
             }
             const err = new Error('Native R session terminated');
             this.rejectAllPending(err);
@@ -303,7 +330,11 @@ const ensureReady = async (): Promise<BackendInitStatus> => {
     }
 
     try {
-        const nativeRLibraryDir = resolveBundledRDir({ fromDir: __dirname, allowAsar: false });
+        const nativeRLibraryDir = resolveBundledRDir({
+            fromDir: __dirname,
+            allowAsar: false,
+            requiredFiles: R_HELPER_REQUIRED_FILES,
+        });
         const runtimeLibraryDir = resolveRuntimeLibraryDirFromRscript(nativeRscriptPath);
         await nativeRWorker.start(nativeRscriptPath, '', nativeRLibraryDir, runtimeLibraryDir || undefined);
         nativeRInitialized = true;

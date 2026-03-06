@@ -19,6 +19,64 @@ import { applyCodebookCommandJs, applyCommandToVarXmlJs, applyVariableMetaPatchT
 
 app.setName('MetadataPublisher');
 
+const readLinuxSystemHint = (filePath: string): string => {
+    try {
+        return fs.readFileSync(filePath, 'utf8').toLowerCase();
+    } catch {
+        return '';
+    }
+};
+
+const isLikelyVirtualizedLinux = (): boolean => {
+    if (process.platform !== 'linux') return false;
+
+    const hints = [
+        readLinuxSystemHint('/sys/devices/virtual/dmi/id/sys_vendor'),
+        readLinuxSystemHint('/sys/devices/virtual/dmi/id/product_name'),
+        readLinuxSystemHint('/sys/devices/virtual/dmi/id/board_vendor'),
+        readLinuxSystemHint('/sys/devices/virtual/dmi/id/bios_vendor'),
+        readLinuxSystemHint('/proc/cpuinfo'),
+        readLinuxSystemHint('/proc/device-tree/model'),
+    ].join('\n');
+
+    return [
+        'parallels',
+        'vmware',
+        'virtualbox',
+        'kvm',
+        'qemu',
+        'xen',
+        'hyper-v',
+        'microsoft corporation',
+        'bochs',
+        'bhyve',
+        'hypervisor',
+        'virtio',
+    ].some((marker) => hints.includes(marker));
+};
+
+if (process.platform === 'linux') {
+    const sessionType = String(process.env.XDG_SESSION_TYPE || '').toLowerCase();
+    const defaultOzone = sessionType === 'wayland' ? 'wayland' : 'x11';
+    const ozone = process.env.MP_OZONE_PLATFORM || defaultOzone;
+    app.commandLine.appendSwitch('ozone-platform', ozone);
+    if (ozone === 'wayland') {
+        app.commandLine.appendSwitch('enable-features', 'UseOzonePlatform');
+    }
+}
+
+const forceSoftwareRenderingOnLinux =
+    process.platform === 'linux' &&
+    (process.env.MP_FORCE_SOFTWARE_RENDERING === '1' ||
+        ((isLikelyVirtualizedLinux() || process.arch === 'arm64') && process.env.MP_ENABLE_GPU !== '1'));
+
+if (forceSoftwareRenderingOnLinux) {
+    // Linux VMs and some arm64 environments can crash in the Chromium GPU process at startup.
+    app.disableHardwareAcceleration();
+    app.commandLine.appendSwitch('disable-gpu');
+    app.commandLine.appendSwitch('disable-software-rasterizer');
+}
+
 // Suppress noisy DevTools protocol Autofill warnings printed by Chromium/Electron.
 // These are unrelated to app behavior and appear when DevTools are open.
 app.on('web-contents-created', (_event, contents) => {
