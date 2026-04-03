@@ -49,7 +49,7 @@ function run(cmd, args, opts = {}) {
       // Ensure linux section is present and configured
       linux: Object.assign({}, base.linux || {}, {
         target: 'AppImage',
-        icon: base.linux?.icon || 'icons/original/icon.png',
+        icon: base.linux?.icon || 'icons/icon.png',
         category: base.linux?.category || 'Utility',
         vendor: base.linux?.vendor || 'RODA',
         maintainer: base.linux?.maintainer || 'Adrian Dusa <dusa.adrian@gmail.com>',

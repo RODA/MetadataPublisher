@@ -85,6 +85,17 @@
         ]
       }
     },
+    "linux": {
+      "icon": "icons/icon.png",
+      "category": "Utility",
+      "vendor": "RODA",
+      "maintainer": "Adrian Dusa <dusa.adrian@gmail.com>",
+      "desktop": {
+        "entry": {
+          "Comment": "Academic Non-Commercial License (see LICENSE file for details)."
+        }
+      }
+    },
     "publish": {
       "provider": "github",
       "owner": "RODA",
