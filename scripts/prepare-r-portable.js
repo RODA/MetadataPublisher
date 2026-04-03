@@ -29,9 +29,35 @@ function run(cmd, args) {
   });
 }
 
-function download(url, destination) {
+function requestJson(url, headers = {}) {
   return new Promise((resolve, reject) => {
-    const request = https.get(url, (response) => {
+    const request = https.get(url, { headers }, (response) => {
+      let body = '';
+      response.setEncoding('utf8');
+      response.on('data', (chunk) => {
+        body += chunk;
+      });
+      response.on('end', () => {
+        if (response.statusCode !== 200) {
+          reject(new Error(`Request failed for ${url}: HTTP ${response.statusCode || 'unknown'}`));
+          return;
+        }
+
+        try {
+          resolve(JSON.parse(body));
+        } catch (error) {
+          reject(error);
+        }
+      });
+    });
+
+    request.on('error', reject);
+  });
+}
+
+function download(url, destination, headers = {}) {
+  return new Promise((resolve, reject) => {
+    const request = https.get(url, { headers }, (response) => {
       if (
         response.statusCode &&
         response.statusCode >= 300 &&
@@ -56,6 +82,55 @@ function download(url, destination) {
     });
 
     request.on('error', reject);
+  });
+}
+
+function parseGitHubReleaseUrl(url) {
+  const match = url.match(/^https:\/\/github\.com\/([^/]+)\/([^/]+)\/releases\/download\/([^/]+)\/([^/]+)$/);
+  if (!match) return null;
+
+  return {
+    owner: match[1],
+    repo: match[2],
+    tag: decodeURIComponent(match[3]),
+    assetName: decodeURIComponent(match[4]),
+  };
+}
+
+async function downloadGitHubReleaseAsset(url, destination, token) {
+  const parsed = parseGitHubReleaseUrl(url);
+  if (!parsed) {
+    await download(url, destination);
+    return;
+  }
+
+  const headers = {
+    Accept: 'application/vnd.github+json',
+    Authorization: `Bearer ${token}`,
+    'User-Agent': 'metadata-publisher-prepare-r-portable',
+    'X-GitHub-Api-Version': '2022-11-28',
+  };
+
+  const release = await requestJson(
+    `https://api.github.com/repos/${parsed.owner}/${parsed.repo}/releases/tags/${encodeURIComponent(parsed.tag)}`,
+    headers
+  );
+
+  const asset = Array.isArray(release.assets)
+    ? release.assets.find((item) => item && item.name === parsed.assetName)
+    : null;
+
+  if (!asset || !asset.url) {
+    throw new Error(
+      `Release asset not found for ${parsed.owner}/${parsed.repo}@${parsed.tag}: ${parsed.assetName}`
+    );
+  }
+
+  await download(asset.url, destination, {
+    Accept: 'application/octet-stream',
+    Authorization: `Bearer ${token}`,
+    'User-Agent': 'metadata-publisher-prepare-r-portable',
+    'X-GitHub-Api-Version': '2022-11-28',
   });
 }
 
@@ -97,6 +172,7 @@ async function extractArchive(archivePath, extractDir) {
 
 async function main() {
   const url = process.env.MP_R_PORTABLE_URL || DEFAULT_URLS[process.platform];
+  const githubToken = (process.env.MP_GITHUB_TOKEN || process.env.GITHUB_TOKEN || '').trim();
 
   if (!url) {
     throw new Error(`No portable R archive configured for platform ${process.platform}`);
@@ -107,7 +183,11 @@ async function main() {
   const extractDir = path.join(tmpRoot, 'extract');
 
   console.log(`[prepare-r-portable] Downloading ${url}`);
-  await download(url, archivePath);
+  if (githubToken && parseGitHubReleaseUrl(url)) {
+    await downloadGitHubReleaseAsset(url, archivePath, githubToken);
+  } else {
+    await download(url, archivePath);
+  }
 
   console.log(`[prepare-r-portable] Extracting ${archiveName}`);
   await extractArchive(archivePath, extractDir);
