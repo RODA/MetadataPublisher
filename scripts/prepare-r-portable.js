@@ -11,8 +11,12 @@ const targetDir = path.join(root, 'R-runtime');
 const tmpRoot = fs.mkdtempSync(path.join(os.tmpdir(), 'metadata-publisher-r-portable-'));
 
 const DEFAULT_URLS = {
-  linux: 'https://github.com/dusadrian/R_Portable/releases/download/R-4.5.3/r-runtime-linux-x86.tar.gz',
-  win32: 'https://github.com/dusadrian/R_Portable/releases/download/R-4.5.3/windows-x86.zip',
+  linux: {
+    x64: 'https://github.com/dusadrian/R_Portable/releases/download/R-4.5.3/r-runtime-linux-x86.tar.gz',
+  },
+  win32: {
+    x64: 'https://github.com/dusadrian/R_Portable/releases/download/R-4.5.3/windows-x86.zip',
+  },
 };
 
 function run(cmd, args) {
@@ -171,11 +175,15 @@ async function extractArchive(archivePath, extractDir) {
 }
 
 async function main() {
-  const url = process.env.MP_R_PORTABLE_URL || DEFAULT_URLS[process.platform];
+  const defaultUrl = DEFAULT_URLS[process.platform] && DEFAULT_URLS[process.platform][process.arch];
+  const url = process.env.MP_R_PORTABLE_URL || defaultUrl;
   const githubToken = (process.env.MP_GITHUB_TOKEN || process.env.GITHUB_TOKEN || '').trim();
 
   if (!url) {
-    throw new Error(`No portable R archive configured for platform ${process.platform}`);
+    throw new Error(
+      `No portable R archive configured for platform ${process.platform}/${process.arch}. ` +
+      'Set MP_R_PORTABLE_URL to an archive built for this host.'
+    );
   }
 
   const archiveName = path.basename(new URL(url).pathname);

@@ -31,7 +31,7 @@ package-lock.json
 *.sln
 *.sw?
 .vs/*
-
+.codex
 
 node_modules
 dist

@@ -1,7 +1,7 @@
 import { dialog } from 'electron';
 import * as fs from 'fs';
 import * as path from 'path';
-import { spawn } from 'child_process';
+import { spawn, spawnSync } from 'child_process';
 import type { ChildProcess } from 'child_process';
 import * as readline from 'readline';
 import { i18n } from '../../i18n';
@@ -52,9 +52,18 @@ const prependEnvPath = (currentValue: string | undefined, valueToAdd: string, se
     return values.join(separator);
 };
 
-const buildRuntimeEnv = (rscript: string, runtimeLibraryDir?: string): NodeJS.ProcessEnv => {
+const buildRuntimeEnv = (
+    rscript: string,
+    runtimeLibraryDir?: string,
+    options: { useBundledRuntimeEnv?: boolean } = {}
+): NodeJS.ProcessEnv => {
     const env: NodeJS.ProcessEnv = { ...process.env };
+    const useBundledRuntimeEnv = options.useBundledRuntimeEnv ?? false;
     const runtimeDir = path.resolve(path.dirname(rscript), '..');
+
+    if (!useBundledRuntimeEnv) {
+        return env;
+    }
 
     env.R_HOME = runtimeDir;
 
@@ -92,9 +101,10 @@ class NativeRWorker {
         this.pending.clear();
         const rbin = resolveNativeRBinaryPath(rscript);
         const args = ['--vanilla', '--quiet', '--no-save', '--no-restore', '--slave'];
+        const useBundledRuntimeEnv = Boolean(runtimeLibraryDir && fs.existsSync(runtimeLibraryDir));
         this.proc = spawn(rbin, args, {
             stdio: ['pipe', 'pipe', 'pipe'],
-            env: buildRuntimeEnv(rscript, runtimeLibraryDir),
+            env: buildRuntimeEnv(rscript, runtimeLibraryDir, { useBundledRuntimeEnv }),
         });
         const proc = this.proc!;
         const stdout = proc.stdout!;
@@ -341,8 +351,48 @@ const resolveRuntimeLibraryDirFromRscript = (rscriptPath: string | null): string
     }
 };
 
-const findNativeRscript = async (): Promise<string | null> => {
-    return resolveBundledRscriptPath({ fromDir: __dirname });
+type RscriptCandidate = {
+    rscriptPath: string;
+    runtimeLibraryDir?: string;
+    label: 'bundled' | 'system';
+};
+
+const findSystemRscript = (): string | null => {
+    const lookup = process.platform === 'win32' ? 'where' : 'which';
+    try {
+        const res = spawnSync(lookup, ['Rscript'], {
+            encoding: 'utf8',
+            stdio: ['ignore', 'pipe', 'ignore'],
+        });
+        const first = (res.stdout || '')
+            .split(/\r?\n/)
+            .map((line) => line.trim())
+            .find(Boolean);
+        return first || null;
+    } catch {
+        return null;
+    }
+};
+
+const getNativeRscriptCandidates = async (): Promise<RscriptCandidate[]> => {
+    const candidates: RscriptCandidate[] = [];
+    const bundled = resolveBundledRscriptPath({ fromDir: __dirname });
+    if (bundled) {
+        const runtimeLibraryDir = resolveRuntimeLibraryDirFromRscript(bundled);
+        candidates.push({
+            rscriptPath: bundled,
+            runtimeLibraryDir: runtimeLibraryDir || undefined,
+            label: 'bundled',
+        });
+    }
+    const system = findSystemRscript();
+    if (system && !candidates.some((candidate) => path.resolve(candidate.rscriptPath) === path.resolve(system))) {
+        candidates.push({
+            rscriptPath: system,
+            label: 'system',
+        });
+    }
+    return candidates;
 };
 
 const ensureReady = async (): Promise<BackendInitStatus> => {
@@ -350,39 +400,49 @@ const ensureReady = async (): Promise<BackendInitStatus> => {
         return 'ready';
     }
 
-    if (!nativeRscriptPath) {
-        try {
-            nativeRscriptPath = await findNativeRscript();
-        } catch {}
-    }
-
-    if (!nativeRscriptPath) {
+    const candidates = await getNativeRscriptCandidates().catch(() => [] as RscriptCandidate[]);
+    if (!candidates.length) {
         await notifyNoNativeR();
         return 'refused';
     }
 
-    try {
-        const nativeRLibraryDir = resolveBundledRDir({
-            fromDir: __dirname,
-            allowAsar: false,
-            requiredFiles: R_HELPER_REQUIRED_FILES,
-        });
-        const runtimeLibraryDir = resolveRuntimeLibraryDirFromRscript(nativeRscriptPath);
-        await nativeRWorker.start(nativeRscriptPath, '', nativeRLibraryDir, runtimeLibraryDir || undefined);
-        nativeRInitialized = true;
-        return 'ready';
-    } catch (error) {
-        nativeRInitialized = false;
-        nativeRWorker.stop();
-        const missing = error instanceof NativeWorkerInitError ? error.missingPackages : [];
-        if (missing && missing.length) {
-            await notifyNativeMissingPackages(missing);
-        } else {
-            const errMsg = error instanceof Error ? error.message : String(error);
-            await notifyNativeInitFailed(errMsg);
+    const nativeRLibraryDir = resolveBundledRDir({
+        fromDir: __dirname,
+        allowAsar: false,
+        requiredFiles: R_HELPER_REQUIRED_FILES,
+    });
+
+    let firstInitError: string | null = null;
+    let missingPackages: string[] = [];
+
+    for (const candidate of candidates) {
+        nativeRscriptPath = candidate.rscriptPath;
+        try {
+            await nativeRWorker.start(candidate.rscriptPath, '', nativeRLibraryDir, candidate.runtimeLibraryDir);
+            nativeRInitialized = true;
+            return 'ready';
+        } catch (error) {
+            nativeRInitialized = false;
+            nativeRWorker.stop();
+            const missing = error instanceof NativeWorkerInitError ? error.missingPackages : [];
+            if (missing.length && !missingPackages.length) {
+                missingPackages = missing;
+            }
+            if (!firstInitError) {
+                const errMsg = error instanceof Error ? error.message : String(error);
+                firstInitError = candidate.label === 'bundled'
+                    ? `Bundled R runtime failed (${candidate.rscriptPath}).\n\n${errMsg}`
+                    : `System R runtime failed (${candidate.rscriptPath}).\n\n${errMsg}`;
+            }
         }
-        return 'refused';
     }
+
+    if (missingPackages.length) {
+        await notifyNativeMissingPackages(missingPackages);
+    } else {
+        await notifyNativeInitFailed(firstInitError || undefined);
+    }
+    return 'refused';
 };
 
 const run = async (cmd: string, opts?: BackendRunOptions): Promise<BackendRunResult> => {
