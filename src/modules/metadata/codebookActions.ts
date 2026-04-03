@@ -38,6 +38,7 @@ import { deriveVarSignalsFromVarXmlJs, type VarSignalPayload } from './codebookM
 import { writeDataDscrXmlFromPayload } from './dataDscrWriter';
 
 const TIMING_LOGS = false; // process.env.MP_TIMING_LOGS === '1' || process.env.NODE_ENV === 'development';
+const ENABLE_FOREIGN_DATADSCR_PREBUILD = process.env.MP_ENABLE_FOREIGN_DATADSCR_PREBUILD === '1';
 const tnow = () => Date.now();
 const timingLog = (label: string, details?: Record<string, unknown>) => {
     if (!TIMING_LOGS) return;
@@ -1725,9 +1726,10 @@ export const createCodebookActions = (deps: CodebookActionsDeps) => {
             // Background: delay var index/signals so early variable metadata prefetch
             // gets backend priority right after load.
             if (isXmlInput) scheduleBackgroundIndexAndSignals(effectiveLoadPath, 250);
-            else {
-                // Foreign source: prebuild dataDscr in the background so Save/Export can
-                // reuse cache and become near-instant after a short idle period.
+            else if (ENABLE_FOREIGN_DATADSCR_PREBUILD) {
+                // Optional prebuild for profiling. Disabled by default because the
+                // single native-R backend queue would otherwise block on-demand
+                // variable stats behind a full dataDscr rebuild for large files.
                 scheduleForeignDataDscrPrebuild(backend, effectiveLoadPath);
             }
             broadcastMonolang();

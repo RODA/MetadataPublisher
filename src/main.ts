@@ -19,6 +19,21 @@ import { applyCodebookCommandJs, applyCommandToVarXmlJs, applyVariableMetaPatchT
 
 app.setName('MetadataPublisher');
 
+const reportStartupFailure = (title: string, error: unknown): void => {
+    const details = error instanceof Error
+        ? `${error.message}${error.stack ? `\n\n${error.stack}` : ''}`
+        : String(error);
+    const message = `${title}\n\n${details}`;
+
+    try {
+        console.error(message);
+    } catch {}
+
+    try {
+        dialog.showErrorBox('MetadataPublisher startup error', message);
+    } catch {}
+};
+
 const readLinuxSystemHint = (filePath: string): string => {
     try {
         return fs.readFileSync(filePath, 'utf8').toLowerCase();
@@ -56,10 +71,12 @@ const isLikelyVirtualizedLinux = (): boolean => {
 };
 
 if (process.platform === 'linux') {
-    const sessionType = String(process.env.XDG_SESSION_TYPE || '').toLowerCase();
-    const defaultOzone = sessionType === 'wayland' ? 'wayland' : 'x11';
-    const ozone = process.env.MP_OZONE_PLATFORM || defaultOzone;
-    app.commandLine.appendSwitch('ozone-platform', ozone);
+    const ozone = String(process.env.MP_OZONE_PLATFORM || '').trim().toLowerCase();
+    if (ozone === 'wayland' || ozone === 'x11') {
+        app.commandLine.appendSwitch('ozone-platform', ozone);
+    } else if (ozone === 'auto') {
+        app.commandLine.appendSwitch('ozone-platform-hint', 'auto');
+    }
     if (ozone === 'wayland') {
         app.commandLine.appendSwitch('enable-features', 'UseOzonePlatform');
     }
@@ -76,6 +93,23 @@ if (forceSoftwareRenderingOnLinux) {
     app.commandLine.appendSwitch('disable-gpu');
     app.commandLine.appendSwitch('disable-software-rasterizer');
 }
+
+process.on('uncaughtException', (error) => {
+    reportStartupFailure('Uncaught exception in the main process.', error);
+});
+
+process.on('unhandledRejection', (reason) => {
+    reportStartupFailure('Unhandled promise rejection in the main process.', reason);
+});
+
+app.on('child-process-gone', (_event, details) => {
+    if (details.type === 'GPU') {
+        reportStartupFailure(
+            'The GPU process exited unexpectedly.',
+            new Error(`reason=${details.reason}; exitCode=${details.exitCode}`)
+        );
+    }
+});
 
 // Suppress noisy DevTools protocol Autofill warnings printed by Chromium/Electron.
 // These are unrelated to app behavior and appear when DevTools are open.
@@ -329,6 +363,20 @@ function createMainWindow() {
         preload: path.join(__dirname, 'preload/preloadMain.js'),
         sandbox: false,
         },
+    });
+
+    mainWindow.webContents.on('render-process-gone', (_event, details) => {
+        reportStartupFailure(
+            'The renderer process exited unexpectedly.',
+            new Error(`reason=${details.reason}; exitCode=${details.exitCode}`)
+        );
+    });
+
+    mainWindow.webContents.on('did-fail-load', (_event, errorCode, errorDescription, validatedURL) => {
+        reportStartupFailure(
+            'The main window failed to load.',
+            new Error(`code=${errorCode}; description=${errorDescription}; url=${validatedURL}`)
+        );
     });
 
     if (development) setTimeout(() => { mainWindow.focus(); }, 0);
