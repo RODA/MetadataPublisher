@@ -1,5 +1,6 @@
 import { app } from 'electron';
 import * as fs from 'fs';
+import * as os from 'os';
 import * as path from 'path';
 
 type BundledRDirOptions = {
@@ -104,11 +105,29 @@ const portableRuntimeCandidates = (fromDir: string): string[] => {
   const resourcesPath = (process as any).resourcesPath as string | undefined;
   if (app.isPackaged) {
     return [
+      resourcesPath ? path.resolve(resourcesPath, 'R-runtime') : '',
       resourcesPath ? path.resolve(resourcesPath, 'R_Portable') : '',
     ].filter(Boolean);
   }
 
+  const homeDir = os.homedir();
+  const macPortableCandidates = process.platform === 'darwin'
+    ? [
+        path.resolve(
+          homeDir,
+          'Lucru',
+          '_R',
+          'R_Portable',
+          process.arch === 'arm64' ? 'darwin-arm64' : 'darwin-x86'
+        ),
+      ]
+    : [];
+
   return [
+    ...macPortableCandidates,
+    path.resolve(fromDir, '../../R-runtime'),
+    path.resolve(fromDir, '../R-runtime'),
+    path.resolve(process.cwd(), 'R-runtime'),
     path.resolve(fromDir, '../../R_Portable'),
     path.resolve(fromDir, '../R_Portable'),
     path.resolve(process.cwd(), 'R_Portable'),
@@ -117,7 +136,11 @@ const portableRuntimeCandidates = (fromDir: string): string[] => {
 
 export function resolveBundledRscriptPath(options: BundledRscriptOptions = {}): string | null {
   const fromDir = options.fromDir ?? __dirname;
-  const exeName = process.platform === 'win32' ? 'Rscript.exe' : 'Rscript';
+  const exeName = process.platform === 'win32'
+    ? 'Rscript.exe'
+    : process.platform === 'darwin'
+      ? 'R'
+      : 'Rscript';
 
   for (const runtimeDir of portableRuntimeCandidates(fromDir)) {
     const candidate = path.join(runtimeDir, 'bin', exeName);

@@ -40,7 +40,7 @@
   "messages.app.booting": "Booting...",
   "messages.app.locatingR": "Determining R location...",
   "messages.app.initializing": "Initializing...",
-  "messages.native.notfound": "Embedded R runtime was not found. Reinstall the app package that includes R_Portable.",
+  "messages.native.notfound": "Embedded R runtime was not found. Reinstall the app package that includes R-runtime.",
   "messages.native.initfailed": "Failed to initialize the embedded R runtime.",
   "messages.native.missing": "The following packages are missing from the embedded R runtime: {packages}.",
   "messages.native.unknownPackages": "required packages",

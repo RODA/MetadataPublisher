@@ -40,7 +40,7 @@
   "messages.app.booting": "Pornire...",
   "messages.app.locatingR": "Caut R...",
   "messages.app.initializing": "Inițializare...",
-  "messages.native.notfound": "Nu a fost găsit runtime-ul R încorporat. Reinstalați aplicația care include R_Portable.",
+  "messages.native.notfound": "Nu a fost găsit runtime-ul R încorporat. Reinstalați aplicația care include R-runtime.",
   "messages.native.initfailed": "Inițializarea runtime-ului R încorporat a eșuat.",
   "messages.native.missing": "Următoarele pachete lipsesc din runtime-ul R încorporat: {packages}.",
   "messages.native.unknownPackages": "pachete necesare",

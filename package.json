@@ -7,6 +7,7 @@
     "build": "tsc",
     "watch": "tsc -w",
     "lint": "eslint -c .eslintrc --ext .ts ./src",
+    "prepare:r-portable": "node scripts/prepare-r-portable.js",
     "start": "npm run build && cross-env NODE_ENV=development electron .",
     "start:clean": "env -u ELECTRON_RUN_AS_NODE npm start",
     "i18n:check": "node scripts/i18n-check.js",
@@ -39,8 +40,8 @@
     "extraResources": [
       "LICENSE",
       {
-        "from": "R_Portable",
-        "to": "R_Portable",
+        "from": "R-runtime",
+        "to": "R-runtime",
         "filter": [
           "**/*"
         ]
@@ -88,7 +89,8 @@
       "provider": "github",
       "owner": "RODA",
       "repo": "MetadataPublisher"
-    }
+    },
+    "beforePack": "./scripts/electron-builder-before-pack.js"
   },
   "devDependencies": {
     "@types/emscripten": "^1.41.5",

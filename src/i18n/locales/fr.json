@@ -40,7 +40,7 @@
   "messages.app.booting": "Démarrage...",
   "messages.app.locatingR": "Recherche de R...",
   "messages.app.initializing": "Initialisation...",
-  "messages.native.notfound": "Le runtime R intégré est introuvable. Réinstallez l'application incluant R_Portable.",
+  "messages.native.notfound": "Le runtime R intégré est introuvable. Réinstallez l'application incluant R-runtime.",
   "messages.native.initfailed": "Échec de l'initialisation du runtime R intégré.",
   "messages.native.missing": "Les packages suivants manquent dans le runtime R intégré : {packages}.",
   "messages.native.unknownPackages": "packages requis",

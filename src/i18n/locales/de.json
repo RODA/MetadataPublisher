@@ -40,7 +40,7 @@
   "messages.app.booting": "Starten...",
   "messages.app.locatingR": "R wird gesucht...",
   "messages.app.initializing": "Initialisiere...",
-  "messages.native.notfound": "Die eingebettete R-Laufzeit wurde nicht gefunden. Installieren Sie das App-Paket mit R_Portable erneut.",
+  "messages.native.notfound": "Die eingebettete R-Laufzeit wurde nicht gefunden. Installieren Sie das App-Paket mit R-runtime erneut.",
   "messages.native.initfailed": "Die eingebettete R-Laufzeit konnte nicht initialisiert werden.",
   "messages.native.missing": "Die folgenden Pakete fehlen in der eingebetteten R-Laufzeit: {packages}.",
   "messages.native.unknownPackages": "erforderliche Pakete",

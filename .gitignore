@@ -36,3 +36,4 @@ package-lock.json
 node_modules
 dist
 **/R_Portable/
+**/R-runtime/

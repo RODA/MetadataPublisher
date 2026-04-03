@@ -47,6 +47,35 @@ const resolveNativeRBinaryPath = (rscript: string): string => {
     return rscript.replace(/Rscript(?:\.exe)?$/i, 'R.exe');
 };
 
+const prependEnvPath = (currentValue: string | undefined, valueToAdd: string, separator: string): string => {
+    const values = [valueToAdd, currentValue || ''].filter(Boolean);
+    return values.join(separator);
+};
+
+const buildRuntimeEnv = (rscript: string, runtimeLibraryDir?: string): NodeJS.ProcessEnv => {
+    const env: NodeJS.ProcessEnv = { ...process.env };
+    const runtimeDir = path.resolve(path.dirname(rscript), '..');
+
+    env.R_HOME = runtimeDir;
+
+    if (runtimeLibraryDir && fs.existsSync(runtimeLibraryDir)) {
+        env.R_LIBS_SITE = runtimeLibraryDir;
+        env.R_LIBS_USER = runtimeLibraryDir;
+    }
+
+    const runtimeBinDir = path.join(runtimeDir, 'bin');
+    env.PATH = prependEnvPath(env.PATH, runtimeBinDir, path.delimiter);
+
+    if (process.platform !== 'win32') {
+        const runtimeLibDir = path.join(runtimeDir, 'lib');
+        if (fs.existsSync(runtimeLibDir)) {
+            env.LD_LIBRARY_PATH = prependEnvPath(env.LD_LIBRARY_PATH, runtimeLibDir, ':');
+        }
+    }
+
+    return env;
+};
+
 class NativeRWorker {
     private proc: ChildProcess | null = null;
     private reader: readline.Interface | null = null;
@@ -63,7 +92,10 @@ class NativeRWorker {
         this.pending.clear();
         const rbin = resolveNativeRBinaryPath(rscript);
         const args = ['--vanilla', '--quiet', '--no-save', '--no-restore', '--slave'];
-        this.proc = spawn(rbin, args, { stdio: ['pipe', 'pipe', 'pipe'] });
+        this.proc = spawn(rbin, args, {
+            stdio: ['pipe', 'pipe', 'pipe'],
+            env: buildRuntimeEnv(rscript, runtimeLibraryDir),
+        });
         const proc = this.proc!;
         const stdout = proc.stdout!;
         const rl = readline.createInterface({ input: stdout });
