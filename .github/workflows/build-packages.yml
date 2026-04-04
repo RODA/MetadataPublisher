@@ -4,7 +4,7 @@ on:
   workflow_dispatch:
 
 jobs:
-  linux-x86:
+  linux-intel:
     runs-on: ubuntu-22.04
     env:
       FORCE_JAVASCRIPT_ACTIONS_TO_NODE24: true
@@ -29,8 +29,8 @@ jobs:
       - name: Build TypeScript output
         run: npm run build
 
-      - name: Build Electron app (Linux x86)
-        run: npx electron-builder --linux AppImage deb --ia32 --publish never
+      - name: Build Electron app (Linux Intel)
+        run: npx electron-builder --linux AppImage deb --x64 --publish never
 
       - name: Rename Linux artifacts
         run: npm run rename:linux
@@ -38,13 +38,13 @@ jobs:
       - name: Upload Linux artifacts
         uses: actions/upload-artifact@v4
         with:
-          name: linux-x86-build
+          name: linux-intel-build
           path: |
             build/output/*.AppImage
             build/output/*.deb
           if-no-files-found: error
 
-  windows-x86:
+  windows-intel:
     runs-on: windows-latest
     env:
       FORCE_JAVASCRIPT_ACTIONS_TO_NODE24: true
@@ -69,8 +69,8 @@ jobs:
       - name: Build TypeScript output
         run: npm run build
 
-      - name: Build Electron app (Windows x86)
-        run: npx electron-builder --win nsis portable --ia32 --publish never
+      - name: Build Electron app (Windows Intel)
+        run: npx electron-builder --win nsis portable --x64 --publish never
 
       - name: Rename Windows artifacts
         run: npm run rename:win
@@ -78,7 +78,7 @@ jobs:
       - name: Upload Windows artifacts
         uses: actions/upload-artifact@v4
         with:
-          name: windows-x86-build
+          name: windows-intel-build
           path: |
             build/output/*.exe
             build/output/*.zip
