@@ -12,7 +12,7 @@ const tmpRoot = fs.mkdtempSync(path.join(os.tmpdir(), 'metadata-publisher-r-port
 
 const DEFAULT_URLS = {
   linux: {
-    x64: 'https://github.com/dusadrian/R_Portable/releases/download/R-4.5.3/r-runtime-linux-x86.tar.gz',
+    x64: 'https://github.com/dusadrian/R_Portable/releases/download/R-4.5.3/linux-x86.tar.gz',
   },
   win32: {
     x64: 'https://github.com/dusadrian/R_Portable/releases/download/R-4.5.3/windows-x86.zip',

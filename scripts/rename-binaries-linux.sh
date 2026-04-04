@@ -7,15 +7,22 @@ NAME=$(node -p "(p=> (p.build && p.build.productName) ? p.build.productName : p.
 # Use a filename-safe variant (replace spaces with underscores)
 NAME_FILE=$(printf '%s' "$NAME" | sed 's/[[:space:]]\+/_/g')
 
-# Local Linux builds only produce the arm64 AppImage.
 ORIGINAL_LINUX_ARM="build/output/${NAME}-${VERSION}-arm64.AppImage"
-NEW_LINUX_ARM="${NAME_FILE}_${VERSION}_silicon.AppImage"
+NEW_LINUX_ARM="${NAME_FILE}-${VERSION}_silicon.AppImage"
+ORIGINAL_LINUX_X64="build/output/${NAME}-${VERSION}-x64.AppImage"
+NEW_LINUX_X64="${NAME_FILE}-${VERSION}_intel.AppImage"
 
 renamed_any=0
 
 if [ -f "$ORIGINAL_LINUX_ARM" ]; then
     echo "Renaming $(basename "$ORIGINAL_LINUX_ARM") -> $NEW_LINUX_ARM"
     mv "$ORIGINAL_LINUX_ARM" "build/output/$NEW_LINUX_ARM"
+    renamed_any=1
+fi
+
+if [ -f "$ORIGINAL_LINUX_X64" ]; then
+    echo "Renaming $(basename "$ORIGINAL_LINUX_X64") -> $NEW_LINUX_X64"
+    mv "$ORIGINAL_LINUX_X64" "build/output/$NEW_LINUX_X64"
     renamed_any=1
 fi
 
