@@ -19,13 +19,16 @@
     "rename:mac": "bash scripts/rename-binaries-mac.sh",
     "rename:win": "powershell -ExecutionPolicy Bypass -File scripts/rename-binaries-windows.ps1"
   },
-  "author": "Adrian Dusa",
+  "author": {
+    "name": "Adrian Dusa",
+    "email": "dusa.adrian@gmail.com"
+  },
   "license": "SEE LICENSE IN LICENSE",
   "bugs": {
-    "url": "https://github.com/GITUSER/MetadataPublisher/issues"
+    "url": "https://github.com/RODA/MetadataPublisher/issues"
   },
-  "repository": "https://github.com/GITUSER/MetadataPublisher.git",
-  "homepage": "https://github.com/GITUSER/MetadataPublisher#readme",
+  "repository": "https://github.com/RODA/MetadataPublisher.git",
+  "homepage": "https://github.com/RODA/MetadataPublisher#readme",
   "keywords": [
     "Electron",
     "MetadataPublisher"
