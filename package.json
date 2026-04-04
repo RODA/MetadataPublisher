@@ -1,6 +1,6 @@
 {
   "name": "metadata-publisher",
-  "version": "1.0.0-beta",
+  "version": "1.0.1-beta",
   "description": "A metadata publishing tool",
   "main": "dist/main.js",
   "scripts": {
