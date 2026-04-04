@@ -8,9 +8,11 @@ NAME=$(node -p "(p=> (p.build && p.build.productName) ? p.build.productName : p.
 NAME_FILE=$(printf '%s' "$NAME" | sed 's/[[:space:]]\+/_/g')
 
 ORIGINAL_LINUX_ARM="build/output/${NAME}-${VERSION}-arm64.AppImage"
-NEW_LINUX_ARM="${NAME_FILE}-${VERSION}_silicon.AppImage"
-ORIGINAL_LINUX_X64="build/output/${NAME}-${VERSION}-x64.AppImage"
-NEW_LINUX_X64="${NAME_FILE}-${VERSION}_intel.AppImage"
+NEW_LINUX_ARM="${NAME_FILE}_${VERSION}_silicon.AppImage"
+ORIGINAL_LINUX_INTEL="build/output/${NAME}-${VERSION}.AppImage"
+NEW_LINUX_INTEL="${NAME_FILE}_${VERSION}_intel.AppImage"
+ORIGINAL_LINUX_DEB="build/output/${NAME,,}_${VERSION}_amd64.deb"
+NEW_LINUX_DEB="${NAME_FILE}_${VERSION}_intel.deb"
 
 renamed_any=0
 
@@ -20,9 +22,15 @@ if [ -f "$ORIGINAL_LINUX_ARM" ]; then
     renamed_any=1
 fi
 
-if [ -f "$ORIGINAL_LINUX_X64" ]; then
-    echo "Renaming $(basename "$ORIGINAL_LINUX_X64") -> $NEW_LINUX_X64"
-    mv "$ORIGINAL_LINUX_X64" "build/output/$NEW_LINUX_X64"
+if [ -f "$ORIGINAL_LINUX_INTEL" ]; then
+    echo "Renaming $(basename "$ORIGINAL_LINUX_INTEL") -> $NEW_LINUX_INTEL"
+    mv "$ORIGINAL_LINUX_INTEL" "build/output/$NEW_LINUX_INTEL"
+    renamed_any=1
+fi
+
+if [ -f "$ORIGINAL_LINUX_DEB" ]; then
+    echo "Renaming $(basename "$ORIGINAL_LINUX_DEB") -> $NEW_LINUX_DEB"
+    mv "$ORIGINAL_LINUX_DEB" "build/output/$NEW_LINUX_DEB"
     renamed_any=1
 fi
 

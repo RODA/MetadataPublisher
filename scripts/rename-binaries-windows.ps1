@@ -87,8 +87,8 @@ if (Test-Path -LiteralPath $unpackedDir) {
     Write-Warning "Unpacked directory not found: $unpackedDir"
 }
 
-# Finally, rename win-unpacked to NAME_VERSION (NAME from build.productName or package name)
-$finalDirName = "${name}_${version}"
+# Finally, rename win-unpacked to NAME_VERSION_intel (NAME from build.productName or package name)
+$finalDirName = "${nameForFile}_${version}_intel"
 $finalDirPath = Join-Path -Path "build/output" -ChildPath $finalDirName
 
 if (Test-Path -LiteralPath $unpackedDir) {
