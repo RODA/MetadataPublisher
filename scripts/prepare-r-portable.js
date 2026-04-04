@@ -10,12 +10,14 @@ const root = path.resolve(__dirname, '..');
 const targetDir = path.join(root, 'R-runtime');
 const tmpRoot = fs.mkdtempSync(path.join(os.tmpdir(), 'metadata-publisher-r-portable-'));
 
-const DEFAULT_URLS = {
+const DEFAULT_BASE_URL = 'https://github.com/dusadrian/binaries/tree/R-4.5.3';
+
+const ARCHIVE_FILENAMES = {
   linux: {
-    x64: 'https://github.com/dusadrian/R_Portable/releases/download/R-4.5.3/linux-x86.tar.gz',
+    x64: 'linux-x86.tar.gz',
   },
   win32: {
-    x64: 'https://github.com/dusadrian/R_Portable/releases/download/R-4.5.3/windows-x86.zip',
+    x64: 'windows-x86.zip',
   },
 };
 
@@ -101,6 +103,45 @@ function parseGitHubReleaseUrl(url) {
   };
 }
 
+function resolveArchiveFilename(platform, arch) {
+  return ARCHIVE_FILENAMES[platform] && ARCHIVE_FILENAMES[platform][arch];
+}
+
+function trimTrailingSlashes(value) {
+  return value.replace(/\/+$/, '');
+}
+
+function resolveUrlFromBase(baseUrl, archiveName) {
+  const trimmedBaseUrl = trimTrailingSlashes(baseUrl);
+  const githubTreeMatch = trimmedBaseUrl.match(
+    /^https:\/\/github\.com\/([^/]+)\/([^/]+)\/tree\/([^/]+)(?:\/(.*))?$/
+  );
+  if (githubTreeMatch) {
+    const [, owner, repo, ref, subdir = ''] = githubTreeMatch;
+    const encodedParts = [subdir, archiveName]
+      .filter(Boolean)
+      .flatMap((part) => part.split('/'))
+      .filter(Boolean)
+      .map(encodeURIComponent);
+    return `https://raw.githubusercontent.com/${owner}/${repo}/${encodeURIComponent(ref)}/${encodedParts.join('/')}`;
+  }
+
+  const githubBlobMatch = trimmedBaseUrl.match(
+    /^https:\/\/github\.com\/([^/]+)\/([^/]+)\/blob\/([^/]+)\/(.*)$/
+  );
+  if (githubBlobMatch) {
+    const [, owner, repo, ref, filePath] = githubBlobMatch;
+    const baseDir = path.posix.dirname(filePath);
+    const pathParts = [baseDir, archiveName]
+      .flatMap((part) => part.split('/'))
+      .filter(Boolean)
+      .map(encodeURIComponent);
+    return `https://raw.githubusercontent.com/${owner}/${repo}/${encodeURIComponent(ref)}/${pathParts.join('/')}`;
+  }
+
+  return `${trimmedBaseUrl}/${encodeURIComponent(archiveName)}`;
+}
+
 async function downloadGitHubReleaseAsset(url, destination, token) {
   const parsed = parseGitHubReleaseUrl(url);
   if (!parsed) {
@@ -175,19 +216,22 @@ async function extractArchive(archivePath, extractDir) {
 }
 
 async function main() {
-  const defaultUrl = DEFAULT_URLS[process.platform] && DEFAULT_URLS[process.platform][process.arch];
-  const url = process.env.MP_R_PORTABLE_URL || defaultUrl;
+  const archiveName = resolveArchiveFilename(process.platform, process.arch);
+  const baseUrl = (process.env.MP_R_PORTABLE_BASE_URL || DEFAULT_BASE_URL).trim();
+  const url = (process.env.MP_R_PORTABLE_URL || '').trim() || (archiveName && baseUrl
+    ? resolveUrlFromBase(baseUrl, archiveName)
+    : '');
   const githubToken = (process.env.MP_GITHUB_TOKEN || process.env.GITHUB_TOKEN || '').trim();
 
   if (!url) {
     throw new Error(
       `No portable R archive configured for platform ${process.platform}/${process.arch}. ` +
-      'Set MP_R_PORTABLE_URL to an archive built for this host.'
+      'Set MP_R_PORTABLE_URL to an archive URL or MP_R_PORTABLE_BASE_URL to a directory containing per-platform archives.'
     );
   }
 
-  const archiveName = path.basename(new URL(url).pathname);
-  const archivePath = path.join(tmpRoot, archiveName);
+  const resolvedArchiveName = path.basename(new URL(url).pathname);
+  const archivePath = path.join(tmpRoot, resolvedArchiveName);
   const extractDir = path.join(tmpRoot, 'extract');
 
   console.log(`[prepare-r-portable] Downloading ${url}`);
@@ -197,7 +241,7 @@ async function main() {
     await download(url, archivePath);
   }
 
-  console.log(`[prepare-r-portable] Extracting ${archiveName}`);
+  console.log(`[prepare-r-portable] Extracting ${resolvedArchiveName}`);
   await extractArchive(archivePath, extractDir);
 
   const extractedRoot = detectExtractedRoot(extractDir);
