@@ -6,19 +6,32 @@ $name = if ($packageJson.build -and $packageJson.build.productName) { $packageJs
 # Normalize name used in filenames (avoid spaces in file names we create)
 $nameForFile = ($name -replace "\s+", "_")
 
-# Define original and new file names (installer)
-$originalFile = "build/output/${name} Setup $version.exe"
-$newName = "${nameForFile}_setup_${version}_intel.exe"
-$newPath = "build/output/$newName"
+# Define original and new file names
+$installerOriginalFile = "build/output/${name} Setup $version.exe"
+$installerNewName = "${nameForFile}_setup_${version}_intel.exe"
 
-# Rename if file exists
-if (Test-Path $originalFile) {
-    Rename-Item -Path $originalFile -NewName $newName
-    Write-Host "Renamed to $newName"
-} else {
-    Write-Error "Original file not found: $originalFile"
-    exit 1
-} 
+$portableOriginalFile = "build/output/${name} $version.exe"
+$portableNewName = "${nameForFile}_${version}_intel.exe"
+
+function Rename-ArtifactFile {
+    param(
+        [Parameter(Mandatory = $true)]
+        [string] $OriginalPath,
+        [Parameter(Mandatory = $true)]
+        [string] $NewName
+    )
+
+    if (Test-Path -LiteralPath $OriginalPath) {
+        Rename-Item -LiteralPath $OriginalPath -NewName $NewName
+        Write-Host "Renamed to $NewName"
+    } else {
+        Write-Error "Original file not found: $OriginalPath"
+        exit 1
+    }
+}
+
+Rename-ArtifactFile -OriginalPath $installerOriginalFile -NewName $installerNewName
+Rename-ArtifactFile -OriginalPath $portableOriginalFile -NewName $portableNewName
 
 # Also remove update metadata artifacts we don't want to ship alongside the installer
 $artifactDir = "build/output"
