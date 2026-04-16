@@ -2,10 +2,30 @@ name: build-packages
 
 on:
   workflow_dispatch:
+    inputs:
+      release_tag:
+        description: Existing release tag to upload build outputs to. Leave empty to skip release upload.
+        required: false
+        default: DDI
+        type: string
+      release_repository:
+        description: Target repository in owner/repo form. Leave empty to use this repository.
+        required: false
+        default: dusadrian/binaries
+        type: string
+      overwrite_release_assets:
+        description: Replace existing release assets with the same filenames.
+        required: false
+        default: true
+        type: boolean
+
+permissions:
+  actions: read
+  contents: write
 
 jobs:
   linux-intel:
-    runs-on: ubuntu-22.04
+    runs-on: ubuntu-24.04
     env:
       FORCE_JAVASCRIPT_ACTIONS_TO_NODE24: true
       MP_R_PORTABLE_BASE_URL: https://github.com/dusadrian/binaries/releases/download/R-4.5.3
@@ -83,3 +103,65 @@ jobs:
             build/output/*.exe
             build/output/*.zip
           if-no-files-found: error
+
+  publish-release-assets:
+    runs-on: ubuntu-24.04
+    needs:
+      - linux-intel
+      - windows-intel
+    if: ${{ inputs.release_tag != '' }}
+    env:
+      RELEASE_TAG: ${{ inputs.release_tag }}
+      TARGET_REPO: ${{ inputs.release_repository != '' && inputs.release_repository || github.repository }}
+      OVERWRITE_RELEASE_ASSETS: ${{ inputs.overwrite_release_assets }}
+      GH_TOKEN: ${{ secrets.RELEASE_UPLOAD_TOKEN != '' && secrets.RELEASE_UPLOAD_TOKEN || github.token }}
+
+    steps:
+      - name: Download Linux artifacts
+        uses: actions/download-artifact@v5
+        with:
+          name: linux-intel-build
+          path: release-assets/linux
+
+      - name: Download Windows artifacts
+        uses: actions/download-artifact@v5
+        with:
+          name: windows-intel-build
+          path: release-assets/windows
+
+      - name: Confirm target release exists
+        shell: bash
+        run: |
+          set -euo pipefail
+          if gh release view "$RELEASE_TAG" --repo "$TARGET_REPO" >/dev/null 2>&1; then
+            gh release edit "$RELEASE_TAG" --repo "$TARGET_REPO" --prerelease --latest=false
+          else
+            gh release create "$RELEASE_TAG" --repo "$TARGET_REPO" --prerelease --latest=false --title "$RELEASE_TAG" --notes ""
+          fi
+
+      - name: Upload artifacts to GitHub release
+        shell: bash
+        run: |
+          set -euo pipefail
+
+          files=()
+          while IFS= read -r -d '' file; do
+            files+=("$file")
+          done < <(
+            find release-assets -type f \
+              \( -name '*.AppImage' -o -name '*.deb' -o -name '*.exe' -o -name '*.zip' \) \
+              -print0
+          )
+
+          if [ "${#files[@]}" -eq 0 ]; then
+            echo "No release files found to upload."
+            exit 1
+          fi
+
+          cmd=(gh release upload "$RELEASE_TAG" --repo "$TARGET_REPO")
+          if [ "$OVERWRITE_RELEASE_ASSETS" = "true" ]; then
+            cmd+=(--clobber)
+          fi
+          cmd+=("${files[@]}")
+
+          "${cmd[@]}"
