@@ -64,26 +64,19 @@ export const renderLabelsArea: RenderLabelsArea = (
   const rows = Math.max(values.length, labels.length);
 
   const missingSet = new Set(missingValues);
-  const labelCheckboxes: HTMLElement[] = [];
-  const setLabelCheckboxesDisabled = (disabled: boolean) => {
-    labelCheckboxes.forEach((checkbox) => {
-      checkbox.classList.toggle('custom-checkbox--disabled', disabled);
-      checkbox.setAttribute('aria-disabled', disabled ? 'true' : 'false');
-      const nextTabIndex = disabled ? -1 : 0;
-      if (checkbox.tabIndex !== nextTabIndex) checkbox.tabIndex = nextTabIndex;
-    });
-  };
   const isMissingValue = (valueText: string): boolean => (
     missingSet.has(valueText) || isValueWithinRange(valueText, missingRange)
   );
-  const rowData: LabelRow[] = [];
+  const rowData: Array<LabelRow & { isExplicitMissing: boolean }> = [];
   for (let i = 0; i < rows; i += 1) {
     const valueStr = values[i] ?? '';
     const labelStr = labels[i] ?? '';
+    const isExplicitMissing = missingSet.has(valueStr);
     rowData.push({
       value: valueStr,
       label: labelStr,
       isMissing: isMissingValue(valueStr),
+      isExplicitMissing,
     });
   }
   // Render labels exactly in the order provided by the variable labels payload.
@@ -135,7 +128,7 @@ export const renderLabelsArea: RenderLabelsArea = (
       if (!value) return; // defer empty rows; value is required
       values.push(value);
       labelsOut.push(label);
-      const isMissing = missingCb?.getAttribute('aria-checked') === 'true';
+      const isMissing = missingCb?.dataset.explicitMissing === 'true';
       if (isMissing) missingValuesOut.push(value);
     });
 
@@ -194,7 +187,39 @@ export const renderLabelsArea: RenderLabelsArea = (
   tbody = document.createElement('tbody');
   const tbodyEl = tbody;
 
-  const makeDataRow = (value: string, label: string, isMissing: boolean) => {
+  const getActiveRange = () => {
+    if (!rangeAllowed || !rangeActive) return null;
+    const mn = String(minInput?.value ?? '').trim();
+    const mx = String(maxInput?.value ?? '').trim();
+    const minNum = utils.asNumeric(mn);
+    const maxNum = utils.asNumeric(mx);
+    if (Number.isNaN(minNum) || Number.isNaN(maxNum)) return null;
+    return {
+      min: Math.min(minNum, maxNum),
+      max: Math.max(minNum, maxNum),
+    };
+  };
+
+  const syncRowMissingState = (row: HTMLTableRowElement) => {
+    const missingCb = row.querySelector('td.ds-labels-table__missing .custom-checkbox') as HTMLElement | null;
+    const valueInput = row.querySelector('td.ds-labels-table__value input') as HTMLInputElement | null;
+    if (!missingCb || !valueInput) return;
+    const explicitMissing = missingCb.dataset.explicitMissing === 'true';
+    const valueText = String(valueInput.value ?? '').trim();
+    const inRange = isValueWithinRange(valueText, getActiveRange());
+    const disabled = !!inRange;
+    const checked = explicitMissing || !!inRange;
+    missingCb.classList.toggle('custom-checkbox--disabled', disabled);
+    missingCb.setAttribute('aria-disabled', disabled ? 'true' : 'false');
+    missingCb.tabIndex = disabled ? -1 : 0;
+    missingCb.setAttribute('aria-checked', checked ? 'true' : 'false');
+  };
+
+  const syncAllRowMissingStates = () => {
+    tbodyEl.querySelectorAll('tr.ds-labels-data-row').forEach((row) => syncRowMissingState(row as HTMLTableRowElement));
+  };
+
+  const makeDataRow = (value: string, label: string, isMissing: boolean, isExplicitMissing: boolean) => {
     const tr = document.createElement('tr');
     tr.className = 'ds-labels-data-row';
 
@@ -213,10 +238,13 @@ export const renderLabelsArea: RenderLabelsArea = (
     missingCell.className = 'ds-labels-table__missing';
 
     const customCheckbox = utils.makeCheckbox(isMissing);
+    customCheckbox.dataset.explicitMissing = isExplicitMissing ? 'true' : 'false';
     const toggleCustomCheckbox = () => {
-      if (rangeActive) return;
+      if (customCheckbox.getAttribute('aria-disabled') === 'true') return;
       const current = customCheckbox.getAttribute('aria-checked') === 'true';
-      customCheckbox.setAttribute('aria-checked', current ? 'false' : 'true');
+      const next = current ? 'false' : 'true';
+      customCheckbox.dataset.explicitMissing = next;
+      customCheckbox.setAttribute('aria-checked', next);
       scheduleDocPatch(0);
       scheduleApply();
     };
@@ -227,7 +255,6 @@ export const renderLabelsArea: RenderLabelsArea = (
         toggleCustomCheckbox();
       }
     });
-    labelCheckboxes.push(customCheckbox);
     missingCell.appendChild(customCheckbox);
     tr.appendChild(missingCell);
 
@@ -237,12 +264,17 @@ export const renderLabelsArea: RenderLabelsArea = (
     valueInput.type = 'text';
     valueInput.value = value;
     valueInput.className = 'ds-labels-table__input';
-    valueInput.addEventListener('input', () => scheduleDocPatch(40));
+    valueInput.addEventListener('input', () => {
+      syncRowMissingState(tr);
+      scheduleDocPatch(40);
+    });
     valueInput.addEventListener('change', () => {
+      syncRowMissingState(tr);
       if (Date.now() < (renderState as any).suppressCommitUntil) return;
       scheduleApply();
     });
     valueInput.addEventListener('blur', () => {
+      syncRowMissingState(tr);
       if (Date.now() < (renderState as any).suppressCommitUntil) return;
       scheduleApply();
     });
@@ -282,8 +314,6 @@ export const renderLabelsArea: RenderLabelsArea = (
     deleteBtn.appendChild(deleteIcon);
     deleteBtn.addEventListener('click', () => {
       tr.remove();
-      const checkboxIndex = labelCheckboxes.indexOf(customCheckbox);
-      if (checkboxIndex !== -1) labelCheckboxes.splice(checkboxIndex, 1);
       scheduleDocPatch(0);
       scheduleApply();
     });
@@ -292,8 +322,8 @@ export const renderLabelsArea: RenderLabelsArea = (
     return tr;
   };
 
-  orderedRows.forEach(({ value, label, isMissing }) => {
-    const tr = makeDataRow(value, label, isMissing);
+  orderedRows.forEach(({ value, label, isMissing, isExplicitMissing }) => {
+    const tr = makeDataRow(value, label, isMissing, isExplicitMissing);
 
     tbodyEl.appendChild(tr);
   });
@@ -337,9 +367,9 @@ export const renderLabelsArea: RenderLabelsArea = (
 
   addCategoryBtn.addEventListener('click', () => {
     if (!tbodyEl) return;
-    const newRow = makeDataRow('', '', false);
+    const newRow = makeDataRow('', '', false, false);
     tbodyEl.insertBefore(newRow, addRow);
-    setLabelCheckboxesDisabled(rangeAllowed && rangeActive);
+    syncAllRowMissingStates();
     scheduleDocPatch(0);
     // don't apply yet; wait for user to fill the row
   });
@@ -359,7 +389,7 @@ export const renderLabelsArea: RenderLabelsArea = (
     minInput.disabled = !inputsEnabled;
     maxInput.disabled = !inputsEnabled;
     rangeInputs.classList.toggle('ds-labels-range-inputs--disabled', !inputsEnabled);
-    setLabelCheckboxesDisabled(inputsEnabled);
+    syncAllRowMissingStates();
   };
 
   if (tbody) {
@@ -391,7 +421,10 @@ export const renderLabelsArea: RenderLabelsArea = (
     minInput.placeholder = i18n.t('page.metadata.rangeMin');
     minInput.className = 'ds-labels-table__input ds-labels-range-input';
     minWrapper.appendChild(minInput);
-    minInput.addEventListener('input', () => scheduleDocPatch(40));
+    minInput.addEventListener('input', () => {
+      syncAllRowMissingStates();
+      scheduleDocPatch(40);
+    });
     minInput.addEventListener('change', () => scheduleApply());
     minInput.addEventListener('blur', () => scheduleApply());
 
@@ -403,7 +436,10 @@ export const renderLabelsArea: RenderLabelsArea = (
     maxInput.placeholder = i18n.t('page.metadata.rangeMax');
     maxInput.className = 'ds-labels-table__input ds-labels-range-input';
     maxWrapper.appendChild(maxInput);
-    maxInput.addEventListener('input', () => scheduleDocPatch(40));
+    maxInput.addEventListener('input', () => {
+      syncAllRowMissingStates();
+      scheduleDocPatch(40);
+    });
     maxInput.addEventListener('change', () => scheduleApply());
     maxInput.addEventListener('blur', () => scheduleApply());
 
