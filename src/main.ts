@@ -2,6 +2,7 @@ const development = process.env.NODE_ENV === 'development';
 
 import { app, BrowserWindow, dialog, ipcMain, Menu } from 'electron';
 import type { MenuItemConstructorOptions } from 'electron';
+import { shell } from 'electron';
 import * as path from 'path';
 import * as fs from "fs";
 import * as os from "os";
@@ -539,6 +540,18 @@ function createAboutWindow() {
         aboutWindow = null;
     });
 
+    try {
+        aboutWindow.webContents.setWindowOpenHandler(({ url }) => {
+            try { void shell.openExternal(url); } catch {}
+            return { action: 'deny' };
+        });
+        aboutWindow.webContents.on('will-navigate', (event, url) => {
+            if (typeof url === 'string' && url.startsWith('file:')) return;
+            try { event.preventDefault(); } catch {}
+            try { void shell.openExternal(url); } catch {}
+        });
+    } catch {}
+
     aboutWindow.loadFile(path.join(__dirname, '../src/pages/about.html'));
     aboutWindow.webContents.once('did-finish-load', () => {
         safeSend(aboutWindow, 'i18nLanguageChanged', i18n.getLocale());
@@ -689,6 +702,97 @@ function setupIPC() {
 
     // Provide fetch endpoint for late windows to retrieve current loaded codebook
     try {
+        type AboutProfile = {
+            authorName?: unknown;
+            authorUrl?: unknown;
+            authorLabel?: unknown;
+            body?: unknown;
+            highlights?: unknown;
+            copyrightHolder?: unknown;
+            copyrightStartYear?: unknown;
+        };
+
+        const readPackageJson = (): any => {
+            const candidates = [
+                path.join(app.getAppPath(), 'package.json'),
+                path.resolve(__dirname, '../package.json'),
+                path.resolve(process.cwd(), 'package.json'),
+            ];
+            for (const file of candidates) {
+                try {
+                    const raw = fs.readFileSync(file, 'utf8');
+                    return JSON.parse(raw || '{}');
+                } catch {}
+            }
+            return {};
+        };
+
+        const readAboutProfile = (): AboutProfile => {
+            const candidates = [
+                path.resolve(process.cwd(), 'profile', 'about.json'),
+                (typeof process !== 'undefined' && (process as any).resourcesPath)
+                    ? path.resolve((process as any).resourcesPath, 'profile', 'about.json')
+                    : '',
+            ].filter(Boolean) as string[];
+
+            for (const file of candidates) {
+                try {
+                    if (!fs.existsSync(file)) continue;
+                    const raw = fs.readFileSync(file, 'utf8');
+                    const parsed = JSON.parse(raw || '{}');
+                    if (parsed && typeof parsed === 'object') return parsed as AboutProfile;
+                } catch {}
+            }
+            return {};
+        };
+
+        const parseAuthor = (author: unknown): { name?: string; email?: string; url?: string } => {
+            if (!author) return {};
+            if (typeof author === 'object') {
+                const a = author as any;
+                const name = typeof a.name === 'string' ? a.name.trim() : '';
+                const email = typeof a.email === 'string' ? a.email.trim() : '';
+                const url = typeof a.url === 'string' ? a.url.trim() : '';
+                return {
+                    name: name || undefined,
+                    email: email || undefined,
+                    url: url || undefined,
+                };
+            }
+
+            const text = String(author || '').trim();
+            if (!text) return {};
+            const emailMatch = text.match(/<([^>]+)>/);
+            const urlMatch = text.match(/\(([^)]+)\)/);
+            const name = text
+                .replace(/<[^>]+>/g, '')
+                .replace(/\([^)]+\)/g, '')
+                .trim();
+            const email = (emailMatch && emailMatch[1]) ? emailMatch[1].trim() : '';
+            const url = (urlMatch && urlMatch[1]) ? urlMatch[1].trim() : '';
+            return {
+                name: name || undefined,
+                email: email || undefined,
+                url: url || undefined,
+            };
+        };
+
+        ipcMain.handle('get-about-info', () => {
+            const pkg = readPackageJson();
+            const profile = readAboutProfile();
+            const author = parseAuthor(pkg?.author);
+
+            const profileAuthorName = String(profile.authorName || '').trim();
+            const profileAuthorUrl = String(profile.authorUrl || '').trim();
+            const authorName = profileAuthorName || author.name || 'Adrian Dusa';
+            const authorUrl = profileAuthorUrl || author.url || '';
+            return {
+                version: app.getVersion(),
+                authorName,
+                authorUrl,
+            };
+        });
+
         const broadcastLoadedCodebook = () => {
             try {
                 BrowserWindow.getAllWindows().forEach((win) => {

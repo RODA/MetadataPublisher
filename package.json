@@ -21,7 +21,8 @@
   },
   "author": {
     "name": "Adrian Dusa",
-    "email": "dusa.adrian@gmail.com"
+    "email": "dusa.adrian@gmail.com",
+    "url": "https://adriandusa.com"
   },
   "license": "SEE LICENSE IN LICENSE",
   "bugs": {
@@ -42,6 +43,7 @@
     },
     "extraResources": [
       "LICENSE",
+      "profile",
       {
         "from": "R-runtime",
         "to": "R-runtime",

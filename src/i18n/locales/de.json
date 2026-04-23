@@ -48,7 +48,7 @@
   "messages.rerror": "R-Fehler",
   "page.about.title": "Über",
   "page.about.appName": "Metadata Publisher",
-  "page.about.version": "Version 1.0.0",
+  "page.about.version": "Version",
   "page.about.body": "Metadata Publisher ist ein interaktiver Dokumentationseditor, der den DDI-Codebook-Standard für Umfragedaten und statistische Datensätze verwendet. Er kombiniert eine Baumansicht des Codebook mit einer tabellenkalkulationsähnlichen Variablenansicht und vereinfacht so die Dokumentation von Studien, Fragen, Variablen und Wertebezeichnungen. Er erzeugt ein validiertes, standardkonformes DDI-XML-Paket mit Daten und Metadaten, das in einem lokalen oder öffentlichen Archiv veröffentlicht werden kann.",
   "page.about.authorLabel": "Autor:",
   "page.about.homepageLabel": "Webseite:",

@@ -34,6 +34,13 @@
       margin: 8px 0;
       font-size: 13px;
     }
+    a {
+      color: #0366d6;
+      text-decoration: none;
+    }
+    a:hover {
+      text-decoration: underline;
+    }
     .links {
       margin-top: 12px;
     }
@@ -58,13 +65,15 @@
 
 <body>
   <div class="about">
-    <h1 data-i18n="page.about.appName">Metadata Publisher</h1>
-    <div class="version" data-i18n="page.about.version">Version 1.0.0-beta</div>
-    <p data-i18n="page.about.body">Metadata Publisher is an interactive editor for DDI Codebook metadata used with survey and statistical datasets. It combines a tree view of the codebook with a spreadsheet‑like variable view, making it easy to document studies, questions, variables and value labels. It produces a standards‑compliant, validated DDI XML package containing both data and metadata, that can be published into a local or public repository.</p>
+    <h1 id="aboutTitle" data-i18n="page.about.appName">Metadata Publisher</h1>
+    <div class="version" id="aboutVersion"><span data-i18n="page.about.version">Version</span>&nbsp;<span id="appVersion">…</span></div>
+    <div id="aboutBody">
+      <p data-i18n="page.about.body">Metadata Publisher is an interactive editor for DDI Codebook metadata used with survey and statistical datasets. It combines a tree view of the codebook with a spreadsheet‑like variable view, making it easy to document studies, questions, variables and value labels. It produces a standards‑compliant, validated DDI XML package containing both data and metadata, that can be published into a local or public repository.</p>
+    </div>
 
     <hr />
 
-    <p><span data-i18n="page.about.authorLabel">Author:</span> Adrian Dusa</p>
+    <p><span id="authorLabel" data-i18n="page.about.authorLabel">Author:</span> <span id="authorName">Adrian Dusa</span></p>
 
     <!-- <hr /> -->
 
@@ -81,7 +90,7 @@
 
     <hr />
 
-    <p class="meta" data-i18n="page.about.copyright">Copyright © 2025, Adrian Dusa</p>
+    <p class="meta" id="aboutCopyright" data-i18n="page.about.copyright">Copyright © 2025, Adrian Dusa</p>
   </div>
 </body>
 
