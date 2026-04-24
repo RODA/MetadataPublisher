@@ -119,6 +119,7 @@ class NativeRWorker {
             console.error('[NativeR stderr]', msg.trim());
         });
         proc.on('exit', (code: number | null, signal: NodeJS.Signals | null) => {
+            if (this.proc !== proc) return;
             if (!this.initialized && this.readyReject) {
                 const details: string[] = [];
                 if (typeof code === 'number') details.push(`exit code ${code}`);
@@ -126,8 +127,8 @@ class NativeRWorker {
                 const suffix = details.length ? ` (${details.join(', ')})` : '';
                 const stderrMessage = stderrBuf.trim();
                 const message = stderrMessage
-                    ? `Native R exited before initialization${suffix}\n\n${stderrMessage}`
-                    : `Native R exited before initialization${suffix}`;
+                    ? `The data processing component exited before initialization${suffix}\n\n${stderrMessage}`
+                    : `The data processing component exited before initialization${suffix}`;
                 this.readyReject(new NativeWorkerInitError(message));
             }
             const err = new Error('Native R session terminated');
@@ -135,6 +136,7 @@ class NativeRWorker {
             this.cleanup();
         });
         proc.on('error', (error: Error) => {
+            if (this.proc !== proc) return;
             if (!this.initialized && this.readyReject) {
                 this.readyReject(new NativeWorkerInitError(error.message));
             }
@@ -148,12 +150,15 @@ class NativeRWorker {
         // Fail fast if init JSON not received in time
         const initTimeout = setTimeout(() => {
             if (!this.initialized && this.readyReject) {
-                const err = new NativeWorkerInitError('Native R did not initialize in time');
+                const err = new NativeWorkerInitError('The data processing component did not initialize in time');
                 this.readyReject(err);
                 try { this.stop(); } catch {}
             }
         }, 8000);
-        this.readyPromise.finally(() => clearTimeout(initTimeout));
+        this.readyPromise.then(
+            () => clearTimeout(initTimeout),
+            () => clearTimeout(initTimeout)
+        );
         // If we launch a bundled runtime, force its library first for deterministic package loading.
         if (runtimeLibraryDir && fs.existsSync(runtimeLibraryDir)) {
             this.proc.stdin?.write(`.libPaths(c(${JSON.stringify(runtimeLibraryDir)}, .libPaths()))` + '\n');
@@ -198,7 +203,7 @@ class NativeRWorker {
         if (payload.status === 'ok') {
             pending.resolve(payload.result);
         } else {
-            pending.reject(new Error(payload.message || 'Native R error'));
+            pending.reject(new Error(payload.message || 'Data processing error'));
         }
     }
 
@@ -253,6 +258,10 @@ class NativeRWorker {
                 reject(new Error('Failed to send expression to native R'));
             }
         });
+    }
+
+    isReady(): boolean {
+        return !!this.proc && this.initialized && !this.proc.killed;
     }
 
     stop() {
@@ -311,6 +320,10 @@ const runCmd = (cmd: string, opts?: BackendRunOptions): Promise<BackendRunResult
         // This avoids quoting/escaping issues when `cmd` itself contains quotes/backslashes.
         .evalRString(`run_cmd(${JSON.stringify(cmd)}, return = ${returnFlag})`)
         .then((raw) => parseRunResult(raw));
+};
+
+const resetNativeReadyState = () => {
+    nativeRInitialized = false;
 };
 
 const notifyNoNativeR = async () => {
@@ -396,9 +409,10 @@ const getNativeRscriptCandidates = async (): Promise<RscriptCandidate[]> => {
 };
 
 const ensureReady = async (): Promise<BackendInitStatus> => {
-    if (nativeRInitialized) {
+    if (nativeRInitialized && nativeRWorker.isReady()) {
         return 'ready';
     }
+    resetNativeReadyState();
 
     const candidates = await getNativeRscriptCandidates().catch(() => [] as RscriptCandidate[]);
     if (!candidates.length) {
@@ -431,8 +445,8 @@ const ensureReady = async (): Promise<BackendInitStatus> => {
             if (!firstInitError) {
                 const errMsg = error instanceof Error ? error.message : String(error);
                 firstInitError = candidate.label === 'bundled'
-                    ? `Bundled R runtime failed (${candidate.rscriptPath}).\n\n${errMsg}`
-                    : `System R runtime failed (${candidate.rscriptPath}).\n\n${errMsg}`;
+                    ? `The bundled data processing component failed (${candidate.rscriptPath}).\n\n${errMsg}`
+                    : `The fallback data processing component failed (${candidate.rscriptPath}).\n\n${errMsg}`;
             }
         }
     }
@@ -451,8 +465,23 @@ const run = async (cmd: string, opts?: BackendRunOptions): Promise<BackendRunRes
         if (init !== 'ready') {
             return { ok: false, error: 'Backend not ready' };
         }
-        return runCmd(cmd, opts);
+        try {
+            return await runCmd(cmd, opts);
+        } catch (error) {
+            resetNativeReadyState();
+            const message = error instanceof Error ? error.message : String(error);
+            return { ok: false, error: message || 'Backend not ready' };
+        }
     });
+};
+
+const restart = async (): Promise<BackendInitStatus> => {
+    nativeRWorker.stop();
+    resetNativeReadyState();
+    nativeNotFoundNotified = false;
+    nativeMissingPackagesNotified = false;
+    nativeInitFailedNotified = false;
+    return ensureReady();
 };
 
 export const nativeBackend: Backend = {
@@ -461,6 +490,7 @@ export const nativeBackend: Backend = {
         supportsHostMounts: false,
     },
     ensureReady,
+    restart,
     run,
     getExecutablePath: () => nativeRscriptPath,
     resetNotifications: () => {

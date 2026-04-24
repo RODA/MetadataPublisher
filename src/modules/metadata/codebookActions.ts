@@ -5,6 +5,7 @@ import * as os from 'os';
 import { i18n } from '../../i18n';
 import * as utils from '../../library/utils';
 import { getBackend } from '../backend';
+import type { Backend } from '../backend';
 import { ensureBackendReady, runOrThrow } from '../backend/helpers';
 import { escapeForR } from '../backend/rUtils';
 import { SUPPORTED_CODEBOOK_EXTENSIONS } from './codebook.constants';
@@ -551,7 +552,7 @@ export const loadCodebook: Types.LoadCodebook = async (backend, hostFilePath, op
             const initCmd = `dataset <- DDIwR::convert("${escapeForR(filePath)}")`;
             const parseStart = tnow();
             await runOrThrow(backend, initCmd, { returnValue: false });
-            exportTimingLog('loadCodebook:convert(foreign->dataset)', { ms: tnow() - parseStart });
+            // exportTimingLog('loadCodebook:convert(foreign->dataset)', { ms: tnow() - parseStart });
         }
         // XML-only fast-path dataset load: extract embedded payload in JS,
         // then hand only the base64 blob to R for decode/unserialize.
@@ -629,7 +630,7 @@ export const listVariableNames: Types.ListVariableNames = async (backend) => {
     if (!ready) return [];
 
     try {
-        const result = await runOrThrow(backend, 'variable_names()');
+        const result = await runOrRecoverLoadedDataset(backend, 'variable_names()');
         return decodeStringArray(result);
     } catch {
         return [];
@@ -642,7 +643,7 @@ export const listVariableMetadata: Types.ListVariableMetadata = async (backend) 
 
     try {
         // JS/renderer hydrates visible rows in batches; return names fast here.
-        const names = await runOrThrow(backend, 'variable_names()');
+        const names = await runOrRecoverLoadedDataset(backend, 'variable_names()');
         const arr = decodeStringArray(names);
         return arr.map((name) => ({ name }));
     } catch {
@@ -658,7 +659,7 @@ export const getVariableMetadataBatch: Types.GetVariableMetadataBatch = async (b
 
     try {
         const json = escapeForR(JSON.stringify(list));
-        const payload = await runOrThrow(backend, `get_dataDscr_payload_batch("${json}")`) as Record<string, unknown> | null;
+        const payload = await runOrRecoverLoadedDataset(backend, `get_dataDscr_payload_batch("${json}")`) as Record<string, unknown> | null;
         const vars = Array.isArray((payload as any)?.vars) ? ((payload as any).vars as any[]) : [];
         return vars.map((v) => ({
             name: String(v?.name ?? ''),
@@ -681,7 +682,7 @@ export const getVariableMetadataOne: Types.GetVariableMetadataOne = async (backe
     if (!ready) return null;
 
     try {
-        const result = await runOrThrow(backend, `get_variable_meta("${escapeForR(name)}")`);
+        const result = await runOrRecoverLoadedDataset(backend, `get_variable_meta("${escapeForR(name)}")`);
         return (result && typeof result === 'object') ? result : null;
     } catch {
         return null;
@@ -699,7 +700,7 @@ export const describeVariable: Types.DescribeVariable = async (
     try {
         const wt = weightVariableName ? ('"' + escapeForR(weightVariableName) + '"') : 'NULL';
         const command = `describe_variable("${escapeForR(name)}", wt = ${wt})`;
-        const result = await runOrThrow(backend, command);
+        const result = await runOrRecoverLoadedDataset(backend, command);
         return result ?? null;
     } catch {
         return null;
@@ -717,7 +718,7 @@ export const describeVariableStats: Types.DescribeVariableStats = async (
     try {
         const wt = weightVariableName ? ('"' + escapeForR(weightVariableName) + '"') : 'NULL';
         const command = `describe_variable_stats("${escapeForR(name)}", wt = ${wt})`;
-        const result = await runOrThrow(backend, command);
+        const result = await runOrRecoverLoadedDataset(backend, command);
         return result ?? null;
     } catch {
         return null;
@@ -731,7 +732,7 @@ export const updateVariableMeta: Types.UpdateVariableMeta = async (backend, name
     try {
         const patchJson = escapeForR(JSON.stringify(patch ?? {}));
         const command = `update_variable_meta("${escapeForR(name)}", "${patchJson}")`;
-        const result = await runOrThrow(backend, command);
+        const result = await runOrRecoverLoadedDataset(backend, command);
         if (result && typeof result === 'object' && (result as any).ok === true) {
             const nextName = (result as any).name;
             return { ok: true, name: typeof nextName === 'string' ? nextName : undefined };
@@ -750,7 +751,7 @@ export const updateVariableCategories: Types.UpdateVariableCategories = async (b
     try {
         const json = escapeForR(JSON.stringify(payload ?? {}));
         const command = `update_variable_categories("${escapeForR(name)}", "${json}")`;
-        const result = await runOrThrow(backend, command);
+        const result = await runOrRecoverLoadedDataset(backend, command);
         if (result && typeof result === 'object' && (result as any).ok === true) return { ok: true };
         return { ok: true };
     } catch (err) {
@@ -766,7 +767,7 @@ export const updateVariableDocState: Types.UpdateVariableDocState = async (backe
     try {
         const json = escapeForR(JSON.stringify(docState ?? {}));
         const command = `update_variable_doc_state("${escapeForR(name)}", "${json}")`;
-        const result = await runOrThrow(backend, command);
+        const result = await runOrRecoverLoadedDataset(backend, command);
         if (result && typeof result === 'object' && (result as any).ok === true) return { ok: true };
         return { ok: true };
     } catch (err) {
@@ -984,9 +985,68 @@ const invalidateForeignDataDscrCache = (sourcePath?: string) => {
     }
 };
 
+const reconnectBackend = async (backend: Backend): Promise<boolean> => {
+    try {
+        if (typeof backend.restart === 'function') {
+            return await backend.restart() === 'ready';
+        }
+        return await ensureBackendReady(backend);
+    } catch {
+        return false;
+    }
+};
+
+const reloadCurrentDatasetIntoBackend = async (backend: Backend): Promise<boolean> => {
+    const sourcePath = getLoadedCodebookSourcePath();
+    if (!sourcePath) return false;
+    try {
+        await fs.promises.access(sourcePath, fs.constants.R_OK);
+    } catch {
+        return false;
+    }
+    try {
+        const reloaded = await loadCodebook(backend, sourcePath);
+        return !!reloaded;
+    } catch {
+        return false;
+    }
+};
+
+const isRecoverableBackendError = (error: unknown): boolean => {
+    const message = String(error instanceof Error ? error.message : error).toLowerCase();
+    return [
+        'backend not ready',
+        'session terminated',
+        'session stopped',
+        'session is not initialized',
+        'failed to send expression',
+        'data processing component',
+        'object \'dataset\' not found',
+        'object "dataset" not found',
+        'dataset not found',
+    ].some((part) => message.includes(part));
+};
+
+const runOrRecoverLoadedDataset = async (
+    backend: Backend,
+    cmd: string,
+    opts?: { returnValue?: boolean }
+): Promise<unknown> => {
+    try {
+        return await runOrThrow(backend, cmd, { ...opts, silent: true });
+    } catch (firstError) {
+        if (!isRecoverableBackendError(firstError)) throw firstError;
+        const reconnected = await reconnectBackend(backend);
+        if (!reconnected) throw firstError;
+        const reloaded = await reloadCurrentDatasetIntoBackend(backend);
+        if (!reloaded) throw firstError;
+        return runOrThrow(backend, cmd, opts);
+    }
+};
+
 const buildForeignDataDscrSectionXml = async (backend: any, sourcePath: string): Promise<string | null> => {
     const t0 = tnow();
-    const payload = await runOrThrow(backend, 'get_dataDscr_payload()') as Record<string, unknown> | null;
+    const payload = await runOrRecoverLoadedDataset(backend, 'get_dataDscr_payload()') as Record<string, unknown> | null;
     const varsRaw = (payload && Array.isArray((payload as any).vars)) ? ((payload as any).vars as Array<Record<string, unknown>>) : [];
     const vars = varsRaw.map((v) => ({
         ...v,
@@ -997,7 +1057,7 @@ const buildForeignDataDscrSectionXml = async (backend: any, sourcePath: string):
         await writeDataDscrXmlFromPayload({ vars }, tmpDataDscrPath);
         const dataDscrXml = await fs.promises.readFile(tmpDataDscrPath, 'utf8');
         foreignDataDscrCache = { sourcePath: String(sourcePath || ''), sectionXml: dataDscrXml || '', builtAt: Date.now() };
-        exportTimingLog('foreign-dataDscr-build', { ms: tnow() - t0, vars: vars.length, len: dataDscrXml?.length ?? 0 });
+        // exportTimingLog('foreign-dataDscr-build', { ms: tnow() - t0, vars: vars.length, len: dataDscrXml?.length ?? 0 });
         return dataDscrXml || null;
     } finally {
         try { await fs.promises.unlink(tmpDataDscrPath); } catch {}
@@ -1015,12 +1075,12 @@ const scheduleForeignDataDscrPrebuild = (backend: any, sourcePath: string) => {
         }
         foreignDataDscrBuildPromise = (async () => {
             try {
-                exportTimingLog('foreign-dataDscr-prebuild-start', { sourcePath: src });
+                // exportTimingLog('foreign-dataDscr-prebuild-start', { sourcePath: src });
                 const out = await buildForeignDataDscrSectionXml(backend, src);
-                exportTimingLog('foreign-dataDscr-prebuild-done', { sourcePath: src, len: out?.length ?? 0 });
+                // exportTimingLog('foreign-dataDscr-prebuild-done', { sourcePath: src, len: out?.length ?? 0 });
                 return out;
             } catch (err) {
-                exportTimingLog('foreign-dataDscr-prebuild-failed', { error: err instanceof Error ? err.message : String(err) });
+                // exportTimingLog('foreign-dataDscr-prebuild-failed', { error: err instanceof Error ? err.message : String(err) });
                 return null;
             } finally {
                 foreignDataDscrBuildPromise = null;
@@ -1273,7 +1333,7 @@ export const exportDdiXmlToPath = async (backend: any, outPath: string) => {
     const sourceExt = path.extname(sourcePath || '').toLowerCase();
     const isForeignSource = !!sourcePath && sourceExt !== '.xml';
     let xml = '';
-    exportTimingLog('start', { outPath, sourcePath, sourceExt, isForeignSource });
+    // exportTimingLog('start', { outPath, sourcePath, sourceExt, isForeignSource });
 
     const tBuildXml = Date.now();
     if ((!sourcePath && !shadowPath) || (isForeignSource && !shadowPath)) {
@@ -1406,7 +1466,7 @@ export const exportDdiXmlToPath = async (backend: any, outPath: string) => {
             } finally {
                 try { await fs.promises.unlink(tmpDataDscrPath); } catch {}
             }
-            exportTimingLog('dataDscr-from-fragments', { ms: tnow() - tData, rows: rows.length });
+            // exportTimingLog('dataDscr-from-fragments', { ms: tnow() - tData, rows: rows.length });
         } else if (isForeignSource) {
             const tData = tnow();
             let dataDscrXml: string | null = null;
@@ -1414,10 +1474,10 @@ export const exportDdiXmlToPath = async (backend: any, outPath: string) => {
 
             if (canUseConvertFastPath) {
                 try {
-                    const fromConvert = await runOrThrow(backend, 'get_dataDscr_from_convert()');
+                    const fromConvert = await runOrRecoverLoadedDataset(backend, 'get_dataDscr_from_convert()');
                     if (typeof fromConvert === 'string' && fromConvert.trim()) {
                         dataDscrXml = fromConvert;
-                        exportTimingLog('dataDscr-foreign-convert-hit', { len: dataDscrXml.length });
+                        // exportTimingLog('dataDscr-foreign-convert-hit', { len: dataDscrXml.length });
                     }
                 } catch {}
             }
@@ -1495,7 +1555,7 @@ export const exportDdiXmlToPath = async (backend: any, outPath: string) => {
                     try {
                         await writeDataDscrXmlFromPayload({ vars: rows }, tmpDataDscrPath);
                         dataDscrXml = await fs.promises.readFile(tmpDataDscrPath, 'utf8');
-                        exportTimingLog('dataDscr-foreign-fragments-hit', { rows: rows.length });
+                        // exportTimingLog('dataDscr-foreign-fragments-hit', { rows: rows.length });
                     } finally {
                         try { await fs.promises.unlink(tmpDataDscrPath); } catch {}
                     }
@@ -1507,13 +1567,13 @@ export const exportDdiXmlToPath = async (backend: any, outPath: string) => {
                 const canUseCache = !isCodebookDirty();
                 if (canUseCache && foreignDataDscrCache && foreignDataDscrCache.sourcePath === String(sourcePath || '') && foreignDataDscrCache.sectionXml) {
                     dataDscrXml = foreignDataDscrCache.sectionXml;
-                    exportTimingLog('dataDscr-foreign-cache-hit', { ageMs: Date.now() - foreignDataDscrCache.builtAt });
+                    // exportTimingLog('dataDscr-foreign-cache-hit', { ageMs: Date.now() - foreignDataDscrCache.builtAt });
                 } else {
                     if (canUseCache && foreignDataDscrBuildPromise) {
                         try { await foreignDataDscrBuildPromise; } catch {}
                         if (foreignDataDscrCache && foreignDataDscrCache.sourcePath === String(sourcePath || '') && foreignDataDscrCache.sectionXml) {
                             dataDscrXml = foreignDataDscrCache.sectionXml;
-                            exportTimingLog('dataDscr-foreign-await-hit', { ageMs: Date.now() - foreignDataDscrCache.builtAt });
+                            // exportTimingLog('dataDscr-foreign-await-hit', { ageMs: Date.now() - foreignDataDscrCache.builtAt });
                         }
                     }
                     if (!dataDscrXml) dataDscrXml = await buildForeignDataDscrSectionXml(backend, String(sourcePath || ''));
@@ -1522,7 +1582,7 @@ export const exportDdiXmlToPath = async (backend: any, outPath: string) => {
             if (dataDscrXml && dataDscrXml.trim()) {
                 xml = spliceTopLevelSection({ xml, section: 'dataDscr', sectionXml: dataDscrXml, order });
             }
-            exportTimingLog('dataDscr-foreign-done', { ms: tnow() - tData, len: dataDscrXml?.length ?? 0 });
+            // exportTimingLog('dataDscr-foreign-done', { ms: tnow() - tData, len: dataDscrXml?.length ?? 0 });
         }
     } catch (err) {
         const message = err instanceof Error ? err.message : String(err);
@@ -1559,7 +1619,7 @@ export const exportDdiXmlToPath = async (backend: any, outPath: string) => {
     // when edited, so export should not require an R-side reconciliation pass.
 
     try {
-        const embedded = await runOrThrow(backend, 'get_embedded_dataset_b64()');
+        const embedded = await runOrRecoverLoadedDataset(backend, 'get_embedded_dataset_b64()');
         if (typeof embedded === 'string' && embedded.trim()) {
             xml = upsertEmbeddedDatasetNoteInXml(xml, embedded);
         }
@@ -1574,7 +1634,7 @@ export const exportDdiXmlToPath = async (backend: any, outPath: string) => {
         return { ok: false as const, error: 'export-generated-non-xml-content' };
     }
     await fs.promises.writeFile(outPath, xml, 'utf8');
-    exportTimingLog('done', { totalMs: tnow() - tExport, len: xml.length, outPath });
+    // exportTimingLog('done', { totalMs: tnow() - tExport, len: xml.length, outPath });
     return { ok: true as const };
 };
 
@@ -1671,8 +1731,7 @@ export const createCodebookActions = (deps: CodebookActionsDeps) => {
 
             const effectiveLoadPath = stableSourcePath;
 
-            const backendLoadStart = tnow();
-            const codebook = await loadCodebook(backend, effectiveLoadPath, {
+            const loadOnce = async () => loadCodebook(backend, effectiveLoadPath, {
                 onStage: (stage) => {
                     if (!win || win.isDestroyed()) return;
                     try {
@@ -1682,11 +1741,22 @@ export const createCodebookActions = (deps: CodebookActionsDeps) => {
                     } catch {}
                 },
             });
+            const backendLoadStart = tnow();
+            let codebook = await loadOnce();
             timingLog('loadCodebookFile:loadCodebook-call', { ms: tnow() - backendLoadStart });
             if (!codebook) {
-                // Do not fall back automatically; user can switch explicitly.
-                timingLog('loadCodebookFile:no-codebook', { ms: tnow() - totalStart });
-                return;
+                try { win?.webContents.send('addCover', i18n.t('messages.native.reconnecting')); } catch {}
+                const reconnected = await reconnectBackend(backend);
+                if (reconnected) {
+                    const retryStart = tnow();
+                    codebook = await loadOnce();
+                    timingLog('loadCodebookFile:retry-loadCodebook-call', { ms: tnow() - retryStart });
+                }
+                if (!codebook) {
+                    dialog.showErrorBox(i18n.t('messages.load.failed'), i18n.t('messages.native.connectionLost'));
+                    timingLog('loadCodebookFile:no-codebook', { ms: tnow() - totalStart });
+                    return;
+                }
             }
             setLoadedCodebook(codebook);
             setLoadedCodebookSourcePath(effectiveLoadPath);

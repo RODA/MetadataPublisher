@@ -19,6 +19,7 @@ export interface Backend {
     mode: BackendMode;
     capabilities: BackendCapabilities;
     ensureReady(): Promise<BackendInitStatus>;
+    restart?(): Promise<BackendInitStatus>;
     run(cmd: string, opts?: BackendRunOptions): Promise<BackendRunResult>;
     mount?: (obj: { what: string; where: string }) => Promise<void>;
     getExecutablePath?: () => string | null;

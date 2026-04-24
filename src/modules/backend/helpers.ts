@@ -1,6 +1,6 @@
 import { dialog } from 'electron';
 import { i18n } from '../../i18n';
-import type { Backend } from './types';
+import type { Backend, BackendRunResult } from './types';
 
 export const showBackendError = (message: string) => {
     try {
@@ -24,12 +24,17 @@ export const ensureBackendReady = async (backend: Backend): Promise<boolean> => 
 export const runOrThrow = async (
     backend: Backend,
     cmd: string,
-    opts?: { returnValue?: boolean }
+    opts?: { returnValue?: boolean; silent?: boolean }
 ): Promise<unknown> => {
-    const res = await backend.run(cmd, opts);
+    const res: BackendRunResult = await backend.run(cmd, { returnValue: opts?.returnValue }).catch((error) => {
+        const message = error instanceof Error ? error.message : String(error);
+        return { ok: false, error: message };
+    });
     if (!res.ok) {
         const message = String(res.error ?? 'Backend error');
-        showBackendError(message);
+        if (!opts?.silent) {
+            showBackendError(message);
+        }
         throw new Error(message);
     }
     return res.result;
