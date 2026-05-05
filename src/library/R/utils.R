@@ -60,6 +60,125 @@ env$keep_attributes <- function(x) {
     return(x)
 }
 
+env$wtable_details <- function(tab) {
+    toprint <- attr(
+        tab
+        , "toprint"
+        , exact = TRUE
+    )
+
+    if (is.null(toprint)) {
+        toprint <- data.frame(fre = as.vector(tab))
+    }
+
+    row_count <- if (is.data.frame(toprint)) nrow(toprint) else length(tab)
+    labels <- attr(toprint, "labels", exact = TRUE)
+    values <- attr(toprint, "values", exact = TRUE)
+    missing_table <- attr(tab, "missing", exact = TRUE)
+
+    if (is.null(labels)) {
+        labels <- names(tab)
+    }
+    labels <- as.character(labels)
+
+    if (is.null(values)) {
+        values <- names(tab)
+    }
+    values <- as.character(values)
+
+    if (length(values) < row_count) {
+        labels_for_padding <- labels
+        if (length(labels_for_padding) < row_count) {
+            labels_for_padding <- c(
+                labels_for_padding
+                , rep(NA_character_, row_count - length(labels_for_padding))
+            )
+        }
+        values <- c(
+            values
+            , vapply(
+                seq(from = length(values) + 1, to = row_count)
+                , function(i) {
+                    if (is.na(labels_for_padding[i]) || identical(labels_for_padding[i], "")) {
+                        return("NA")
+                    }
+                    labels_for_padding[i]
+                }
+                , character(1)
+            )
+        )
+    }
+
+    expected_row_count <- length(tab) + length(missing_table)
+    if (
+        length(missing_table) > 0 &&
+        is.data.frame(toprint) &&
+        nrow(toprint) < expected_row_count
+    ) {
+        missing_fre <- as.numeric(missing_table)
+        total_fre <- sum(c(toprint$fre, missing_fre), na.rm = TRUE)
+        missing_rows <- data.frame(
+            fre = missing_fre
+            , rel = if (total_fre > 0) missing_fre / total_fre else NA_real_
+            , per = if (total_fre > 0) 100 * missing_fre / total_fre else NA_real_
+            , stringsAsFactors = FALSE
+        )
+        if (is.element("vld", names(toprint))) {
+            missing_rows$vld <- NA_real_
+        }
+        if (is.element("cpd", names(toprint))) {
+            missing_rows$cpd <- NA_real_
+        }
+        for (col in setdiff(names(toprint), names(missing_rows))) {
+            missing_rows[[col]] <- NA_real_
+        }
+        missing_rows <- missing_rows[, names(toprint), drop = FALSE]
+        toprint <- rbind(toprint, missing_rows)
+        missing_names <- names(missing_table)
+        missing_names[is.na(missing_names) | missing_names == ""] <- "NA"
+        labels <- c(labels, missing_names)
+        values <- c(values, missing_names)
+        row_count <- nrow(toprint)
+    }
+
+    if (length(labels) < row_count) {
+        labels <- c(labels, rep("", row_count - length(labels)))
+    }
+    if (length(values) < row_count) {
+        values <- c(values, rep("", row_count - length(values)))
+    }
+    labels[is.na(labels)] <- "NA"
+
+    attr(toprint, "labels") <- labels
+    attr(toprint, "values") <- values
+    attr(tab, "toprint") <- toprint
+    output <- capture.output(print(tab, force = TRUE))
+
+    toprint_nolabels <- toprint
+    attr(toprint_nolabels, "labels") <- rep("", row_count)
+    attr(toprint_nolabels, "values") <- values
+    attr(tab, "toprint") <- toprint_nolabels
+    outputnolab <- capture.output(print(tab, force = TRUE))
+
+    list(
+        output = paste(
+            output[-range(seq(length(output)))]
+            , collapse = "\n"
+        )
+        , output_nolabels = paste(
+            outputnolab[-range(seq(length(outputnolab)))]
+            , collapse = "\n"
+        )
+        , values = values
+        , names = labels
+        , fre = toprint$fre
+        , rel = toprint$rel
+        , per = toprint$per
+        , vld = if (is.element("vld", names(toprint))) toprint$vld else rep(NA_real_, row_count)
+        , cpd = if (is.element("cpd", names(toprint))) toprint$cpd else rep(NA_real_, row_count)
+    )
+}
+
 # Normalize a codebook-like nested list into an explicit children-array shape
 # Output node shape:
 #   list(
@@ -1264,64 +1383,14 @@ env$describe_variable <- function(name, wt = NULL) {
 
     if (is.element("categorical", typesplit)) {
         unweighted_table <- declared::wtable(variable)
-        output <- capture.output(print(unweighted_table, force = TRUE))
-        toprint <- attr(
-            unweighted_table
-            , "toprint"
-            , exact = TRUE
-        )
-
-        attr(toprint, "labels") <- rep("", length(unweighted_table))
-        attr(unweighted_table, "toprint") <- toprint
-        outputnolab <- capture.output(print(unweighted_table, force = TRUE))
-
-        result$unweighted_table = c(
-            list(
-                output = paste(
-                    output[-range(seq(length(output)))]
-                    , collapse = "\n"
-                )
-                , output_nolabels = paste(
-                    outputnolab[-range(seq(length(outputnolab)))]
-                    , collapse = "\n"
-                )
-                , values = attr(toprint, "values")
-                , names = names(unweighted_table)
-            )
-            , as.list(toprint)
-        )
+        result$unweighted_table = wtable_details(unweighted_table)
 
         if (!is.null(wt)) {
             weighted_table <- declared::wtable(
                 variable
                 , wt = wt
             )
-            output <- capture.output(print(weighted_table, force = TRUE))
-            toprint <- attr(
-                weighted_table
-                , "toprint"
-                , exact = TRUE
-            )
-
-            attr(toprint, "labels") <- rep("", length(weighted_table))
-            attr(weighted_table, "toprint") <- toprint
-            outputnolab <- capture.output(print(weighted_table, force = TRUE))
-
-            result$weighted_table = c(
-                list(
-                    output = paste(
-                        output[-range(seq(length(output)))]
-                        , collapse = "\n"
-                    )
-                    , output_nolabels = paste(
-                        outputnolab[-range(seq(length(outputnolab)))]
-                        , collapse = "\n"
-                    )
-                    , values = attr(toprint, "values")
-                    , names = names(weighted_table)
-                )
-                , as.list(toprint)
-            )
+            result$weighted_table = wtable_details(weighted_table)
         }
     }
 
@@ -1390,64 +1459,14 @@ env$describe_variable_stats <- function(name, wt = NULL) {
 
     if (is.element("categorical", typesplit)) {
         unweighted_table <- declared::wtable(variable)
-        output <- capture.output(print(unweighted_table, force = TRUE))
-        toprint <- attr(
-            unweighted_table
-            , "toprint"
-            , exact = TRUE
-        )
-
-        attr(toprint, "labels") <- rep("", length(unweighted_table))
-        attr(unweighted_table, "toprint") <- toprint
-        outputnolab <- capture.output(print(unweighted_table, force = TRUE))
-
-        result$unweighted_table = c(
-            list(
-                output = paste(
-                    output[-range(seq(length(output)))]
-                    , collapse = "\n"
-                )
-                , output_nolabels = paste(
-                    outputnolab[-range(seq(length(outputnolab)))]
-                    , collapse = "\n"
-                )
-                , values = attr(toprint, "values")
-                , names = names(unweighted_table)
-            )
-            , as.list(toprint)
-        )
+        result$unweighted_table = wtable_details(unweighted_table)
 
         if (!is.null(wt)) {
             weighted_table <- declared::wtable(
                 variable
                 , wt = wt
             )
-            output <- capture.output(print(weighted_table, force = TRUE))
-            toprint <- attr(
-                weighted_table
-                , "toprint"
-                , exact = TRUE
-            )
-
-            attr(toprint, "labels") <- rep("", length(weighted_table))
-            attr(weighted_table, "toprint") <- toprint
-            outputnolab <- capture.output(print(weighted_table, force = TRUE))
-
-            result$weighted_table = c(
-                list(
-                    output = paste(
-                        output[-range(seq(length(output)))]
-                        , collapse = "\n"
-                    )
-                    , output_nolabels = paste(
-                        outputnolab[-range(seq(length(outputnolab)))]
-                        , collapse = "\n"
-                    )
-                    , values = attr(toprint, "values")
-                    , names = names(weighted_table)
-                )
-                , as.list(toprint)
-            )
+            result$weighted_table = wtable_details(weighted_table)
         }
     }
 
