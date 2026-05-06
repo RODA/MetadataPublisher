@@ -134,10 +134,12 @@ env$wtable_details <- function(tab) {
         }
         missing_rows <- missing_rows[, names(toprint), drop = FALSE]
         toprint <- rbind(toprint, missing_rows)
-        missing_names <- names(missing_table)
-        missing_names[is.na(missing_names) | missing_names == ""] <- "NA"
-        labels <- c(labels, missing_names)
-        values <- c(values, missing_names)
+        missing_values <- names(missing_table)
+        missing_values[is.na(missing_values) | missing_values == ""] <- "NA"
+        missing_labels <- names(missing_table)
+        missing_labels[is.na(missing_labels) | missing_labels == "" | missing_labels == "NA"] <- ""
+        labels <- c(labels, missing_labels)
+        values <- c(values, missing_values)
         row_count <- nrow(toprint)
     }
 
@@ -147,7 +149,8 @@ env$wtable_details <- function(tab) {
     if (length(values) < row_count) {
         values <- c(values, rep("", row_count - length(values)))
     }
-    labels[is.na(labels)] <- "NA"
+    values[is.na(values)] <- "NA"
+    labels[is.na(labels)] <- ""
 
     attr(toprint, "labels") <- labels
     attr(toprint, "values") <- values

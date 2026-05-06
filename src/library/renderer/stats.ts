@@ -556,7 +556,7 @@ export const renderStatsArea: RenderStatsArea = (
       if (!renderState.statsOptions.showMissing && isMissing) continue;
       const valueText = values[idx] ?? (isMissing ? '—' : '');
       const resolvedLabel = labels[idx] ?? '';
-      const labelText = resolvedLabel || valueText || (isMissing ? 'Missing' : '');
+      const labelText = isMissing ? resolvedLabel : (resolvedLabel || valueText);
       const percentValue = computePercentValue(idx, isMissing);
       rowsToRender.push({ idx, valueText, labelText, isMissing, percentValue });
     }
