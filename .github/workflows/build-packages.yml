@@ -29,7 +29,7 @@ jobs:
     runs-on: ubuntu-24.04
     env:
       FORCE_JAVASCRIPT_ACTIONS_TO_NODE24: true
-      MP_R_PORTABLE_BASE_URL: https://github.com/dusadrian/binaries/releases/download/R-4.5.3
+      MP_R_PORTABLE_BASE_URL: https://github.com/dusadrian/binaries/releases/download/R_Portable
       MP_GITHUB_TOKEN: ${{ secrets.MP_R_PORTABLE_TOKEN }}
 
     steps:
@@ -70,7 +70,7 @@ jobs:
     environment: signing
     env:
       FORCE_JAVASCRIPT_ACTIONS_TO_NODE24: true
-      MP_R_PORTABLE_BASE_URL: https://github.com/dusadrian/binaries/releases/download/R-4.5.3
+      MP_R_PORTABLE_BASE_URL: https://github.com/dusadrian/binaries/releases/download/R_Portable
       MP_GITHUB_TOKEN: ${{ secrets.MP_R_PORTABLE_TOKEN }}
 
     steps:
