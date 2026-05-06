@@ -425,81 +425,91 @@ env$mp_get_fast_payload <- function(var_names = NULL, force = FALSE) {
         ns_ddi <- asNamespace("DDIwR")
         if (!exists("makeXMLvars", envir = ns_ddi, inherits = FALSE)) return(NULL)
         mk <- get("makeXMLvars", envir = ns_ddi, inherits = FALSE)
+        build_payload <- function(ds_use) {
+            out <- mk(data = ds_use, MetadataPublisher = TRUE)
+            if (is.null(out) || !is.list(out)) return(NULL)
+            var_xml <- as.character(out$xml)
+            if (!length(var_xml)) return(NULL)
+            nm <- names(ds_use)
+            n <- min(length(var_xml), length(nm))
+            stats <- out$stats
+            stats_by_var <- list()
+            if (!is.null(stats) && (is.data.frame(stats) || is.list(stats))) {
+                sn <- names(stats)
+                if (!is.null(sn) && is.element("variable", sn)) {
+                    vn <- as.character(stats$variable)
+                    for (j in seq_along(vn)) {
+                        key <- as.character(vn[j])
+                        if (!nzchar(key)) next
+                        row <- list()
+                        for (k in sn) {
+                            col <- stats[[k]]
+                            if (!is.null(col) && length(col) >= j) row[[k]] <- col[[j]]
+                        }
+                        stats_by_var[[key]] <- row
+                    }
+                }
+            }
+            rows <- vector("list", n)
+            for (i in seq_len(n)) {
+                meta <- mp_parse_var_fragment_meta(var_xml[i])
+                vn <- as.character(meta$name)
+                if (is.na(vn) || !nzchar(vn)) vn <- nm[i]
+                st <- stats_by_var[[vn]]
+                var_obj <- ds_use[[vn]]
+                if (is.null(var_obj) && i <= ncol(ds_use)) var_obj <- ds_use[[i]]
+                possible_weight <- FALSE
+                if (!is.null(var_obj)) {
+                    ctype <- DDIwR::checkType(var_obj)
+                    labels <- attr(var_obj, "labels", exact = TRUE)
+                    if (grepl("num", ctype)) {
+                        vs <- var_obj[!is.na(var_obj)]
+                        if (length(vs) > 512) vs <- vs[seq_len(512)]
+                        vn2 <- suppressWarnings(admisc::asNumeric(vs))
+                        vn2 <- vn2[!is.na(vn2)]
+                        possible_weight <- length(labels) == 0 && length(vn2) > 0 && all(vn2 >= 0)
+                    }
+                }
+                rows[[i]] <- list(
+                    id = if (!is.null(st$id) && nzchar(as.character(st$id))) as.character(st$id) else meta$id,
+                    name = vn,
+                    var_xml = var_xml[i],
+                    label = if (!is.null(st$label) && nzchar(as.character(st$label))) as.character(st$label) else meta$label,
+                    type = {
+                        if (!is.null(st$type) && nzchar(as.character(st$type))) {
+                            t0 <- tolower(trimws(as.character(st$type)))
+                            if (grepl("char", t0)) "String" else if (grepl("date", t0)) "Date" else if (grepl("num", t0)) "Numeric" else meta$type
+                        } else {
+                            meta$type
+                        }
+                    },
+                    measure = {
+                        m0 <- if (!is.null(st$measurement)) as.character(st$measurement) else meta$measure
+                        m0 <- tolower(trimws(m0))
+                        if (!m0 %in% c("nominal", "ordinal", "interval", "ratio", "percent", "other")) NA_character_ else m0
+                    },
+                    width = {
+                        w0 <- if (!is.null(st$width)) suppressWarnings(as.integer(st$width)) else meta$width
+                        if (is.na(w0)) NA_integer_ else w0
+                    },
+                    decimals = {
+                        d0 <- if (!is.null(st$dcml)) suppressWarnings(as.integer(st$dcml)) else meta$decimals
+                        if (is.na(d0)) NA_integer_ else d0
+                    },
+                    possible_weight = possible_weight
+                )
+            }
+            list(vars = rows, stats = stats)
+        }
+        if (!is.null(req_names) && length(req_names) > 1) {
+            payloads <- lapply(req_names, function(nm) build_payload(ds[nm]))
+            payloads <- payloads[!vapply(payloads, is.null, logical(1))]
+            rows <- unlist(lapply(payloads, function(x) x$vars), recursive = FALSE)
+            stats <- do.call(rbind, lapply(payloads, function(x) x$stats))
+            return(list(vars = rows, stats = stats))
+        }
         ds_use <- if (is.null(req_names)) ds else ds[req_names]
-        out <- mk(data = ds_use, MetadataPublisher = TRUE)
-        if (is.null(out) || !is.list(out)) return(NULL)
-        var_xml <- as.character(out$xml)
-        if (!length(var_xml)) return(NULL)
-        nm <- names(ds_use)
-        n <- min(length(var_xml), length(nm))
-        stats <- out$stats
-        stats_by_var <- list()
-        if (!is.null(stats) && (is.data.frame(stats) || is.list(stats))) {
-            sn <- names(stats)
-            if (!is.null(sn) && is.element("variable", sn)) {
-                vn <- as.character(stats$variable)
-                for (j in seq_along(vn)) {
-                    key <- as.character(vn[j])
-                    if (!nzchar(key)) next
-                    row <- list()
-                    for (k in sn) {
-                        col <- stats[[k]]
-                        if (!is.null(col) && length(col) >= j) row[[k]] <- col[[j]]
-                    }
-                    stats_by_var[[key]] <- row
-                }
-            }
-        }
-        rows <- vector("list", n)
-        for (i in seq_len(n)) {
-            meta <- mp_parse_var_fragment_meta(var_xml[i])
-            vn <- as.character(meta$name)
-            if (is.na(vn) || !nzchar(vn)) vn <- nm[i]
-            st <- stats_by_var[[vn]]
-            var_obj <- ds_use[[vn]]
-            if (is.null(var_obj) && i <= ncol(ds_use)) var_obj <- ds_use[[i]]
-            possible_weight <- FALSE
-            if (!is.null(var_obj)) {
-                ctype <- DDIwR::checkType(var_obj)
-                labels <- attr(var_obj, "labels", exact = TRUE)
-                if (grepl("num", ctype)) {
-                    vs <- var_obj[!is.na(var_obj)]
-                    if (length(vs) > 512) vs <- vs[seq_len(512)]
-                    vn2 <- suppressWarnings(admisc::asNumeric(vs))
-                    vn2 <- vn2[!is.na(vn2)]
-                    possible_weight <- length(labels) == 0 && length(vn2) > 0 && all(vn2 >= 0)
-                }
-            }
-            rows[[i]] <- list(
-                id = if (!is.null(st$id) && nzchar(as.character(st$id))) as.character(st$id) else meta$id,
-                name = vn,
-                var_xml = var_xml[i],
-                label = if (!is.null(st$label) && nzchar(as.character(st$label))) as.character(st$label) else meta$label,
-                type = {
-                    if (!is.null(st$type) && nzchar(as.character(st$type))) {
-                        t0 <- tolower(trimws(as.character(st$type)))
-                        if (grepl("char", t0)) "String" else if (grepl("date", t0)) "Date" else if (grepl("num", t0)) "Numeric" else meta$type
-                    } else {
-                        meta$type
-                    }
-                },
-                measure = {
-                    m0 <- if (!is.null(st$measurement)) as.character(st$measurement) else meta$measure
-                    m0 <- tolower(trimws(m0))
-                    if (!m0 %in% c("nominal", "ordinal", "interval", "ratio", "percent", "other")) NA_character_ else m0
-                },
-                width = {
-                    w0 <- if (!is.null(st$width)) suppressWarnings(as.integer(st$width)) else meta$width
-                    if (is.na(w0)) NA_integer_ else w0
-                },
-                decimals = {
-                    d0 <- if (!is.null(st$dcml)) suppressWarnings(as.integer(st$dcml)) else meta$decimals
-                    if (is.na(d0)) NA_integer_ else d0
-                },
-                possible_weight = possible_weight
-            )
-        }
-        list(vars = rows, stats = out$stats)
+        build_payload(ds_use)
     }, capture = TRUE)
     if (!is.null(tc_fast$error) || is.null(tc_fast$value)) return(NULL)
 

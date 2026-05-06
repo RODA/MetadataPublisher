@@ -28,6 +28,11 @@ type NativeWorkerResponse = {
 };
 
 const resolveNativeRBinaryPath = (rscript: string): string => {
+    if (process.platform === 'darwin') {
+        const execCandidate = path.join(path.dirname(rscript), 'exec', 'R');
+        if (fs.existsSync(execCandidate)) return execCandidate;
+    }
+
     if (process.platform !== 'win32') {
         return rscript.replace(/Rscript(?:\.exe)?$/i, 'R');
     }

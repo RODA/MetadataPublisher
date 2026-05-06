@@ -1577,9 +1577,9 @@ export const initTree: InitTree = () => {
                   const res: any = await ipcRenderer.invoke('prime-variable-fragments-batch', chunk);
                   const rem = Array.isArray(res?.remaining) ? (res.remaining as string[]) : [];
                   if (rem.length) {
-                    // User is active; requeue the current remaining chunk and pause.
+                    // Foreground statistics should take priority, but background priming should resume promptly.
                     queue = [...rem, ...queue];
-                    await sleep(1200);
+                    await sleep(res?.deferred === 'foreground' ? 100 : 1200);
                   } else {
                     await sleep(50);
                   }

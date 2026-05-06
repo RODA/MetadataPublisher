@@ -20,6 +20,8 @@ import { applyCodebookCommandJs, applyCommandToVarXmlJs, applyVariableMetaPatchT
 
 app.setName('MetadataPublisher');
 
+let foregroundStatsRequests = 0;
+
 const reportStartupFailure = (title: string, error: unknown): void => {
     const details = error instanceof Error
         ? `${error.message}${error.stack ? `\n\n${error.stack}` : ''}`
@@ -1140,10 +1142,17 @@ function setupIPC() {
                 const backend = getBackend();
                 const processed: string[] = [];
                 let stopAt = names.length;
+                let deferredReason: 'foreground' | 'user-active' | null = null;
                 const missingForBatch: string[] = [];
                 for (let i = 0; i < names.length; i += 1) {
+                    if (foregroundStatsRequests > 0) {
+                        stopAt = i;
+                        deferredReason = 'foreground';
+                        break;
+                    }
                     if (cdb.isUserActive(1200)) {
                         stopAt = i;
+                        deferredReason = 'user-active';
                         break;
                     }
                     const name = names[i];
@@ -1155,6 +1164,10 @@ function setupIPC() {
                     missingForBatch.push(name);
                 }
                 if (missingForBatch.length) {
+                    if (foregroundStatsRequests > 0) {
+                        const remaining = names.filter((n) => !processed.includes(n));
+                        return { ok: true, processed, remaining, deferred: 'foreground' };
+                    }
                     const builtMap = await fetchVarFragmentsFromBackendBatch(backend, missingForBatch);
                     for (const name of missingForBatch) {
                         const built = builtMap.get(name) ?? '';
@@ -1167,7 +1180,7 @@ function setupIPC() {
                     }
                 }
                 const remaining = names.slice(stopAt).filter((n) => !processed.includes(n));
-                return { ok: true, processed, remaining };
+                return { ok: true, processed, remaining, deferred: deferredReason };
             } catch (e) {
                 return { ok: false, error: String((e as any)?.message ?? e), processed: [] as string[], remaining: [] as string[] };
             }
@@ -1206,12 +1219,15 @@ function setupIPC() {
         ipcMain.handle('describe-variable-stats', async (_event, variableName: string, weightVariableName?: string) => {
             const name = typeof variableName === 'string' ? variableName : '';
             if (!name) return null;
+            foregroundStatsRequests += 1;
             try {
                 const backend = getBackend();
                 // Stats endpoint is intentionally separate from labels rendering path in renderer.
                 return await cdbact.describeVariableStats(backend, name, weightVariableName);
             } catch {
                 return null;
+            } finally {
+                foregroundStatsRequests = Math.max(0, foregroundStatsRequests - 1);
             }
         });
         ipcMain.handle('update-variable-meta', async (_event, variableName: unknown, patch: unknown) => {
