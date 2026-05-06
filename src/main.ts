@@ -139,6 +139,7 @@ let booting = true; // Block UI until R is ready and initial data loaded
 let pendingBootComplete = false;
 let backendInitStarted = false;
 let backendInitPromise: Promise<void> | null = null;
+let backendShutdownStarted = false;
 
 const safeSend = (win: BrowserWindow | null, channel: string, ...args: any[]) => {
     try {
@@ -147,6 +148,12 @@ const safeSend = (win: BrowserWindow | null, channel: string, ...args: any[]) =>
         if (!wc || wc.isDestroyed()) return;
         wc.send(channel, ...args);
     } catch {}
+};
+
+const shutdownBackend = () => {
+    if (backendShutdownStarted) return;
+    backendShutdownStarted = true;
+    try { getBackend().shutdown?.(); } catch {}
 };
 
 const varFragFileName = (varName: string): string => `${encodeURIComponent(String(varName || ''))}.xml`;
@@ -1678,4 +1685,17 @@ app.whenReady().then(async () => {
 
 app.on('window-all-closed', () => {
     app.quit();
+});
+
+app.on('before-quit', shutdownBackend);
+app.on('will-quit', shutdownBackend);
+app.on('quit', shutdownBackend);
+process.once('exit', shutdownBackend);
+process.once('SIGINT', () => {
+    shutdownBackend();
+    setTimeout(() => process.exit(130), 1600);
+});
+process.once('SIGTERM', () => {
+    shutdownBackend();
+    setTimeout(() => process.exit(143), 1600);
 });

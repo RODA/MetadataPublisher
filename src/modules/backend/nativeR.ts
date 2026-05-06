@@ -99,17 +99,22 @@ class NativeRWorker {
     private readyResolve: (() => void) | null = null;
     private readyReject: ((error: NativeWorkerInitError) => void) | null = null;
     private initialized = false;
+    private stopping = false;
+    private stopTimer: NodeJS.Timeout | null = null;
 
     start(rscript: string, _scriptPath: string, libraryDir: string, runtimeLibraryDir?: string): Promise<void> {
         if (this.readyPromise) return this.readyPromise;
         this.nextId = 1;
         this.pending.clear();
+        this.stopping = false;
+        this.clearStopTimer();
         const rbin = resolveNativeRBinaryPath(rscript);
         const args = ['--vanilla', '--quiet', '--no-save', '--no-restore', '--slave'];
         const useBundledRuntimeEnv = Boolean(runtimeLibraryDir && fs.existsSync(runtimeLibraryDir));
         this.proc = spawn(rbin, args, {
             stdio: ['pipe', 'pipe', 'pipe'],
             env: buildRuntimeEnv(rscript, runtimeLibraryDir, { useBundledRuntimeEnv }),
+            detached: process.platform !== 'win32',
         });
         const proc = this.proc!;
         const stdout = proc.stdout!;
@@ -125,7 +130,8 @@ class NativeRWorker {
         });
         proc.on('exit', (code: number | null, signal: NodeJS.Signals | null) => {
             if (this.proc !== proc) return;
-            if (!this.initialized && this.readyReject) {
+            this.clearStopTimer();
+            if (!this.stopping && !this.initialized && this.readyReject) {
                 const details: string[] = [];
                 if (typeof code === 'number') details.push(`exit code ${code}`);
                 if (signal) details.push(`signal ${signal}`);
@@ -142,7 +148,8 @@ class NativeRWorker {
         });
         proc.on('error', (error: Error) => {
             if (this.proc !== proc) return;
-            if (!this.initialized && this.readyReject) {
+            this.clearStopTimer();
+            if (!this.stopping && !this.initialized && this.readyReject) {
                 this.readyReject(new NativeWorkerInitError(error.message));
             }
             this.rejectAllPending(error);
@@ -270,11 +277,26 @@ class NativeRWorker {
     }
 
     stop() {
-        if (this.proc && !this.proc.killed) {
-            this.proc.kill();
-        }
+        const proc = this.proc;
+        this.stopping = true;
         this.rejectAllPending(new Error('Native R session stopped'));
-        this.cleanup();
+        if (!proc) {
+            this.cleanup();
+            return;
+        }
+
+        try {
+            proc.stdin?.write('q("no", status = 0, runLast = FALSE)\n');
+            proc.stdin?.end();
+        } catch {}
+
+        this.killProcess(proc, 'SIGTERM');
+        this.stopTimer = setTimeout(() => {
+            this.killProcess(proc, 'SIGKILL');
+            if (this.proc === proc) {
+                this.cleanup();
+            }
+        }, 1500);
     }
 
     private rejectAllPending(error: Error) {
@@ -285,14 +307,36 @@ class NativeRWorker {
     }
 
     private cleanup() {
+        this.clearStopTimer();
         this.proc = null;
         this.initialized = false;
+        this.stopping = false;
         this.readyPromise = null;
         this.readyResolve = null;
         this.readyReject = null;
         if (this.reader) {
             this.reader.close();
             this.reader = null;
+        }
+    }
+
+    private clearStopTimer() {
+        if (this.stopTimer) {
+            clearTimeout(this.stopTimer);
+            this.stopTimer = null;
+        }
+    }
+
+    private killProcess(proc: ChildProcess, signal: NodeJS.Signals) {
+        if (!proc.pid) return;
+        try {
+            if (process.platform !== 'win32') {
+                process.kill(-proc.pid, signal);
+            } else {
+                proc.kill(signal);
+            }
+        } catch {
+            try { proc.kill(signal); } catch {}
         }
     }
 }
@@ -502,5 +546,9 @@ export const nativeBackend: Backend = {
         nativeNotFoundNotified = false;
         nativeMissingPackagesNotified = false;
         nativeInitFailedNotified = false;
+    },
+    shutdown: () => {
+        nativeRWorker.stop();
+        resetNativeReadyState();
     },
 };

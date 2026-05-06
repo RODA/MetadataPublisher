@@ -24,4 +24,5 @@ export interface Backend {
     mount?: (obj: { what: string; where: string }) => Promise<void>;
     getExecutablePath?: () => string | null;
     resetNotifications?: () => void;
+    shutdown?: () => void;
 }
