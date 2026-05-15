@@ -105,8 +105,7 @@
       "provider": "github",
       "owner": "RODA",
       "repo": "MetadataPublisher"
-    },
-    "beforePack": "./scripts/electron-builder-before-pack.js"
+    }
   },
   "devDependencies": {
     "@types/emscripten": "^1.41.5",

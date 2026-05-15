@@ -1,0 +1,119 @@
+name: build Windows Intel
+
+on:
+  workflow_dispatch:
+    inputs:
+      release_tag:
+        description: Existing release tag to upload build outputs to. Leave empty to skip release upload.
+        required: false
+        default: DDI
+        type: string
+      release_repository:
+        description: Target repository in owner/repo form. Leave empty to use this repository.
+        required: false
+        default: dusadrian/binaries
+        type: string
+      overwrite_release_assets:
+        description: Replace existing release assets with the same filenames.
+        required: false
+        default: true
+        type: boolean
+
+permissions:
+  actions: read
+  contents: write
+  id-token: write
+
+jobs:
+  windows-intel:
+    runs-on: windows-latest
+    environment: signing
+    env:
+      FORCE_JAVASCRIPT_ACTIONS_TO_NODE24: true
+      MP_R_PORTABLE_BASE_URL: https://github.com/dusadrian/binaries/releases/download/R_Portable
+      MP_GITHUB_TOKEN: ${{ secrets.MP_R_PORTABLE_TOKEN }}
+
+    steps:
+      - name: Checkout repo
+        uses: actions/checkout@v5
+
+      - name: Setup Node
+        uses: actions/setup-node@v5
+        with:
+          node-version: 20
+
+      - name: Install dependencies
+        run: npm install
+
+      - name: Prepare bundled R runtime
+        run: npm run prepare:r-portable
+
+      - name: Build TypeScript output
+        run: npm run build
+
+      - name: Build Electron app (Windows Intel)
+        run: npx electron-builder --win nsis portable --x64 --publish never
+
+      - name: Rename Windows artifacts
+        run: npm run rename:win
+
+      - name: Azure login
+        uses: azure/login@v1
+        with:
+          client-id: ${{ secrets.AZURE_APPLICATION_ID }}
+          tenant-id: ${{ secrets.AZURE_TENANT_ID }}
+          subscription-id: ${{ secrets.AZURE_SUBSCRIPTION_ID }}
+
+      - name: Sign Windows artifacts
+        uses: azure/artifact-signing-action@v1
+        with:
+          endpoint: https://plc.codesigning.azure.net/
+          signing-account-name: dusadrian
+          certificate-profile-name: electron-profile
+          files-folder: ${{ github.workspace }}\build\output
+          files-folder-filter: exe
+          file-digest: SHA256
+          timestamp-rfc3161: http://timestamp.acs.microsoft.com
+          timestamp-digest: SHA256
+
+      - name: Upload Windows artifacts
+        uses: actions/upload-artifact@v4
+        with:
+          name: windows-intel-build
+          path: |
+            build/output/*.exe
+            build/output/*.zip
+          if-no-files-found: error
+
+      - name: Confirm target release exists
+        if: ${{ inputs.release_tag != '' }}
+        shell: bash
+        env:
+          RELEASE_TAG: ${{ inputs.release_tag }}
+          TARGET_REPO: ${{ inputs.release_repository != '' && inputs.release_repository || github.repository }}
+          GH_TOKEN: ${{ secrets.RELEASE_UPLOAD_TOKEN != '' && secrets.RELEASE_UPLOAD_TOKEN || github.token }}
+        run: |
+          set -euo pipefail
+          if gh release view "$RELEASE_TAG" --repo "$TARGET_REPO" >/dev/null 2>&1; then
+            gh release edit "$RELEASE_TAG" --repo "$TARGET_REPO" --prerelease --latest=false
+          else
+            gh release create "$RELEASE_TAG" --repo "$TARGET_REPO" --prerelease --latest=false --title "$RELEASE_TAG" --notes ""
+          fi
+
+      - name: Upload artifacts to GitHub release
+        if: ${{ inputs.release_tag != '' }}
+        shell: bash
+        env:
+          RELEASE_TAG: ${{ inputs.release_tag }}
+          TARGET_REPO: ${{ inputs.release_repository != '' && inputs.release_repository || github.repository }}
+          OVERWRITE_RELEASE_ASSETS: ${{ inputs.overwrite_release_assets }}
+          GH_TOKEN: ${{ secrets.RELEASE_UPLOAD_TOKEN != '' && secrets.RELEASE_UPLOAD_TOKEN || github.token }}
+        run: |
+          set -euo pipefail
+          files=(build/output/*.exe build/output/*.zip)
+          cmd=(gh release upload "$RELEASE_TAG" --repo "$TARGET_REPO")
+          if [ "$OVERWRITE_RELEASE_ASSETS" = "true" ]; then
+            cmd+=(--clobber)
+          fi
+          cmd+=("${files[@]}")
+          "${cmd[@]}"

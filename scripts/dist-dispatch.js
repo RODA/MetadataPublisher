@@ -83,7 +83,11 @@ function run(cmd, args, opts = {}) {
 
   // macOS and Windows: run electron-builder via its JS CLI to avoid .cmd spawn issues on Windows
   const builderCli = require.resolve('electron-builder/out/cli/cli.js', { paths: [root] });
-  await run(process.execPath, [builderCli, '--publish', 'never']);
+  const builderArgs = ['--publish', 'never'];
+  if (isMac) {
+    builderArgs.unshift('--mac', process.arch === 'arm64' ? '--arm64' : '--x64');
+  }
+  await run(process.execPath, [builderCli, ...builderArgs]);
 
   if (isMac) {
     await run.npm('rename:mac');

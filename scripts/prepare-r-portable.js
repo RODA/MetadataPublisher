@@ -13,6 +13,9 @@ const tmpRoot = fs.mkdtempSync(path.join(os.tmpdir(), 'metadata-publisher-r-port
 const DEFAULT_BASE_URL = 'https://github.com/dusadrian/binaries/releases/download/R_Portable';
 
 const ARCHIVE_FILENAMES = {
+  darwin: {
+    x64: 'darwin-x86.tar.gz',
+  },
   linux: {
     x64: 'linux-x86.tar.gz',
   },

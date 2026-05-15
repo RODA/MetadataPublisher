@@ -1,0 +1,119 @@
+name: build MacOS Intel
+
+on:
+  workflow_dispatch:
+    inputs:
+      release_tag:
+        description: Existing release tag to upload build outputs to. Leave empty to skip release upload.
+        required: false
+        default: DDI
+        type: string
+      release_repository:
+        description: Target repository in owner/repo form. Leave empty to use this repository.
+        required: false
+        default: dusadrian/binaries
+        type: string
+      overwrite_release_assets:
+        description: Replace existing release assets with the same filenames.
+        required: false
+        default: true
+        type: boolean
+
+permissions:
+  actions: read
+  contents: write
+
+jobs:
+  macos-intel:
+    runs-on: macos-15-intel
+    env:
+      FORCE_JAVASCRIPT_ACTIONS_TO_NODE24: true
+      MP_R_PORTABLE_BASE_URL: https://github.com/dusadrian/binaries/releases/download/R_Portable
+      MP_GITHUB_TOKEN: ${{ secrets.MP_R_PORTABLE_TOKEN }}
+      CSC_LINK: ${{ secrets.MAC_CSC_LINK }}
+      CSC_KEY_PASSWORD: ${{ secrets.MAC_CSC_KEY_PASSWORD }}
+
+    steps:
+      - name: Checkout repo
+        uses: actions/checkout@v5
+
+      - name: Setup Node
+        uses: actions/setup-node@v5
+        with:
+          node-version: 20
+
+      - name: Verify macOS signing secrets
+        shell: bash
+        run: |
+          set -euo pipefail
+          if [ -z "${CSC_LINK:-}" ] || [ -z "${CSC_KEY_PASSWORD:-}" ]; then
+            echo "::error::MAC_CSC_LINK and MAC_CSC_KEY_PASSWORD secrets are required for signed macOS builds."
+            exit 1
+          fi
+
+      - name: Install dependencies
+        run: npm install
+
+      - name: Prepare bundled R runtime
+        run: npm run prepare:r-portable
+
+      - name: Build TypeScript output
+        run: npm run build
+
+      - name: Build Electron app (macOS Intel, signed)
+        run: npx electron-builder --mac dmg --x64 --publish never -c.mac.forceCodeSigning=true
+
+      - name: Verify macOS code signature
+        shell: bash
+        run: |
+          set -euo pipefail
+          app_path="$(find build/output -path '*/MetadataPublisher.app' -type d -print -quit)"
+          if [ -z "$app_path" ]; then
+            echo "::error::Could not find built MetadataPublisher.app under build/output."
+            exit 1
+          fi
+          codesign --verify --deep --strict --verbose=2 "$app_path"
+          codesign --display --verbose=2 "$app_path"
+
+      - name: Rename macOS artifacts
+        run: npm run rename:mac
+
+      - name: Upload macOS artifacts
+        uses: actions/upload-artifact@v4
+        with:
+          name: macos-intel-build
+          path: build/output/*.dmg
+          if-no-files-found: error
+
+      - name: Confirm target release exists
+        if: ${{ inputs.release_tag != '' }}
+        shell: bash
+        env:
+          RELEASE_TAG: ${{ inputs.release_tag }}
+          TARGET_REPO: ${{ inputs.release_repository != '' && inputs.release_repository || github.repository }}
+          GH_TOKEN: ${{ secrets.RELEASE_UPLOAD_TOKEN != '' && secrets.RELEASE_UPLOAD_TOKEN || github.token }}
+        run: |
+          set -euo pipefail
+          if gh release view "$RELEASE_TAG" --repo "$TARGET_REPO" >/dev/null 2>&1; then
+            gh release edit "$RELEASE_TAG" --repo "$TARGET_REPO" --prerelease --latest=false
+          else
+            gh release create "$RELEASE_TAG" --repo "$TARGET_REPO" --prerelease --latest=false --title "$RELEASE_TAG" --notes ""
+          fi
+
+      - name: Upload artifacts to GitHub release
+        if: ${{ inputs.release_tag != '' }}
+        shell: bash
+        env:
+          RELEASE_TAG: ${{ inputs.release_tag }}
+          TARGET_REPO: ${{ inputs.release_repository != '' && inputs.release_repository || github.repository }}
+          OVERWRITE_RELEASE_ASSETS: ${{ inputs.overwrite_release_assets }}
+          GH_TOKEN: ${{ secrets.RELEASE_UPLOAD_TOKEN != '' && secrets.RELEASE_UPLOAD_TOKEN || github.token }}
+        run: |
+          set -euo pipefail
+          files=(build/output/*.dmg)
+          cmd=(gh release upload "$RELEASE_TAG" --repo "$TARGET_REPO")
+          if [ "$OVERWRITE_RELEASE_ASSETS" = "true" ]; then
+            cmd+=(--clobber)
+          fi
+          cmd+=("${files[@]}")
+          "${cmd[@]}"
