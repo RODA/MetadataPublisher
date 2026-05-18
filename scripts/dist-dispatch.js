@@ -9,6 +9,7 @@ const root = path.resolve(__dirname, '..');
 const isWin = process.platform === 'win32';
 const isMac = process.platform === 'darwin';
 const isLinux = process.platform === 'linux';
+const skipCodeSign = process.env.MP_SKIP_CODESIGN === 'true';
 
 function bin(name) {
   return path.join(root, 'node_modules', '.bin', isWin ? `${name}.cmd` : name);
@@ -86,6 +87,10 @@ function run(cmd, args, opts = {}) {
   const builderArgs = ['--publish', 'never'];
   if (isMac) {
     builderArgs.unshift('--mac', process.arch === 'arm64' ? '--arm64' : '--x64');
+    if (skipCodeSign) {
+      process.env.CSC_IDENTITY_AUTO_DISCOVERY = 'false';
+      builderArgs.push('-c.mac.identity=null');
+    }
   }
   await run(process.execPath, [builderCli, ...builderArgs]);
 

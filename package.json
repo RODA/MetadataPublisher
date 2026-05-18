@@ -13,6 +13,7 @@
     "i18n:check": "node scripts/i18n-check.js",
     "predist": "cross-env NODE_ENV=production node scripts/check-env.js",
     "dist": "node scripts/dist-dispatch.js",
+    "dist:nosign": "cross-env MP_SKIP_CODESIGN=true node scripts/dist-dispatch.js",
     "dist:publish": "npm run build && electron-builder --publish onTagOrDraft",
     "run:appimage": "bash scripts/run-appimage-linux.sh",
     "rename:linux": "bash scripts/rename-binaries-linux.sh",
