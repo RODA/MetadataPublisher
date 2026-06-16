@@ -9,14 +9,13 @@ import {
     serializeNode,
     toNode,
 } from './codebookXmlTree';
-
-const VAR_CHILD_ORDER = [
-    'location', 'labl', 'imputation', 'security', 'embargo', 'respunit', 'anlysunit',
-    'qstn', 'valrng', 'invalrng', 'undoccod', 'universe', 'totlresp', 'sumstat', 'txt',
-    'stdcatgry', 'catgrygrp', 'catgry', 'codinstr', 'verstmt', 'concept', 'derivation',
-    'varformat', 'geomap', 'catlevel', 'notes',
-] as const;
-const VAR_CHILD_RANK: Map<string, number> = new Map<string, number>(VAR_CHILD_ORDER.map((n, i) => [n, i]));
+import {
+    getOrCreateVarChildByOrder,
+    normalizeIntOrNull,
+    normalizeVarChildOrder,
+    parseVarFormatNumbers,
+    VAR_CHILD_RANK,
+} from './codebookVarXmlHelpers';
 
 export type VarCategorySignal = { value: string; label: string; missing: boolean };
 export type VarSignalPayload = {
@@ -27,63 +26,6 @@ export type VarSignalPayload = {
     width: number | null;
     decimals: number | null;
     has_more_doc: boolean;
-};
-
-const getOrCreateVarChildByOrder = (parent: AnyNode, name: string): AnyNode => {
-    const found = getFirstChildByName(parent, name);
-    if (found) return found;
-    const child: AnyNode = { name };
-    if (!Array.isArray(parent.children)) parent.children = [];
-    const targetRank = VAR_CHILD_RANK.get(String(name).toLowerCase()) ?? Number.MAX_SAFE_INTEGER;
-    const norm = (s: string) => String(s || '').trim().toLowerCase();
-    let insertAt = parent.children.length;
-    for (let i = 0; i < parent.children.length; i += 1) {
-        const nm = norm((parent.children[i] as any)?.name);
-        const r = VAR_CHILD_RANK.has(nm) ? (VAR_CHILD_RANK.get(nm) as number) : Number.MAX_SAFE_INTEGER;
-        if (r > targetRank) {
-            insertAt = i;
-            break;
-        }
-    }
-    parent.children.splice(insertAt, 0, child);
-    return child;
-};
-
-const normalizeVarChildOrder = (root: AnyNode) => {
-    if (!root || String(root.name).toLowerCase() !== 'var') return;
-    const kids = Array.isArray(root.children) ? root.children : [];
-    if (!kids.length) return;
-    const norm = (s: string) => String(s || '').trim().toLowerCase();
-    const decorated = kids.map((k, idx) => {
-        const nm = norm((k as any)?.name);
-        const rank = VAR_CHILD_RANK.has(nm) ? (VAR_CHILD_RANK.get(nm) as number) : Number.MAX_SAFE_INTEGER;
-        return { k, idx, rank };
-    });
-    decorated.sort((a, b) => (a.rank - b.rank) || (a.idx - b.idx));
-    root.children = decorated.map((x) => x.k);
-};
-
-const parseVarFormatNumbers = (fmt: string): { width: number | null; decimals: number | null } => {
-    const s = String(fmt || '').trim();
-    if (!s) return { width: null, decimals: null };
-    const m = /^[A-Za-z]([0-9]+)(?:\.([0-9]+))?$/.exec(s);
-    if (!m) return { width: null, decimals: null };
-    const w = Number.parseInt(m[1], 10);
-    const d = m[2] ? Number.parseInt(m[2], 10) : null;
-    return {
-        width: Number.isFinite(w) ? w : null,
-        decimals: d !== null && Number.isFinite(d) ? d : null,
-    };
-};
-
-const normalizeIntOrNull = (v: unknown): number | null | undefined => {
-    if (v === undefined) return undefined;
-    if (v === null) return null;
-    const s = String(v).trim();
-    if (!s) return null;
-    const n = Number.parseInt(s, 10);
-    if (!Number.isFinite(n) || n < 0) return null;
-    return n;
 };
 
 const applyCommandToTree = (root: AnyNode, cmdObj: Record<string, unknown>): { ok: boolean; error?: string } => {
