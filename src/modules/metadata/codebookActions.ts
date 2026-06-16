@@ -3,16 +3,14 @@ import * as os from 'os';
 import { i18n } from '../../i18n';
 import * as utils from '../../library/utils';
 import { getBackend } from '../backend';
+import type { Backend } from '../backend';
 import { SUPPORTED_CODEBOOK_EXTENSIONS } from './codebook.constants';
-import { getDDIElement, getLoadedCodebook, getLoadedCodebookExportHintPath, getLoadedCodebookImportSource, getLoadedCodebookSavePath, getMonolang, isCodebookDirty, isDataDscrTouched, setCodebookDirty, setDataDscrTouched, setLoadedCodebook, setLoadedCodebookExportHintPath, setLoadedCodebookImportSource, setLoadedCodebookSavePath } from './codebook';
+import { getDDIElement, getLoadedCodebook, getLoadedCodebookExportHintPath, getLoadedCodebookImportSource, getLoadedCodebookSavePath, getMonolang, setCodebookDirty, setDataDscrTouched, setLoadedCodebook, setLoadedCodebookExportHintPath, setLoadedCodebookImportSource, setLoadedCodebookSavePath } from './codebook';
 import {
     clearVarFragmentStore,
     clearVarXmlOverrides,
     clearVarXmlFragments,
-    getAllVarXmlFragments,
     getAllVarXmlOverrides,
-    getVarFragmentOrder,
-    getVarFragmentStoreDir,
     getLoadedCodebookSourcePath,
     getShadowXmlPath,
     getVarXmlIndex,
@@ -25,8 +23,8 @@ import {
 } from './codebook';
 import { isUserActive } from './codebook';
 import * as Types from './codebook.types';
-import * as metadataRBackend from './rBackend';
 import { createCodebookBackendActions } from './codebookBackendActions';
+import { createCodebookExportActions } from './codebookExportActions';
 import { createCodebookRuntimeActions } from './codebookRuntimeActions';
 import {
     ensureVarFragmentStoreComplete,
@@ -34,13 +32,11 @@ import {
     persistVarFragmentShadowVoid,
     readFragment,
     setVarFragmentOrderAndPersistVoid,
-    varFragFileName,
 } from './codebookFragmentActions';
 import { loadCodebookWithDeps } from './codebookLoad';
 import { loadWithReconnectRetry } from './codebookLoadRetry';
 import { schedulePostLoadMetadataWork } from './codebookPostLoad';
 import { dumpCodebookJson } from './codebookDiagnostics';
-import { exportDdiXmlToPathWithDeps } from './codebookExport';
 import { commitLoadedCodebookSession, commitNewCodebookSession } from './codebookSession';
 import { saveDdiXmlDocument } from './codebookSave';
 import { resolveDdiSaveDialogDefaults } from './codebookSaveTarget';
@@ -113,6 +109,12 @@ export const applyVariableDocCommand = backendActions.applyVariableDocCommand;
 export const applyVariableDocCommandToFragmentB64 = backendActions.applyVariableDocCommandToFragmentB64;
 export const persistVarHashesJsonVoid = backendActions.persistVarHashesJsonVoid;
 
+const exportActions = createCodebookExportActions({
+    listVariableNames,
+    getVariableMetadataBatch,
+    runOrRecoverLoadedDataset: runtimeActions.runOrRecoverLoadedDataset,
+});
+
 const backgroundVarIndex = createBackgroundVarIndexController({
     getBackend,
     setVarXmlIndex,
@@ -134,29 +136,8 @@ export const rebuildShadowXmlFromState = async () => {
     return shadowRebuild.rebuildFromState();
 };
 
-export const exportDdiXmlToPath = async (backend: any, outPath: string) => {
-    return exportDdiXmlToPathWithDeps(backend, outPath, {
-        appVersion: appEnvironment.getHostAppVersion(),
-        getDdiElement: getDDIElement,
-        getLoadedCodebook,
-        getSourcePath: getLoadedCodebookSourcePath,
-        getShadowPath: getShadowXmlPath,
-        getIndex: getVarXmlIndex,
-        getOverrides: getAllVarXmlOverrides,
-        getPreferredVarOrder: getVarFragmentOrder,
-        getFragmentCache: getAllVarXmlFragments,
-        getFragmentStoreDir: getVarFragmentStoreDir,
-        isCodebookDirty,
-        isDataDscrTouched,
-        varFragFileName,
-        setVarXmlFragment,
-        persistVarFragmentAndOrder,
-        setVarFragmentOrderAndPersist: setVarFragmentOrderAndPersistVoid,
-        listVariableNames,
-        getVariableMetadataBatch,
-        runOrRecoverLoadedDataset: runtimeActions.runOrRecoverLoadedDataset,
-        runCommand: metadataRBackend.runOrThrowNoUi,
-    });
+export const exportDdiXmlToPath = async (backend: Backend, outPath: string) => {
+    return exportActions.exportDdiXmlToPath(backend, outPath);
 };
 
 export const scheduleShadowRebuild = () => {
