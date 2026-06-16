@@ -29,6 +29,7 @@ import { isUserActive } from './codebook';
 import * as Types from './codebook.types';
 import * as metadataRBackend from './rBackend';
 import * as varFragmentStore from './varFragmentStore';
+import { createCodebookBackendActions } from './codebookBackendActions';
 import { loadCodebookWithDeps } from './codebookLoad';
 import { loadWithReconnectRetry } from './codebookLoadRetry';
 import { schedulePostLoadMetadataWork } from './codebookPostLoad';
@@ -73,114 +74,6 @@ export const loadCodebook: Types.LoadCodebook = (backend, hostFilePath, opts) =>
         },
         opts
     );
-};
-
-export const loadDDIBundle: Types.LoadDDIBundle = (backend) => {
-    return metadataRBackend.loadDDIBundle(backend);
-};
-
-export const listVariableNames: Types.ListVariableNames = (backend) => {
-    return metadataRBackend.listVariableNames(backend, reloadCurrentDatasetIntoBackend);
-};
-
-export const listVariableMetadata: Types.ListVariableMetadata = (backend) => {
-    return metadataRBackend.listVariableMetadata(backend, reloadCurrentDatasetIntoBackend);
-};
-
-export const getVariableMetadataBatch: Types.GetVariableMetadataBatch = (backend, names) => {
-    return metadataRBackend.getVariableMetadataBatch(
-        backend,
-        names,
-        reloadCurrentDatasetIntoBackend
-    );
-};
-
-export const getVariableMetadataOne: Types.GetVariableMetadataOne = (backend, name) => {
-    return metadataRBackend.getVariableMetadataOne(
-        backend,
-        name,
-        reloadCurrentDatasetIntoBackend
-    );
-};
-
-export const describeVariable: Types.DescribeVariable = (backend, name, weightVariableName) => {
-    return metadataRBackend.describeVariable(
-        backend,
-        name,
-        weightVariableName,
-        reloadCurrentDatasetIntoBackend
-    );
-};
-
-export const describeVariableStats: Types.DescribeVariableStats = (backend, name, weightVariableName) => {
-    return metadataRBackend.describeVariableStats(
-        backend,
-        name,
-        weightVariableName,
-        reloadCurrentDatasetIntoBackend
-    );
-};
-
-export const updateVariableMeta: Types.UpdateVariableMeta = (backend, name, patch) => {
-    return metadataRBackend.updateVariableMeta(
-        backend,
-        name,
-        patch,
-        reloadCurrentDatasetIntoBackend
-    );
-};
-
-export const updateVariableCategories: Types.UpdateVariableCategories = (backend, name, payload) => {
-    return metadataRBackend.updateVariableCategories(
-        backend,
-        name,
-        payload,
-        reloadCurrentDatasetIntoBackend
-    );
-};
-
-export const updateVariableDocState: Types.UpdateVariableDocState = (backend, name, docState) => {
-    return metadataRBackend.updateVariableDocState(
-        backend,
-        name,
-        docState,
-        reloadCurrentDatasetIntoBackend
-    );
-};
-
-export const applyCodebookCommand: Types.ApplyCodebookCommand = (backend, cmdJson) => {
-    return metadataRBackend.applyCodebookCommand(backend, cmdJson);
-};
-
-export const applyVariableDocCommand = (
-    backend: Backend,
-    name: string,
-    cmdJson: string
-) => {
-    return metadataRBackend.applyVariableDocCommand(backend, name, cmdJson);
-};
-
-export const applyVariableDocCommandToFragmentB64 = (
-    backend: Backend,
-    name: string,
-    varB64: string,
-    xmlns: string,
-    cmdJson: string
-) => {
-    return metadataRBackend.applyVariableDocCommandToFragmentB64(
-        backend,
-        name,
-        varB64,
-        xmlns,
-        cmdJson
-    );
-};
-
-export const persistVarHashesJsonVoid = (
-    backend: Backend,
-    hashesJson: string
-) => {
-    return metadataRBackend.persistVarHashesJsonVoid(backend, hashesJson);
 };
 
 type CodebookActionsDeps = {
@@ -238,6 +131,25 @@ const runOrRecoverLoadedDataset = async (
         opts
     );
 };
+
+const backendActions = createCodebookBackendActions({
+    reloadLoadedDataset: reloadCurrentDatasetIntoBackend,
+});
+
+export const loadDDIBundle = backendActions.loadDDIBundle;
+export const listVariableNames = backendActions.listVariableNames;
+export const listVariableMetadata = backendActions.listVariableMetadata;
+export const getVariableMetadataBatch = backendActions.getVariableMetadataBatch;
+export const getVariableMetadataOne = backendActions.getVariableMetadataOne;
+export const describeVariable = backendActions.describeVariable;
+export const describeVariableStats = backendActions.describeVariableStats;
+export const updateVariableMeta = backendActions.updateVariableMeta;
+export const updateVariableCategories = backendActions.updateVariableCategories;
+export const updateVariableDocState = backendActions.updateVariableDocState;
+export const applyCodebookCommand = backendActions.applyCodebookCommand;
+export const applyVariableDocCommand = backendActions.applyVariableDocCommand;
+export const applyVariableDocCommandToFragmentB64 = backendActions.applyVariableDocCommandToFragmentB64;
+export const persistVarHashesJsonVoid = backendActions.persistVarHashesJsonVoid;
 
 const backgroundVarIndex = createBackgroundVarIndexController({
     getBackend,
