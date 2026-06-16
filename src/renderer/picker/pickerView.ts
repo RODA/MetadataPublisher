@@ -3,9 +3,12 @@ import * as utils from '../../library/utils';
 import * as pickerBridge from './pickerBridge';
 import { buildPickerDetailHtml } from './pickerDetailView';
 import {
-  escapeHTML,
+  buildPickerResultRowHtml,
+  orderPickerResults,
+  renderTreeLabel,
+} from './pickerResultsView';
+import {
   formatPathsForDisplay as formatPickerPathsForDisplay,
-  isRepeatableElement,
   localizedCodebookTitle as getLocalizedCodebookTitle,
   normalizeAttr,
   normalizeName,
@@ -735,20 +738,8 @@ export const initPickerView = () => {
       disc.className = 'tree__disclosure' + (hasChildren ? '' : ' is-leaf');
       const label = document.createElement('span');
       label.className = 'tree__label';
-      const labelText = document.createElement('span');
-      labelText.className = 'tree__label-text';
-      // Picker tree: follow global label mode (names / titles / both)
       const title = localizedCodebookTitle(name, undefined);
-      const repeatableFlag = isRepeatableElement(pickerRawElements, normalizeName(name));
-      if (treeLabelMode === 'name') {
-        labelText.textContent = name;
-      } else if (treeLabelMode === 'title') {
-        labelText.textContent = title || name;
-      } else {
-        labelText.textContent = title ? `${name}: ${title}` : name;
-      }
-      label.appendChild(labelText);
-      if (repeatableFlag) label.dataset.repeatable = 'true';
+      renderTreeLabel(label, name, title, treeLabelMode, pickerRawElements);
 
       row.appendChild(disc);
       row.appendChild(label);
@@ -839,33 +830,18 @@ export const initPickerView = () => {
       return;
     }
 
-    const withIndex = list.map((item, idx) => ({ item, idx }));
-    const ordered = recommendedChecked.value
-      ? withIndex.sort((a, b) => {
-          const rec = Number(Boolean(b.item.recommended)) - Number(Boolean(a.item.recommended));
-          if (rec !== 0) return rec;
-          const scoreDiff = (b.item.score ?? 0) - (a.item.score ?? 0);
-          if (scoreDiff !== 0) return scoreDiff;
-          return a.idx - b.idx;
-        }).map((x) => x.item)
-      : list;
+    const ordered = orderPickerResults(list, recommendedChecked.value);
 
     const frag = document.createDocumentFragment();
     ordered.forEach((item) => {
       const row = document.createElement('div');
       row.className = 'picker__row';
       const rowTitle = localizedCodebookTitle(item.name, item.title || '');
-      row.innerHTML = `
-        <div class="picker__row-main">
-          <div class="picker__row-name">${escapeHTML(item.name)}</div>
-          <div class="picker__row-title">${escapeHTML(rowTitle)}</div>
-          <div class="picker__row-path">${escapeHTML(formatPathsForDisplay(item, null, childMode ? childParentPath : null))}</div>
-        </div>
-        <div class="picker__row-meta">
-          ${item.recommended ? '<span class="picker__badge picker__badge--ok">Recommended</span>' : ''}
-          ${item.deprecated ? '<span class="picker__badge picker__badge--warn">Deprecated</span>' : ''}
-        </div>
-      `;
+      row.innerHTML = buildPickerResultRowHtml(
+        item,
+        rowTitle,
+        formatPathsForDisplay(item, null, childMode ? childParentPath : null),
+      );
       row.addEventListener('click', () => setSelectedRow(row, item));
       frag.appendChild(row);
     });
