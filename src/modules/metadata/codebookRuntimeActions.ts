@@ -1,0 +1,51 @@
+import * as fs from 'fs';
+
+import type { Backend } from '../backend';
+import * as Types from './codebook.types';
+import * as metadataRBackend from './rBackend';
+
+type CodebookRuntimeActionsDeps = {
+    getSourcePath: () => string | null;
+    loadCodebook: Types.LoadCodebook;
+};
+
+export const createCodebookRuntimeActions = (deps: CodebookRuntimeActionsDeps) => {
+    const reconnectBackend = async (backend: Backend): Promise<boolean> => {
+        return metadataRBackend.reconnectBackend(backend);
+    };
+
+    const reloadCurrentDatasetIntoBackend = async (backend: Backend): Promise<boolean> => {
+        const sourcePath = deps.getSourcePath();
+        if (!sourcePath) return false;
+        try {
+            await fs.promises.access(sourcePath, fs.constants.R_OK);
+        } catch {
+            return false;
+        }
+        try {
+            const reloaded = await deps.loadCodebook(backend, sourcePath);
+            return !!reloaded;
+        } catch {
+            return false;
+        }
+    };
+
+    const runOrRecoverLoadedDataset = async (
+        backend: Backend,
+        cmd: string,
+        opts?: { returnValue?: boolean }
+    ): Promise<unknown> => {
+        return metadataRBackend.runOrRecoverLoadedDataset(
+            backend,
+            cmd,
+            reloadCurrentDatasetIntoBackend,
+            opts
+        );
+    };
+
+    return {
+        reconnectBackend,
+        reloadCurrentDatasetIntoBackend,
+        runOrRecoverLoadedDataset,
+    };
+};

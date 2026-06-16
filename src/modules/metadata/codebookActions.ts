@@ -1,10 +1,8 @@
 import * as path from 'path';
-import * as fs from 'fs';
 import * as os from 'os';
 import { i18n } from '../../i18n';
 import * as utils from '../../library/utils';
 import { getBackend } from '../backend';
-import type { Backend } from '../backend';
 import { SUPPORTED_CODEBOOK_EXTENSIONS } from './codebook.constants';
 import { getDDIElement, getLoadedCodebook, getLoadedCodebookExportHintPath, getLoadedCodebookImportSource, getLoadedCodebookSavePath, getMonolang, isCodebookDirty, isDataDscrTouched, setCodebookDirty, setDataDscrTouched, setLoadedCodebook, setLoadedCodebookExportHintPath, setLoadedCodebookImportSource, setLoadedCodebookSavePath } from './codebook';
 import {
@@ -29,6 +27,7 @@ import { isUserActive } from './codebook';
 import * as Types from './codebook.types';
 import * as metadataRBackend from './rBackend';
 import { createCodebookBackendActions } from './codebookBackendActions';
+import { createCodebookRuntimeActions } from './codebookRuntimeActions';
 import {
     ensureVarFragmentStoreComplete,
     persistVarFragmentAndOrder,
@@ -90,41 +89,13 @@ type CodebookActionsDeps = {
 
 export { persistVarFragmentShadowVoid, setVarFragmentOrderAndPersistVoid };
 
-const reconnectBackend = async (backend: Backend): Promise<boolean> => {
-    return metadataRBackend.reconnectBackend(backend);
-};
-
-const reloadCurrentDatasetIntoBackend = async (backend: Backend): Promise<boolean> => {
-    const sourcePath = getLoadedCodebookSourcePath();
-    if (!sourcePath) return false;
-    try {
-        await fs.promises.access(sourcePath, fs.constants.R_OK);
-    } catch {
-        return false;
-    }
-    try {
-        const reloaded = await loadCodebook(backend, sourcePath);
-        return !!reloaded;
-    } catch {
-        return false;
-    }
-};
-
-const runOrRecoverLoadedDataset = async (
-    backend: Backend,
-    cmd: string,
-    opts?: { returnValue?: boolean }
-): Promise<unknown> => {
-    return metadataRBackend.runOrRecoverLoadedDataset(
-        backend,
-        cmd,
-        reloadCurrentDatasetIntoBackend,
-        opts
-    );
-};
+const runtimeActions = createCodebookRuntimeActions({
+    getSourcePath: getLoadedCodebookSourcePath,
+    loadCodebook,
+});
 
 const backendActions = createCodebookBackendActions({
-    reloadLoadedDataset: reloadCurrentDatasetIntoBackend,
+    reloadLoadedDataset: runtimeActions.reloadCurrentDatasetIntoBackend,
 });
 
 export const loadDDIBundle = backendActions.loadDDIBundle;
@@ -183,7 +154,7 @@ export const exportDdiXmlToPath = async (backend: any, outPath: string) => {
         setVarFragmentOrderAndPersist: setVarFragmentOrderAndPersistVoid,
         listVariableNames,
         getVariableMetadataBatch,
-        runOrRecoverLoadedDataset,
+        runOrRecoverLoadedDataset: runtimeActions.runOrRecoverLoadedDataset,
         runCommand: metadataRBackend.runOrThrowNoUi,
     });
 };
@@ -279,7 +250,7 @@ export const createCodebookActions = (deps: CodebookActionsDeps) => {
             });
             const codebook = await loadWithReconnectRetry({
                 loadOnce,
-                reconnect: () => reconnectBackend(backend),
+                reconnect: () => runtimeActions.reconnectBackend(backend),
                 onReconnect: () => hostView.sendCover(win, i18n.t('messages.native.reconnecting')),
                 timingLog,
                 now: tnow,
@@ -318,7 +289,7 @@ export const createCodebookActions = (deps: CodebookActionsDeps) => {
                 enableForeignDataDscrPrebuild: ENABLE_FOREIGN_DATADSCR_PREBUILD,
                 scheduleXmlIndex: backgroundVarIndex.schedule,
                 scheduleForeignDataDscrPrebuild,
-                runOrRecoverLoadedDataset,
+                runOrRecoverLoadedDataset: runtimeActions.runOrRecoverLoadedDataset,
                 isUserActive,
             });
             broadcastMonolang();
