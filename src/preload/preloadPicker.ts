@@ -4,6 +4,8 @@ import * as pickerBridge from '../renderer/picker/pickerBridge';
 import {
   escapeHTML,
   formatPathsForDisplay as formatPickerPathsForDisplay,
+  isRepeatableElement,
+  localizedCodebookTitle as getLocalizedCodebookTitle,
   normalizeAttr,
   normalizeAttrName,
   normalizeName,
@@ -39,30 +41,12 @@ const formatPathsForDisplay = (entry: PickerElement | null, selectedPath?: strin
   );
 
 let pickerRawElements: Record<string, any> | null = null;
-const isRepeatableElement = (base: string): boolean => {
-  const normBase = normalizeName(base);
-  const e = pickerRawElements ? (pickerRawElements[normBase] || pickerRawElements[base] || undefined) : undefined;
-  if (!e) return false;
-  const v = (e.repeatable ?? e.isRepeatable ?? e.multiple ?? e.cardinality ?? e.occurs ?? e.maxOccurs) as any;
-  if (typeof v === 'boolean') return v;
-  if (typeof v === 'number') return v !== 1 && v !== 0;
-  if (typeof v === 'string') {
-    const s = v.toLowerCase();
-    if (s === 'true' || s === 'multiple' || s === 'many' || s === 'unbounded') return true;
-    const n = parseInt(s, 10); if (!Number.isNaN(n)) return n !== 1 && n !== 0;
-  }
-  return false;
-};
-
-  const localizedCodebookTitle = (elementName: string, fallback?: string): string => {
-    const normalized = normalizeName(elementName);
-    const key = `codebook.${normalized}`;
-    try {
-      const localized = i18n.t(key, undefined, I18N_BASE);
-      if (localized && localized !== key) return localized;
-    } catch {}
-    return fallback || elementName;
-  };
+const localizedCodebookTitle = (elementName: string, fallback?: string): string =>
+  getLocalizedCodebookTitle(
+    elementName,
+    fallback,
+    (key) => i18n.t(key, undefined, I18N_BASE),
+  );
 
 const loadEntriesByNames = async (names: string[]): Promise<PickerElement[]> => {
   const out: PickerElement[] = [];
@@ -854,7 +838,7 @@ window.addEventListener('DOMContentLoaded', () => {
       labelText.className = 'tree__label-text';
       // Picker tree: follow global label mode (names / titles / both)
       const title = localizedCodebookTitle(name, undefined);
-      const repeatableFlag = isRepeatableElement(normalizeName(name));
+      const repeatableFlag = isRepeatableElement(pickerRawElements, normalizeName(name));
       if (treeLabelMode === 'name') {
         labelText.textContent = name;
       } else if (treeLabelMode === 'title') {
