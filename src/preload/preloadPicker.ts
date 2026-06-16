@@ -1,8 +1,8 @@
 import { contextBridge } from 'electron';
-import { invokeTypedMain, onMain, sendMain } from '../transport/electron/rendererIpc';
-import { IpcEvent, IpcInvoke, IpcSend } from '../transport/ipcRoutes';
 import i18n from '../i18n';
 import * as utils from '../library/utils';
+import * as pickerBridge from '../renderer/picker/pickerBridge';
+import type { PickerSearchOptions as SearchOptions, PickerSearchResult as SearchResult } from '../renderer/picker/pickerBridge';
 
 const I18N_BASE = __dirname;
 
@@ -19,27 +19,16 @@ const applyFontScale = (val: number) => {
 };
 
 const initFontScale = () => {
-  invokeTypedMain(IpcInvoke.fontScaleGet).then((v) => applyFontScale(typeof v === 'number' ? v : 1)).catch(() => applyFontScale(1));
-  onMain(IpcEvent.fontScaleChanged, (_e, v: unknown) => applyFontScale(typeof v === 'number' ? v : Number(v)));
+  pickerBridge.getFontScale().then((v) => applyFontScale(typeof v === 'number' ? v : 1)).catch(() => applyFontScale(1));
+  pickerBridge.onFontScaleChanged((v) => applyFontScale(typeof v === 'number' ? v : Number(v)));
 };
 
-type SearchOptions = {
-  maxResults?: number;
-  includeDeprecated?: boolean;
-  regex?: boolean;
-  title?: boolean;
-  description?: boolean;
-  attributes?: boolean;
-  examples?: boolean;
-};
-
-type SearchResult = any; // keep loose typing for now; main returns ElementIndexEntry + score
 const ddiApi = {
   searchElements: (query: string, opts?: SearchOptions): Promise<SearchResult[]> =>
-    invokeTypedMain(IpcInvoke.ddiSearchElements, query, opts),
-  getElement: (name: string) => invokeTypedMain(IpcInvoke.ddiGetElement, name),
+    pickerBridge.searchDdiElements(query, opts),
+  getElement: (name: string) => pickerBridge.getDdiElement(name),
   insertElement: (name: string, attributes?: string[], includeValue?: boolean, allowExisting?: boolean, explicitPath?: string[] | null) =>
-    invokeTypedMain(IpcInvoke.ddiInsertElement, name, attributes, includeValue, allowExisting, explicitPath),
+    pickerBridge.insertDdiElement(name, attributes, includeValue, allowExisting, explicitPath),
 };
 
 
@@ -434,21 +423,21 @@ window.addEventListener('DOMContentLoaded', () => {
   } catch {}
 
   // Fetch global attribute specs once picker loads
-  invokeTypedMain(IpcInvoke.ddiGlobalAttributes).then((globals) => {
+  pickerBridge.getDdiGlobalAttributes().then((globals) => {
     if (globals && typeof globals === 'object') {
       globalAttributes = globals as Record<string, any>;
     }
   }).catch(() => { /* noop */ });
 
   // Fetch raw DDI elements to evaluate repeatable flags for badges
-  invokeTypedMain(IpcInvoke.ddiElements).then((elements) => {
+  pickerBridge.getDdiElements().then((elements) => {
     if (elements && typeof elements === 'object') {
       pickerRawElements = elements as Record<string, any>;
     }
   }).catch(() => { /* noop */ });
 
   // Fetch tree label mode (names/titles/both) so picker tree matches main app setting
-  invokeTypedMain(IpcInvoke.getTreeLabelMode).then((mode) => {
+  pickerBridge.getTreeLabelMode().then((mode) => {
     const m = String(mode);
     if (m === 'name' || m === 'title' || m === 'both') {
       treeLabelMode = m;
@@ -456,7 +445,7 @@ window.addEventListener('DOMContentLoaded', () => {
   }).catch(() => { /* noop */ });
 
   // Fetch full DDI tree once picker loads so we can show an initial tree
-  invokeTypedMain(IpcInvoke.ddiTree).then((tree) => {
+  pickerBridge.getDdiTree().then((tree) => {
     try {
       if (tree && typeof tree === 'object') {
         ddiTreeRoot = tree;
@@ -491,12 +480,12 @@ window.addEventListener('DOMContentLoaded', () => {
   }).catch(() => { /* noop */ });
 
   // Fetch monolingual flag once picker loads
-  invokeTypedMain(IpcInvoke.monolangGet).then((flag) => {
+  pickerBridge.getMonolang().then((flag) => {
     monolang = flag === true;
   }).catch(() => { /* noop */ });
 
   // React to monolang changes while picker is open
-  onMain(IpcEvent.monolangChanged, (_e, flag: unknown) => {
+  pickerBridge.onMonolangChanged((flag: unknown) => {
     monolang = flag === true;
   });
 
@@ -1283,9 +1272,9 @@ window.addEventListener('DOMContentLoaded', () => {
           includeContent,
           attrs: orderedAttrs,
         };
-        try { sendMain(IpcSend.sendTo, 'all', 'docInsertVarElement', payload); } catch {}
+        try { pickerBridge.sendDocInsertVarElement(payload); } catch {}
         showToast(i18n.t('picker.toast.inserted', undefined, I18N_BASE));
-        try { sendMain(IpcSend.sendTo, 'main', 'closePicker'); } catch {}
+        try { pickerBridge.closePicker(); } catch {}
         return;
       }
 
@@ -1294,7 +1283,7 @@ window.addEventListener('DOMContentLoaded', () => {
 
       if (res && res.ok) {
         showToast(i18n.t('picker.toast.inserted', undefined, I18N_BASE));
-        try { sendMain(IpcSend.sendTo, 'main', 'closePicker'); } catch {}
+        try { pickerBridge.closePicker(); } catch {}
       } else if (res && res.reason === 'exists') {
         showToast(i18n.t('picker.toast.exists', undefined, I18N_BASE));
       } else {
@@ -1306,7 +1295,7 @@ window.addEventListener('DOMContentLoaded', () => {
   });
 
   // Re-translate dynamic content when the UI language changes
-  onMain(IpcEvent.i18nLanguageChanged, (_e, lang: unknown) => {
+  pickerBridge.onLanguageChanged((lang: unknown) => {
     try {
       i18n.setLocale(String(lang), I18N_BASE);
       i18n.translateDocument(document, I18N_BASE);
@@ -1320,7 +1309,7 @@ window.addEventListener('DOMContentLoaded', () => {
   });
 
   // React to tree label mode changes from main (names/titles/both)
-  onMain(IpcEvent.treeLabelModeChanged, (_e, mode: unknown) => {
+  pickerBridge.onTreeLabelModeChanged((mode: unknown) => {
     const m = String(mode);
     if (m === 'name' || m === 'title' || m === 'both') {
       treeLabelMode = m;
@@ -1331,7 +1320,7 @@ window.addEventListener('DOMContentLoaded', () => {
     }
   });
 
-  onMain(IpcEvent.pickerOptions, async (_e, payload: any) => {
+  pickerBridge.onPickerOptions(async (payload: any) => {
     const mode = payload?.mode;
     allowedNames = null;
     docRootName = null;
