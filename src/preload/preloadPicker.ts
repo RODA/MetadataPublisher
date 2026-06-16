@@ -1,4 +1,3 @@
-import { contextBridge } from 'electron';
 import i18n from '../i18n';
 import * as utils from '../library/utils';
 import * as pickerBridge from '../renderer/picker/pickerBridge';
@@ -12,6 +11,7 @@ import {
   resolveAllPaths,
   resolveDocTreePathForName,
 } from '../renderer/picker/pickerHelpers';
+import { initRendererFontScale } from '../renderer/shared/fontScale';
 import type {
   PickerAttribute,
   PickerElement,
@@ -21,23 +21,6 @@ import type {
 } from '../renderer/picker/pickerTypes';
 
 const I18N_BASE = __dirname;
-
-const clampFontScale = (val: number): number => {
-  const min = 0.7; const max = 1.4;
-  const n = Number(val);
-  if (!Number.isFinite(n)) return 1;
-  return Math.min(max, Math.max(min, n));
-};
-
-const applyFontScale = (val: number) => {
-  const n = clampFontScale(val);
-  document.documentElement.style.setProperty('--font-scale', String(n));
-};
-
-const initFontScale = () => {
-  pickerBridge.getFontScale().then((v) => applyFontScale(typeof v === 'number' ? v : 1)).catch(() => applyFontScale(1));
-  pickerBridge.onFontScaleChanged((v) => applyFontScale(typeof v === 'number' ? v : Number(v)));
-};
 
 const ddiApi = {
   searchElements: (query: string, opts?: SearchOptions): Promise<SearchResult[]> =>
@@ -99,7 +82,7 @@ try {
 
 window.addEventListener('DOMContentLoaded', () => {
   try { i18n.translateDocument(document, I18N_BASE); } catch {}
-  initFontScale();
+  initRendererFontScale(pickerBridge);
   const api = ddiApi;
 
   const searchInput = document.getElementById('searchInput') as HTMLInputElement | null;
