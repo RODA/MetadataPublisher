@@ -1,6 +1,7 @@
 import i18n from '../../i18n';
 import * as utils from '../../library/utils';
 import * as pickerBridge from './pickerBridge';
+import { loadPickerInitialData } from './pickerData';
 import { buildPickerDetailHtml } from './pickerDetailView';
 import { applyPickerOptions } from './pickerModes';
 import {
@@ -228,73 +229,6 @@ export const initPickerView = () => {
       } catch {}
     }, 250);
   } catch {}
-
-  // Fetch global attribute specs once picker loads
-  pickerBridge.getDdiGlobalAttributes().then((globals) => {
-    if (globals && typeof globals === 'object') {
-      globalAttributes = globals as Record<string, any>;
-    }
-  }).catch(() => { /* noop */ });
-
-  // Fetch raw DDI elements to evaluate repeatable flags for badges
-  pickerBridge.getDdiElements().then((elements) => {
-    if (elements && typeof elements === 'object') {
-      pickerRawElements = elements as Record<string, any>;
-    }
-  }).catch(() => { /* noop */ });
-
-  // Fetch tree label mode (names/titles/both) so picker tree matches main app setting
-  pickerBridge.getTreeLabelMode().then((mode) => {
-    const m = String(mode);
-    if (m === 'name' || m === 'title' || m === 'both') {
-      treeLabelMode = m;
-    }
-  }).catch(() => { /* noop */ });
-
-  // Fetch full DDI tree once picker loads so we can show an initial tree
-  pickerBridge.getDdiTree().then((tree) => {
-    try {
-      if (tree && typeof tree === 'object') {
-        ddiTreeRoot = tree;
-        const flat: PickerElement[] = [];
-        const visit = (node: any) => {
-          if (!node || typeof node !== 'object') return;
-          const name = typeof node.name === 'string' ? node.name : '';
-          if (name) {
-            const rawTitle = (node.meta && typeof node.meta === 'object')
-              ? ((node.meta as any).title ?? (node.meta as any).Title)
-              : undefined;
-            const title = typeof rawTitle === 'string' ? rawTitle : undefined;
-            flat.push({
-              name,
-              title,
-              description: undefined,
-              examples: undefined,
-              attributes: undefined,
-            });
-          }
-          const kids = Array.isArray(node.children) ? node.children : [];
-          kids.forEach(visit);
-        };
-        visit(tree);
-        allElements = flat;
-        if (!lastQuery && !attrMode) {
-          // Default view: render the tree, not the flat list
-          renderTreeView();
-        }
-      }
-    } catch {}
-  }).catch(() => { /* noop */ });
-
-  // Fetch monolingual flag once picker loads
-  pickerBridge.getMonolang().then((flag) => {
-    monolang = flag === true;
-  }).catch(() => { /* noop */ });
-
-  // React to monolang changes while picker is open
-  pickerBridge.onMonolangChanged((flag: unknown) => {
-    monolang = flag === true;
-  });
 
   const updateSelectedPathDisplay = () => {
     if (!selectedElement) return;
@@ -697,6 +631,17 @@ export const initPickerView = () => {
     // Reset detail when showing tree initially
     if (!selectedTreeItem) renderDetail(null, null);
   };
+
+  loadPickerInitialData({
+    shouldRenderTree: () => !lastQuery && !attrMode,
+    renderTreeView,
+    setGlobalAttributes: (attributes) => { globalAttributes = attributes; },
+    setRawElements: (elements) => { pickerRawElements = elements; },
+    setTreeLabelMode: (mode) => { treeLabelMode = mode; },
+    setDdiTreeRoot: (tree) => { ddiTreeRoot = tree; },
+    setAllElements: (elements) => { allElements = elements; },
+    setMonolang: (flag) => { monolang = flag; },
+  });
 
   const renderResults = (list: PickerElement[]) => {
     resultsEl.innerHTML = '';
