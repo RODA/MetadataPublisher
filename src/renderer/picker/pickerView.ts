@@ -5,8 +5,8 @@ import { buildPickerDetailHtml } from './pickerDetailView';
 import {
   buildPickerResultRowHtml,
   orderPickerResults,
-  renderTreeLabel,
 } from './pickerResultsView';
+import { renderPickerTreeView } from './pickerTreeView';
 import {
   formatPathsForDisplay as formatPickerPathsForDisplay,
   localizedCodebookTitle as getLocalizedCodebookTitle,
@@ -667,153 +667,30 @@ export const initPickerView = () => {
       return;
     }
 
-    const rootUl = document.createElement('ul');
-    rootUl.className = 'tree';
-    rootUl.setAttribute('role', 'tree');
-
-    const findNodeByName = (node: any, targetName: string): any | null => {
-      if (!node || typeof node !== 'object') return null;
-      const nm = typeof node.name === 'string' ? normalizeName(node.name) : '';
-      if (nm && normalizeName(targetName) === nm) return node;
-      const kids = Array.isArray(node.children) ? node.children : [];
-      for (const kid of kids) {
-        const found = findNodeByName(kid, targetName);
-        if (found) return found;
-      }
-      return null;
-    };
-
-    const baseRoot = ddiTreeRoot;
-    let treeRootForRender: any = baseRoot;
-    if (childMode && docRootName && baseRoot) {
-      const found = findNodeByName(baseRoot, docRootName);
-      if (found) treeRootForRender = found;
-    }
-
-    const shouldFilterTree = !!(childMode && docRootName && allowedNames && allowedNames.size);
-
-    const isNameAllowed = (name: string): boolean => {
-      if (!shouldFilterTree || !allowedNames || !allowedNames.size) return true;
-      const normName = normalizeName(name);
-      for (const candidate of allowedNames) {
-        if (normalizeName(candidate) === normName) return true;
-      }
-      return false;
-    };
-
-    const hasAllowedInSubtree = (node: any): boolean => {
-      if (!shouldFilterTree || !allowedNames || !allowedNames.size) return true;
-      if (!node || typeof node !== 'object') return false;
-      const nm = typeof node.name === 'string' ? node.name : '';
-      if (nm && isNameAllowed(nm)) return true;
-      const kids = Array.isArray(node.children) ? node.children : [];
-      for (const kid of kids) {
-        if (hasAllowedInSubtree(kid)) return true;
-      }
-      return false;
-    };
-
-    const buildNode = (node: any, pathSoFar: string[]): HTMLLIElement | null => {
-      if (!node || typeof node !== 'object') return null;
-      const name = typeof node.name === 'string' ? node.name : '';
-      if (!name) return null;
-      if (!hasAllowedInSubtree(node)) return null;
-      const currentPath = [...pathSoFar, name];
-      const children = Array.isArray(node.children) ? node.children : [];
-      const childLis: HTMLLIElement[] = [];
-      children.forEach((childNode: any) => {
-        const childLi = buildNode(childNode, currentPath);
-        if (childLi) childLis.push(childLi);
-      });
-      const hasChildren = childLis.length > 0;
-
-      const li = document.createElement('li');
-      li.className = 'tree__item';
-      li.setAttribute('role', 'treeitem');
-      if (hasChildren) li.setAttribute('aria-expanded', 'false');
-
-      const row = document.createElement('div');
-      row.className = 'tree__row';
-      const disc = document.createElement('span');
-      disc.className = 'tree__disclosure' + (hasChildren ? '' : ' is-leaf');
-      const label = document.createElement('span');
-      label.className = 'tree__label';
-      const title = localizedCodebookTitle(name, undefined);
-      renderTreeLabel(label, name, title, treeLabelMode, pickerRawElements);
-
-      row.appendChild(disc);
-      row.appendChild(label);
-      li.appendChild(row);
-
-      let group: HTMLUListElement | null = null;
-      if (hasChildren) {
-        group = document.createElement('ul');
-        group.className = 'tree__group';
-        group.setAttribute('role', 'group');
-        // Fully expanded by default, except for "notes" and "txt" branches
-        const norm = normalizeName(name).toLowerCase();
-        const collapseByDefault = norm === 'notes' || norm === 'txt' || norm === 'key';
-        li.setAttribute('aria-expanded', collapseByDefault ? 'false' : 'true');
-        group.style.display = collapseByDefault ? 'none' : 'block';
-        childLis.forEach((childLi) => {
-          group!.appendChild(childLi);
-        });
-        li.appendChild(group);
-      }
-
-      disc.addEventListener('click', (ev) => {
-        ev.stopPropagation();
-        if (!hasChildren || !group) return;
-        const expanded = li.getAttribute('aria-expanded') === 'true';
-        li.setAttribute('aria-expanded', expanded ? 'false' : 'true');
-        group.style.display = expanded ? 'none' : 'block';
-      });
-
-      label.addEventListener('click', async (ev) => {
-        ev.stopPropagation();
-        // In documentation child mode with a restricted allowed set,
-        // prevent selecting nodes that are not valid targets.
-        if (shouldFilterTree && allowedNames && allowedNames.size && !isNameAllowed(name)) {
-          return;
-        }
-        if (selectedTreeItem) {
-          selectedTreeItem.classList.remove('is-selected');
-          selectedTreeItem.removeAttribute('aria-selected');
-        }
-        selectedTreeItem = li;
-        li.classList.add('is-selected');
-        li.setAttribute('aria-selected', 'true');
-
-        let entry: PickerElement | null = null;
-        try { entry = await api.getElement(name) as PickerElement; } catch { entry = null; }
-        if (!entry) entry = { name };
-        // Clear any flat-list selection when using the tree
+    const rootUl = renderPickerTreeView({
+      root: ddiTreeRoot,
+      childMode,
+      docRootName,
+      allowedNames,
+      treeLabelMode,
+      rawElements: pickerRawElements,
+      selectedTreeItem,
+      localizedTitle: (name) => localizedCodebookTitle(name, undefined),
+      getElement: async (name) => {
+        try { return await api.getElement(name) as PickerElement; } catch { return null; }
+      },
+      setSelectedTreeItem: (item) => {
+        selectedTreeItem = item;
+      },
+      clearSelectedRow: () => {
         if (selectedRow) {
           selectedRow.classList.remove('is-selected');
           selectedRow.removeAttribute('aria-selected');
           selectedRow = null;
         }
-        renderDetail(entry, currentPath);
-      });
-
-      return li;
-    };
-
-    // When in documentation mode with a docRootName (e.g. "var"),
-    // render that element itself as the root node; otherwise, render
-    // the children of the global root to skip any synthetic wrapper.
-    if (childMode && docRootName) {
-      const li = buildNode(treeRootForRender, []);
-      if (li) rootUl.appendChild(li);
-    } else {
-      const rootChildren: any[] = Array.isArray((treeRootForRender as any)?.children)
-        ? (treeRootForRender as any).children as any[]
-        : [];
-      rootChildren.forEach((childNode) => {
-        const li = buildNode(childNode, []);
-        if (li) rootUl.appendChild(li);
-      });
-    }
+      },
+      renderDetail,
+    });
 
     resultsEl.appendChild(rootUl);
     // Reset detail when showing tree initially
