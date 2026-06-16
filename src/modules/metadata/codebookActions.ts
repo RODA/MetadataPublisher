@@ -28,8 +28,15 @@ import {
 import { isUserActive } from './codebook';
 import * as Types from './codebook.types';
 import * as metadataRBackend from './rBackend';
-import * as varFragmentStore from './varFragmentStore';
 import { createCodebookBackendActions } from './codebookBackendActions';
+import {
+    ensureVarFragmentStoreComplete,
+    persistVarFragmentAndOrder,
+    persistVarFragmentShadowVoid,
+    readFragment,
+    setVarFragmentOrderAndPersistVoid,
+    varFragFileName,
+} from './codebookFragmentActions';
 import { loadCodebookWithDeps } from './codebookLoad';
 import { loadWithReconnectRetry } from './codebookLoadRetry';
 import { schedulePostLoadMetadataWork } from './codebookPostLoad';
@@ -81,23 +88,7 @@ type CodebookActionsDeps = {
     dropTempDir: string;
 };
 
-const readFragment = varFragmentStore.readFragment;
-const varFragFileName = varFragmentStore.varFragFileName;
-const persistVarFragmentAndOrder = varFragmentStore.persistVarFragmentAndOrder;
-
-export const persistVarFragmentShadowVoid = async (varName: string, xml: string) => {
-    return varFragmentStore.persistVarFragmentShadowVoid(varName, xml);
-};
-
-export const setVarFragmentOrderAndPersistVoid = async (order: string[]) => {
-    return varFragmentStore.setVarFragmentOrderAndPersistVoid(order);
-};
-
-const ensureVarFragmentStoreComplete = async (opts?: {
-    onProgress?: (done: number, total: number) => void;
-}) => {
-    return varFragmentStore.ensureVarFragmentStoreComplete(opts);
-};
+export { persistVarFragmentShadowVoid, setVarFragmentOrderAndPersistVoid };
 
 const reconnectBackend = async (backend: Backend): Promise<boolean> => {
     return metadataRBackend.reconnectBackend(backend);
