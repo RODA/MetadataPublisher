@@ -1,21 +1,19 @@
 import i18n from '../../i18n';
 import * as utils from '../../library/utils';
 import * as pickerBridge from './pickerBridge';
+import { buildPickerDetailHtml } from './pickerDetailView';
 import {
   escapeHTML,
   formatPathsForDisplay as formatPickerPathsForDisplay,
   isRepeatableElement,
   localizedCodebookTitle as getLocalizedCodebookTitle,
   normalizeAttr,
-  normalizeAttrName,
   normalizeName,
-  prettyXml,
   resolveAllPaths,
   resolveDocTreePathForName,
 } from './pickerHelpers';
 import { initRendererFontScale } from '../shared/fontScale';
 import type {
-  PickerAttribute,
   PickerElement,
   PickerSearchOptions as SearchOptions,
   PickerSearchResult as SearchResult,
@@ -428,124 +426,28 @@ export const initPickerView = () => {
     }
     insertBtn.disabled = blockInsert || !(selectedTreePath && selectedTreePath.length);
     detailEmptyEl.classList.add('hidden');
-    const noAttrsText = i18n.t('picker.noAttributes', undefined, I18N_BASE);
-    const isRootCodeBook = typeof entry.name === 'string'
-      && normalizeName(entry.name).toLowerCase() === 'codebook';
-    const perElementAttrs = (entry.attributes || []) as PickerAttribute[];
-    let globalSpecs = (!globalAttributes || isRootCodeBook)
-      ? [] as PickerAttribute[]
-      : Object.entries(globalAttributes as Record<string, any>).map(([k, v]) => {
-          let desc = '';
-          if (v && typeof v === 'object' && 'description' in (v as any)) {
-            const raw = (v as any).description;
-            if (Array.isArray(raw)) {
-              desc = raw.map((d: unknown) => (typeof d === 'string' ? d : String(d))).join(' ');
-            } else if (typeof raw === 'string') {
-              desc = raw;
-            }
-          }
-          return { name: k, description: desc } as PickerAttribute;
-        });
-
-    if (globalSpecs.length && perElementAttrs.length) {
-      const perElementNames = new Set(
-        perElementAttrs.map((a) => normalizeAttrName(a.name)),
-      );
-      globalSpecs = globalSpecs.filter(
-        (g) => !perElementNames.has(normalizeAttrName(g.name)),
-      );
-    }
-
-    // In monolingual mode, suppress global xml:lang everywhere (root uses element-level attribute)
-    if (monolang) {
-      globalSpecs = globalSpecs.filter(
-        (g) => normalizeAttrName(g.name) !== normalizeAttrName('xml:lang'),
-      );
-    }
-
-    const renderAttrGroupHtml = (attrs: PickerAttribute[], heading: string): string => {
-      if (!attrs.length) return '';
-      const body = attrs.map((a) =>
-        `<label class="picker__attr">
-          <span class="picker__attr-check" data-attr="${escapeHTML(a.name)}"></span>
-          <span class="picker__attr-name">${escapeHTML(a.name)}</span><br>
-          <span class="picker__attr-desc">${escapeHTML(a.description || '')}</span>
-        </label>`
-      ).join('');
-      return `
-        <div class="picker__section-title">${escapeHTML(heading)}</div>
-        <div class="picker__body">${body}</div>
-      `;
-    };
-
-    const attrsElementHeading = i18n.t('page.metadata.elementAttributes', undefined, I18N_BASE);
-    const attrsGlobalHeading = i18n.t('page.metadata.globalAttributes', undefined, I18N_BASE);
-
-    let attrsHtml = '';
-    attrsHtml += renderAttrGroupHtml(perElementAttrs, attrsElementHeading);
-    if (!isRootCodeBook) {
-      attrsHtml += renderAttrGroupHtml(globalSpecs, attrsGlobalHeading);
-    }
-    if (!attrsHtml.trim()) {
-      attrsHtml = `<div class="picker__muted">${escapeHTML(noAttrsText)}</div>`;
-    }
-
-    const noExamplesText = i18n.t('picker.noExamples', undefined, I18N_BASE);
-    const examples = (entry.examples || []).map((ex) => {
-      const formatted = prettyXml(ex);
-      return `<pre class="picker__example">${escapeHTML(formatted)}</pre>`;
-    }).join('') || `<div class="picker__muted">${escapeHTML(noExamplesText)}</div>`;
-
-    // Reuse scope labels for section headings to avoid duplicate translations
     const displayTitle = localizedCodebookTitle(entry.name, entry.title || '');
-    const descTitle = i18n.t('picker.scope.description', undefined, I18N_BASE);
-    const attrsTitle = i18n.t('picker.scope.attributes', undefined, I18N_BASE);
-    const examplesTitle = i18n.t('picker.scope.examples', undefined, I18N_BASE);
-    const tabDetailsTitle = i18n.t('picker.tab.details', undefined, I18N_BASE);
-    const tabTreeTitle = i18n.t('picker.tab.tree', undefined, I18N_BASE);
-    const noDescText = i18n.t('picker.noDescription', undefined, I18N_BASE);
-
     const displayPath = computeDisplayPath(entry, selectedTreePath, context);
 
-    detailEl.innerHTML = `
-      <div class="picker__detail-header">
-        <div>
-          <div class="picker__detail-name">${escapeHTML(entry.name)}</div>
-          <div class="picker__detail-title">${escapeHTML(displayTitle)}</div>
-          <div class="picker__detail-path">${escapeHTML(displayPath)}</div>
-        </div>
-        <div class="picker__badges">
-          ${entry.recommended ? '<span class="picker__badge picker__badge--ok">Recommended</span>' : ''}
-          ${entry.deprecated ? '<span class="picker__badge picker__badge--warn">Deprecated</span>' : ''}
-        </div>
-      </div>
-      <div class="picker__tabs">
-        <button class="picker__tab picker__tab--active" data-tab="details" type="button">${escapeHTML(tabDetailsTitle)}</button>
-        <button class="picker__tab" data-tab="tree" type="button">${escapeHTML(tabTreeTitle)}</button>
-      </div>
-      <div class="picker__tab-panel picker__tab-panel--details">
-        <div class="picker__section">
-          <label class="picker__checkbox">
-            <span id="contentToggle" class="picker__attr-check"></span>
-            <span class="picker__checkbox-label">${escapeHTML(i18n.t('picker.contentToggleLabel', undefined, I18N_BASE))}</span>
-          </label>
-        </div>
-        <div class="picker__section">
-          <div class="picker__section-title">${escapeHTML(descTitle)}</div>
-          <div class="picker__body">${escapeHTML(entry.description || noDescText)}</div>
-        </div>
-        <div class="picker__section">
-          ${attrsHtml}
-        </div>
-        <div class="picker__section">
-          <div class="picker__section-title">${escapeHTML(examplesTitle)}</div>
-          <div class="picker__body">${examples}</div>
-        </div>
-      </div>
-      <div class="picker__tab-panel picker__tab-panel--tree hidden">
-        <div id="pickerTreePaths"></div>
-      </div>
-    `;
+    detailEl.innerHTML = buildPickerDetailHtml({
+      entry,
+      displayTitle,
+      displayPath,
+      globalAttributes,
+      monolang,
+      labels: {
+        noAttributes: i18n.t('picker.noAttributes', undefined, I18N_BASE),
+        elementAttributes: i18n.t('page.metadata.elementAttributes', undefined, I18N_BASE),
+        globalAttributes: i18n.t('page.metadata.globalAttributes', undefined, I18N_BASE),
+        noExamples: i18n.t('picker.noExamples', undefined, I18N_BASE),
+        description: i18n.t('picker.scope.description', undefined, I18N_BASE),
+        examples: i18n.t('picker.scope.examples', undefined, I18N_BASE),
+        tabDetails: i18n.t('picker.tab.details', undefined, I18N_BASE),
+        tabTree: i18n.t('picker.tab.tree', undefined, I18N_BASE),
+        noDescription: i18n.t('picker.noDescription', undefined, I18N_BASE),
+        contentToggle: i18n.t('picker.contentToggleLabel', undefined, I18N_BASE),
+      },
+    });
 
     // Wire tab switching
     const tabs = detailEl.querySelectorAll<HTMLButtonElement>('.picker__tab');
