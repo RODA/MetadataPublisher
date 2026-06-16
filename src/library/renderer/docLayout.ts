@@ -1,4 +1,5 @@
-import { ipcRenderer } from 'electron';
+import { invokeTypedMain } from '../../transport/electron/rendererIpc';
+import { IpcInvoke } from '../../transport/ipcRoutes';
 import { i18n } from '../../i18n';
 import type * as DL from './docLayout.types';
 import { FONT_SCALE_DEFAULT, FONT_SCALE_KEY, FONT_SCALE_MAX, FONT_SCALE_MIN } from './constants';
@@ -87,7 +88,7 @@ export const applyFontScale: DL.ApplyFontScale = (val, opts) => {
   if (fontScaleLabel) fontScaleLabel.textContent = `${Math.round(renderState.fontScale * 100)}%`;
   if (!opts?.persist) return;
   try { localStorage.setItem(FONT_SCALE_KEY, renderState.fontScale.toFixed(2)); } catch {}
-  try { ipcRenderer.invoke('set-font-scale', renderState.fontScale); } catch {}
+  try { invokeTypedMain(IpcInvoke.fontScaleSet, renderState.fontScale); } catch {}
 };
 
 export const loadFontScale: DL.LoadFontScale = () => {
@@ -97,7 +98,7 @@ export const loadFontScale: DL.LoadFontScale = () => {
     const parsed = raw ? parseFloat(raw) : NaN;
     if (!Number.isNaN(parsed)) stored = parsed;
   } catch {}
-  ipcRenderer.invoke('get-font-scale').then((val) => {
+  invokeTypedMain(IpcInvoke.fontScaleGet).then((val) => {
     const n = typeof val === 'number' ? val : stored;
     applyFontScale(n, { persist: false });
   }).catch(() => applyFontScale(stored, { persist: false }));

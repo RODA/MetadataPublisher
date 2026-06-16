@@ -14,7 +14,9 @@ import { getBackend } from './modules/backend';
 import type { JsonValue } from './modules/metadata/dditree.types';
 import type { SearchOptions } from './modules/metadata/codebook.types';
 import { getOrBuildDDITree } from './modules/metadata/dditree';
+import { IpcEvent, IpcInvoke, IpcSend } from './transport/ipcRoutes';
 import * as cdb from './modules/metadata/codebook';
+import { readFragment, varFragFileName } from './modules/metadata/varFragmentStore';
 import { prefixXmlFragment } from './modules/metadata/shadowXml';
 import { applyCodebookCommandJs, applyCommandToVarXmlJs, applyVariableMetaPatchToVarXmlJs, applyVariableCategoriesPatchToVarXmlJs, deriveVarSignalsFromVarXmlJs } from './modules/metadata/codebookMutations';
 
@@ -156,8 +158,6 @@ const shutdownBackend = () => {
     try { getBackend().shutdown?.(); } catch {}
 };
 
-const varFragFileName = (varName: string): string => `${encodeURIComponent(String(varName || ''))}.xml`;
-
 const readVarXmlFragmentFast = async (
     varName: string
 ): Promise<{ xml: string; prefix: string; xmlns: string } | null> => {
@@ -190,18 +190,10 @@ const readVarXmlFragmentFast = async (
     }
 
     if (index && sourcePath && entry) {
-        const len = Math.max(0, entry.end - entry.start);
-        const fh = await fs.promises.open(sourcePath, 'r');
-        try {
-            const buf = Buffer.alloc(len);
-            await fh.read(buf, 0, len, entry.start);
-            const xml = buf.toString('utf8');
-            try { cdb.setVarXmlFragment(name, xml, entry.prefix || ''); } catch {}
-            void cdbact.persistVarFragmentShadowVoid(name, xml);
-            return { xml, prefix: entry.prefix || '', xmlns };
-        } finally {
-            await fh.close();
-        }
+        const xml = await readFragment(sourcePath, entry.start, entry.end);
+        try { cdb.setVarXmlFragment(name, xml, entry.prefix || ''); } catch {}
+        void cdbact.persistVarFragmentShadowVoid(name, xml);
+        return { xml, prefix: entry.prefix || '', xmlns };
     }
 
     return null;
@@ -400,7 +392,7 @@ function createMainWindow() {
     try {
         mainWindow.webContents.on('dom-ready', () => {
             uiReady = true;
-            safeSend(mainWindow, 'i18nLanguageChanged', i18n.getLocale());
+            safeSend(mainWindow, IpcEvent.i18nLanguageChanged, i18n.getLocale());
             // Always show the startup cover once the DOM is ready to avoid a white flash.
             safeSend(mainWindow, 'addCover', i18n.t('messages.app.initializing'));
 
@@ -439,7 +431,7 @@ function createPickerWindow() {
         } catch {}
 
         if (pendingPickerOptions) {
-            try { pickerWindow.webContents.send('pickerOptions', pendingPickerOptions); } catch {}
+            try { pickerWindow.webContents.send(IpcEvent.pickerOptions, pendingPickerOptions); } catch {}
             pendingPickerOptions = null;
         }
 
@@ -480,10 +472,10 @@ function createPickerWindow() {
     pickerWindow.webContents.once('did-finish-load', () => {
 
         // Ensure picker starts in the same language as the main window
-        safeSend(pickerWindow, 'i18nLanguageChanged', i18n.getLocale());
+        safeSend(pickerWindow, IpcEvent.i18nLanguageChanged, i18n.getLocale());
 
         if (pendingPickerOptions) {
-            safeSend(pickerWindow, 'pickerOptions', pendingPickerOptions);
+            safeSend(pickerWindow, IpcEvent.pickerOptions, pendingPickerOptions);
             pendingPickerOptions = null;
         }
 
@@ -563,14 +555,14 @@ function createAboutWindow() {
 
     aboutWindow.loadFile(path.join(__dirname, '../src/pages/about.html'));
     aboutWindow.webContents.once('did-finish-load', () => {
-        safeSend(aboutWindow, 'i18nLanguageChanged', i18n.getLocale());
+        safeSend(aboutWindow, IpcEvent.i18nLanguageChanged, i18n.getLocale());
     });
 
     windowid.aboutWindow = aboutWindow.id;
 }
 
 function setupIPC() {
-    ipcMain.on('send-to', async (_event, window, channel, ...args) => {
+    ipcMain.on(IpcSend.sendTo, async (_event, window, channel, ...args) => {
         if (window === 'main') {
             if (channel === 'setLanguage') {
                 const lang = (args[0] || 'en') as string;
@@ -585,7 +577,7 @@ function setupIPC() {
                 // Notify all renderer processes
                 BrowserWindow.getAllWindows().forEach((win) => {
                     if (!win.isDestroyed()) {
-                        safeSend(win, 'i18nLanguageChanged', lang);
+                        safeSend(win, IpcEvent.i18nLanguageChanged, lang);
                     }
                 });
                 return;
@@ -786,7 +778,7 @@ function setupIPC() {
             };
         };
 
-        ipcMain.handle('get-about-info', () => {
+        ipcMain.handle(IpcInvoke.getAboutInfo, () => {
             const pkg = readPackageJson();
             const profile = readAboutProfile();
             const author = parseAuthor(pkg?.author);
@@ -828,16 +820,16 @@ function setupIPC() {
             return { ok: true as const };
         };
 
-        ipcMain.handle('get-xmlcodebook', () => cdb.getLoadedCodebook());
-        ipcMain.handle('get-monolang', () => cdb.getMonolang());
-        ipcMain.handle('get-font-scale', () => {
+        ipcMain.handle(IpcInvoke.getXmlCodebook, () => cdb.getLoadedCodebook());
+        ipcMain.handle(IpcInvoke.monolangGet, () => cdb.getMonolang());
+        ipcMain.handle(IpcInvoke.fontScaleGet, () => {
             const raw = settings.get('fontScale');
             const n = typeof raw === 'number' ? raw : Number(raw);
             if (!Number.isFinite(n)) return 1;
             const min = 0.7; const max = 1.4;
             return Math.min(max, Math.max(min, n));
         });
-        ipcMain.handle('set-font-scale', (_event, value: unknown) => {
+        ipcMain.handle(IpcInvoke.fontScaleSet, (_event, value: unknown) => {
             const n = typeof value === 'number' ? value : Number(value);
             if (!Number.isFinite(n)) return 1;
             const min = 0.7; const max = 1.4;
@@ -845,15 +837,15 @@ function setupIPC() {
             try { settings.set('fontScale', clamped); } catch {}
             BrowserWindow.getAllWindows().forEach((win) => {
                 if (!win.isDestroyed()) {
-                    try { win.webContents.send('fontScaleChanged', clamped); } catch {}
+                    try { win.webContents.send(IpcEvent.fontScaleChanged, clamped); } catch {}
                 }
             });
             return clamped;
         });
-        ipcMain.handle('get-ddi-elements', () => cdb.getDDIElements());
-        ipcMain.handle('get-ddi-tree', () => cdb.getDDITree());
-        ipcMain.handle('get-ddi-global-attributes', () => cdb.getDDIGlobalAttributes());
-        ipcMain.handle('apply-codebook-command', async (_event, cmdJson: unknown) => {
+        ipcMain.handle(IpcInvoke.ddiElements, () => cdb.getDDIElements());
+        ipcMain.handle(IpcInvoke.ddiTree, () => cdb.getDDITree());
+        ipcMain.handle(IpcInvoke.ddiGlobalAttributes, () => cdb.getDDIGlobalAttributes());
+        ipcMain.handle(IpcInvoke.applyCodebookCommand, async (_event, cmdJson: unknown) => {
             try { cdb.markUserAction(); } catch {}
             const payload = typeof cmdJson === 'string' ? cmdJson : '';
             if (!payload) return { ok: false, reason: 'invalid-command' };
@@ -864,7 +856,7 @@ function setupIPC() {
                 return { ok: false, reason: 'apply-failed', error: String((e as any)?.message ?? e) };
             }
         });
-        ipcMain.handle('apply-variable-doc-command', async (_event, variableName: unknown, cmdJson: unknown) => {
+        ipcMain.handle(IpcInvoke.applyVariableDocCommand, async (_event, variableName: unknown, cmdJson: unknown) => {
             try { cdb.markUserAction(); } catch {}
             const name = typeof variableName === 'string' ? variableName : '';
             const payload = typeof cmdJson === 'string' ? cmdJson : '';
@@ -935,7 +927,7 @@ function setupIPC() {
                 return { ok: false, reason: 'apply-failed', error: String((e as any)?.message ?? e) };
             }
         });
-        ipcMain.handle('get-variable-xml-fragment', async (_event, variableName: unknown) => {
+        ipcMain.handle(IpcInvoke.variableXmlFragment, async (_event, variableName: unknown) => {
             const name = typeof variableName === 'string' ? variableName : '';
             if (!name) return { ok: false, reason: 'invalid-name' };
             try {
@@ -946,17 +938,17 @@ function setupIPC() {
                 return { ok: false, reason: 'read-failed', error: String((e as any)?.message ?? e) };
             }
         });
-        ipcMain.handle('ddi-search-elements', (_event, query: unknown, opts: unknown) => {
+        ipcMain.handle(IpcInvoke.ddiSearchElements, (_event, query: unknown, opts: unknown) => {
             const q = typeof query === 'string' ? query : '';
             const options = (opts && typeof opts === 'object') ? opts as SearchOptions : undefined;
             return cdb.searchDDIElements(q, options);
         });
-        ipcMain.handle('ddi-get-element', (_event, name: unknown) => {
+        ipcMain.handle(IpcInvoke.ddiGetElement, (_event, name: unknown) => {
             const key = typeof name === 'string' ? name : '';
             if (!key) return null;
             return cdb.getDDIElement(key);
         });
-        ipcMain.handle('ddi-insert-element', async (_event, name: unknown, attrs: unknown, includeValue: unknown, allowExisting: unknown, explicitPath: unknown) => {
+        ipcMain.handle(IpcInvoke.ddiInsertElement, async (_event, name: unknown, attrs: unknown, includeValue: unknown, allowExisting: unknown, explicitPath: unknown) => {
             const targetName = typeof name === 'string' ? name : '';
             if (!targetName) return { ok: false, reason: 'invalid-name' };
             const currentCodebook = cdb.getLoadedCodebook();
@@ -1066,7 +1058,7 @@ function setupIPC() {
                 return { ok: false, reason: 'apply-failed' };
             }
         });
-        ipcMain.handle('get-variable-names', async () => {
+        ipcMain.handle(IpcInvoke.variableNames, async () => {
             try {
                 const backend = getBackend();
                 return await cdbact.listVariableNames(backend);
@@ -1074,7 +1066,7 @@ function setupIPC() {
                 return [] as string[];
             }
         });
-        ipcMain.handle('get-variable-metadata', async () => {
+        ipcMain.handle(IpcInvoke.variableMetadata, async () => {
             try {
                 const backend = getBackend();
                 return await cdbact.listVariableMetadata(backend);
@@ -1082,7 +1074,7 @@ function setupIPC() {
                 return [] as unknown[];
             }
         });
-        ipcMain.handle('set-variable-order', async (_event, names: unknown) => {
+        ipcMain.handle(IpcInvoke.variableOrderSet, async (_event, names: unknown) => {
             try {
                 const list = Array.isArray(names) ? names.map((x) => String(x ?? '')).filter(Boolean) : [];
                 if (!list.length) return { ok: false, reason: 'invalid-order' };
@@ -1093,7 +1085,7 @@ function setupIPC() {
                 return { ok: false, reason: String((e as any)?.message ?? e) };
             }
         });
-        ipcMain.handle('get-variable-meta-batch', async (_event, variableNames: unknown) => {
+        ipcMain.handle(IpcInvoke.variableMetaBatch, async (_event, variableNames: unknown) => {
             try {
                 const names = Array.isArray(variableNames)
                     ? variableNames.map((x) => String(x ?? '').trim()).filter(Boolean)
@@ -1140,7 +1132,7 @@ function setupIPC() {
                 return [] as unknown[];
             }
         });
-        ipcMain.handle('prime-variable-fragments-batch', async (_event, variableNames: unknown) => {
+        ipcMain.handle(IpcInvoke.primeVariableFragmentsBatch, async (_event, variableNames: unknown) => {
             try {
                 const names = Array.isArray(variableNames)
                     ? variableNames.map((x) => String(x ?? '').trim()).filter(Boolean)
@@ -1192,7 +1184,7 @@ function setupIPC() {
                 return { ok: false, error: String((e as any)?.message ?? e), processed: [] as string[], remaining: [] as string[] };
             }
         });
-        ipcMain.handle('get-variable-categories-from-fragment', async (_event, variableName: unknown) => {
+        ipcMain.handle(IpcInvoke.variableCategoriesFromFragment, async (_event, variableName: unknown) => {
             const name = typeof variableName === 'string' ? variableName.trim() : '';
             if (!name) return null;
             try {
@@ -1212,7 +1204,7 @@ function setupIPC() {
                 return null;
             }
         });
-        ipcMain.handle('describe-variable', async (_event, variableName: string, weightVariableName?: string) => {
+        ipcMain.handle(IpcInvoke.describeVariable, async (_event, variableName: string, weightVariableName?: string) => {
             const name = typeof variableName === 'string' ? variableName : '';
             if (!name) return null;
 
@@ -1223,7 +1215,7 @@ function setupIPC() {
                 return null;
             }
         });
-        ipcMain.handle('describe-variable-stats', async (_event, variableName: string, weightVariableName?: string) => {
+        ipcMain.handle(IpcInvoke.describeVariableStats, async (_event, variableName: string, weightVariableName?: string) => {
             const name = typeof variableName === 'string' ? variableName : '';
             if (!name) return null;
             foregroundStatsRequests += 1;
@@ -1237,7 +1229,7 @@ function setupIPC() {
                 foregroundStatsRequests = Math.max(0, foregroundStatsRequests - 1);
             }
         });
-        ipcMain.handle('update-variable-meta', async (_event, variableName: unknown, patch: unknown) => {
+        ipcMain.handle(IpcInvoke.updateVariableMeta, async (_event, variableName: unknown, patch: unknown) => {
             try { cdb.markUserAction(); } catch {}
             const name = typeof variableName === 'string' ? variableName : '';
             if (!name) return { ok: false, reason: 'invalid-name' };
@@ -1281,7 +1273,7 @@ function setupIPC() {
                 return { ok: false, reason: 'apply-failed' };
             }
         });
-        ipcMain.handle('update-variable-categories', async (_event, variableName: unknown, payload: unknown) => {
+        ipcMain.handle(IpcInvoke.updateVariableCategories, async (_event, variableName: unknown, payload: unknown) => {
             try { cdb.markUserAction(); } catch {}
             const name = typeof variableName === 'string' ? variableName : '';
             if (!name) return { ok: false, reason: 'invalid-name' };
@@ -1325,7 +1317,7 @@ function setupIPC() {
                 return { ok: false, reason: 'apply-failed' };
             }
         });
-        ipcMain.handle('update-variable-doc-state', async (_event, variableName: unknown, docState: unknown) => {
+        ipcMain.handle(IpcInvoke.updateVariableDocState, async (_event, variableName: unknown, docState: unknown) => {
             try { cdb.markUserAction(); } catch {}
             const name = typeof variableName === 'string' ? variableName : '';
             if (!name) return { ok: false, reason: 'invalid-name' };
@@ -1343,7 +1335,7 @@ function setupIPC() {
             }
         });
         // Dataset split proportions: left and top as fractions
-        ipcMain.handle('get-dataset-split', () => {
+        ipcMain.handle(IpcInvoke.splitDatasetGet, () => {
             let topLeft = 0.5, top = 0.5;
             try {
                 const v = settings.get('dsSplit') as any;
@@ -1356,7 +1348,7 @@ function setupIPC() {
             } catch {}
             return { topLeft, top };
         });
-        ipcMain.on('set-dataset-split', (_event, topLeftFrac: unknown, topFrac: unknown) => {
+        ipcMain.on(IpcSend.splitDatasetSet, (_event, topLeftFrac: unknown, topFrac: unknown) => {
             let topLeft = Number(topLeftFrac);
             let top = Number(topFrac);
             if (
@@ -1370,7 +1362,7 @@ function setupIPC() {
             }
         });
         // Metadata split proportions: top and left as fractions
-        ipcMain.handle('get-meta-split', () => {
+        ipcMain.handle(IpcInvoke.splitMetaGet, () => {
             let top = 0.55, left = 0.5;
             try {
                 const v = settings.get('metaSplit') as any;
@@ -1383,7 +1375,7 @@ function setupIPC() {
             } catch {}
             return { top, left };
         });
-        ipcMain.on('set-meta-split', (_event, topFrac: unknown, leftFrac: unknown) => {
+        ipcMain.on(IpcSend.splitMetaSet, (_event, topFrac: unknown, leftFrac: unknown) => {
             let top = Number(topFrac);
             let left = Number(leftFrac);
             if (
@@ -1396,7 +1388,7 @@ function setupIPC() {
             }
         });
         // Documentation splitter (bottom doc tree vs metadata): left as fraction
-        ipcMain.handle('get-doc-split', () => {
+        ipcMain.handle(IpcInvoke.splitDocGet, () => {
             let left = 0.5;
             try {
                 const v = settings.get('docSplit') as any;
@@ -1407,7 +1399,7 @@ function setupIPC() {
             } catch {}
             return { left };
         });
-        ipcMain.on('set-doc-split', (_event, leftFrac: unknown) => {
+        ipcMain.on(IpcSend.splitDocSet, (_event, leftFrac: unknown) => {
             let left = Number(leftFrac);
             if (Number.isFinite(left) && left > 0 && left < 1) {
                 const round3 = (v: number) => Math.round(v * 1000) / 1000;
@@ -1416,12 +1408,12 @@ function setupIPC() {
             }
         });
         // Settings fetchers
-        ipcMain.handle('get-tree-label-mode', () => {
+        ipcMain.handle(IpcInvoke.getTreeLabelMode, () => {
             const v = settings.get('treeLabelMode');
             const mode = (v === 'name' || v === 'title' || v === 'both') ? (v as string) : 'both';
             return mode;
         });
-        ipcMain.handle('load-dropped-file', async (_event, name: string, data: Buffer) => {
+        ipcMain.handle(IpcInvoke.loadDroppedFile, async (_event, name: string, data: Buffer) => {
             if (booting) {
                 try {
                     safeSend(mainWindow, 'addCover', i18n.t('messages.app.initializing'));
@@ -1584,7 +1576,7 @@ function buildMainMenuTemplate(): MenuItemConstructorOptions[] {
 
             BrowserWindow.getAllWindows().forEach((win) => {
                 if (!win.isDestroyed()) {
-                    try { win.webContents.send('i18nLanguageChanged', lang); } catch {}
+                    try { win.webContents.send(IpcEvent.i18nLanguageChanged, lang); } catch {}
                 }
             });
         },
@@ -1603,7 +1595,7 @@ function buildMainMenuTemplate(): MenuItemConstructorOptions[] {
         // Notify all renderers
         BrowserWindow.getAllWindows().forEach((win) => {
             if (!win.isDestroyed()) {
-                try { win.webContents.send('treeLabelModeChanged', mode); } catch {}
+                try { win.webContents.send(IpcEvent.treeLabelModeChanged, mode); } catch {}
             }
         });
         // Rebuild menus to update radio checkmarks

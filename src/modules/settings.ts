@@ -1,10 +1,9 @@
-import { app } from 'electron';
 import * as fs from 'fs';
 import * as path from 'path';
+import { getHostUserDataDir } from '../host/electron/appEnvironment';
 
 function storePath(): string {
-  const dir = app.getPath('userData');
-  return path.join(dir, 'settings.json');
+  return path.join(getHostUserDataDir(), 'settings.json');
 }
 
 function readStore(): Record<string, unknown> {

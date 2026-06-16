@@ -1,7 +1,7 @@
-import { app } from 'electron';
 import * as fs from 'fs';
 import * as path from 'path';
 import * as crypto from 'crypto';
+import { getHostUserDataDir, isHostPackaged } from '../../host/electron/appEnvironment';
 import { R_LIBRARY_PAYLOAD_REQUIRED_FILES, resolveBundledRDir } from '../appPaths';
 import type { DDIBundle, JsonValue } from './dditree.types';
 
@@ -41,7 +41,7 @@ function shippedDir(): string | null {
 
 function cacheDir() {
     // Bump cache version to ensure new bundle format (tree + elements)
-    return path.join(app.getPath('userData'), 'ddiTreeCache', 'v2');
+    return path.join(getHostUserDataDir(), 'ddiTreeCache', 'v2');
 }
 
 function treePath() {
@@ -64,7 +64,7 @@ export function computeSignature(): string {
     const hash = crypto.createHash('sha256');
     // Rebuild tree only when the bundled R package payload that produces the DDI tree changes.
     try {
-        const libraryDir = app.isPackaged
+        const libraryDir = isHostPackaged()
             ? resolveBundledRDir({
                 fromDir: __dirname,
                 allowAsar: true,

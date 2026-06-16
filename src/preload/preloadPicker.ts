@@ -1,4 +1,6 @@
-import { contextBridge, ipcRenderer } from 'electron';
+import { contextBridge } from 'electron';
+import { invokeTypedMain, onMain, sendMain } from '../transport/electron/rendererIpc';
+import { IpcEvent, IpcInvoke, IpcSend } from '../transport/ipcRoutes';
 import i18n from '../i18n';
 import * as utils from '../library/utils';
 
@@ -17,8 +19,8 @@ const applyFontScale = (val: number) => {
 };
 
 const initFontScale = () => {
-  ipcRenderer.invoke('get-font-scale').then((v) => applyFontScale(typeof v === 'number' ? v : 1)).catch(() => applyFontScale(1));
-  ipcRenderer.on('fontScaleChanged', (_e, v: unknown) => applyFontScale(typeof v === 'number' ? v : Number(v)));
+  invokeTypedMain(IpcInvoke.fontScaleGet).then((v) => applyFontScale(typeof v === 'number' ? v : 1)).catch(() => applyFontScale(1));
+  onMain(IpcEvent.fontScaleChanged, (_e, v: unknown) => applyFontScale(typeof v === 'number' ? v : Number(v)));
 };
 
 type SearchOptions = {
@@ -32,13 +34,12 @@ type SearchOptions = {
 };
 
 type SearchResult = any; // keep loose typing for now; main returns ElementIndexEntry + score
-
 const ddiApi = {
   searchElements: (query: string, opts?: SearchOptions): Promise<SearchResult[]> =>
-    ipcRenderer.invoke('ddi-search-elements', query, opts),
-  getElement: (name: string) => ipcRenderer.invoke('ddi-get-element', name),
+    invokeTypedMain(IpcInvoke.ddiSearchElements, query, opts),
+  getElement: (name: string) => invokeTypedMain(IpcInvoke.ddiGetElement, name),
   insertElement: (name: string, attributes?: string[], includeValue?: boolean, allowExisting?: boolean, explicitPath?: string[] | null) =>
-    ipcRenderer.invoke('ddi-insert-element', name, attributes, includeValue, allowExisting, explicitPath),
+    invokeTypedMain(IpcInvoke.ddiInsertElement, name, attributes, includeValue, allowExisting, explicitPath),
 };
 
 
@@ -433,21 +434,21 @@ window.addEventListener('DOMContentLoaded', () => {
   } catch {}
 
   // Fetch global attribute specs once picker loads
-  ipcRenderer.invoke('get-ddi-global-attributes').then((globals) => {
+  invokeTypedMain(IpcInvoke.ddiGlobalAttributes).then((globals) => {
     if (globals && typeof globals === 'object') {
       globalAttributes = globals as Record<string, any>;
     }
   }).catch(() => { /* noop */ });
 
   // Fetch raw DDI elements to evaluate repeatable flags for badges
-  ipcRenderer.invoke('get-ddi-elements').then((elements) => {
+  invokeTypedMain(IpcInvoke.ddiElements).then((elements) => {
     if (elements && typeof elements === 'object') {
       pickerRawElements = elements as Record<string, any>;
     }
   }).catch(() => { /* noop */ });
 
   // Fetch tree label mode (names/titles/both) so picker tree matches main app setting
-  ipcRenderer.invoke('get-tree-label-mode').then((mode) => {
+  invokeTypedMain(IpcInvoke.getTreeLabelMode).then((mode) => {
     const m = String(mode);
     if (m === 'name' || m === 'title' || m === 'both') {
       treeLabelMode = m;
@@ -455,7 +456,7 @@ window.addEventListener('DOMContentLoaded', () => {
   }).catch(() => { /* noop */ });
 
   // Fetch full DDI tree once picker loads so we can show an initial tree
-  ipcRenderer.invoke('get-ddi-tree').then((tree) => {
+  invokeTypedMain(IpcInvoke.ddiTree).then((tree) => {
     try {
       if (tree && typeof tree === 'object') {
         ddiTreeRoot = tree;
@@ -490,12 +491,12 @@ window.addEventListener('DOMContentLoaded', () => {
   }).catch(() => { /* noop */ });
 
   // Fetch monolingual flag once picker loads
-  ipcRenderer.invoke('get-monolang').then((flag) => {
+  invokeTypedMain(IpcInvoke.monolangGet).then((flag) => {
     monolang = flag === true;
   }).catch(() => { /* noop */ });
 
   // React to monolang changes while picker is open
-  ipcRenderer.on('monolangChanged', (_e, flag: unknown) => {
+  onMain(IpcEvent.monolangChanged, (_e, flag: unknown) => {
     monolang = flag === true;
   });
 
@@ -1282,9 +1283,9 @@ window.addEventListener('DOMContentLoaded', () => {
           includeContent,
           attrs: orderedAttrs,
         };
-        try { ipcRenderer.send('send-to', 'all', 'docInsertVarElement', payload); } catch {}
+        try { sendMain(IpcSend.sendTo, 'all', 'docInsertVarElement', payload); } catch {}
         showToast(i18n.t('picker.toast.inserted', undefined, I18N_BASE));
-        try { ipcRenderer.send('send-to', 'main', 'closePicker'); } catch {}
+        try { sendMain(IpcSend.sendTo, 'main', 'closePicker'); } catch {}
         return;
       }
 
@@ -1293,7 +1294,7 @@ window.addEventListener('DOMContentLoaded', () => {
 
       if (res && res.ok) {
         showToast(i18n.t('picker.toast.inserted', undefined, I18N_BASE));
-        try { ipcRenderer.send('send-to', 'main', 'closePicker'); } catch {}
+        try { sendMain(IpcSend.sendTo, 'main', 'closePicker'); } catch {}
       } else if (res && res.reason === 'exists') {
         showToast(i18n.t('picker.toast.exists', undefined, I18N_BASE));
       } else {
@@ -1305,7 +1306,7 @@ window.addEventListener('DOMContentLoaded', () => {
   });
 
   // Re-translate dynamic content when the UI language changes
-  ipcRenderer.on('i18nLanguageChanged', (_e, lang: unknown) => {
+  onMain(IpcEvent.i18nLanguageChanged, (_e, lang: unknown) => {
     try {
       i18n.setLocale(String(lang), I18N_BASE);
       i18n.translateDocument(document, I18N_BASE);
@@ -1319,7 +1320,7 @@ window.addEventListener('DOMContentLoaded', () => {
   });
 
   // React to tree label mode changes from main (names/titles/both)
-  ipcRenderer.on('treeLabelModeChanged', (_e, mode: unknown) => {
+  onMain(IpcEvent.treeLabelModeChanged, (_e, mode: unknown) => {
     const m = String(mode);
     if (m === 'name' || m === 'title' || m === 'both') {
       treeLabelMode = m;
@@ -1330,7 +1331,7 @@ window.addEventListener('DOMContentLoaded', () => {
     }
   });
 
-  ipcRenderer.on('pickerOptions', async (_e, payload: any) => {
+  onMain(IpcEvent.pickerOptions, async (_e, payload: any) => {
     const mode = payload?.mode;
     allowedNames = null;
     docRootName = null;

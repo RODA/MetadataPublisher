@@ -1,5 +1,6 @@
 import Sortable = require('sortablejs');
-import { ipcRenderer } from 'electron';
+import { invokeTypedMain } from '../../transport/electron/rendererIpc';
+import { IpcInvoke } from '../../transport/ipcRoutes';
 import { i18n } from '../../i18n';
 import {
   RenderLabelsArea,
@@ -145,7 +146,7 @@ export const renderLabelsArea: RenderLabelsArea = (
     if (!varName) return;
     try {
       const payload = collectFromDom();
-      const res = await ipcRenderer.invoke('update-variable-categories', varName, payload);
+      const res = await invokeTypedMain(IpcInvoke.updateVariableCategories, varName, payload);
       if (!res || typeof res !== 'object' || (res as any).ok !== true) {
         const msg = (res as any)?.error || (res as any)?.reason || 'apply failed';
         try { coms.sendTo('main', 'showMessageBox', 'error', 'Update Failed', String(msg)); } catch {}

@@ -1,14 +1,8 @@
-import { ipcRenderer } from 'electron';
+import { invokeTypedMain } from '../../transport/electron/rendererIpc';
+import type { ApplyCodebookCommandResult } from '../../transport/ipcContracts';
+import { IpcInvoke } from '../../transport/ipcRoutes';
 
 export type CodebookCommand = Record<string, unknown> | string;
-
-export type ApplyCodebookCommandResult = {
-    ok: boolean;
-    reason?: string;
-    error?: string;
-    // Some endpoints may include an updated XML fragment for incremental UI updates.
-    xml?: string;
-};
 
 export const applyCodebookCommand = async (
     cmd: CodebookCommand
@@ -16,7 +10,7 @@ export const applyCodebookCommand = async (
     try {
         const payload = typeof cmd === 'string' ? cmd : JSON.stringify(cmd);
         if (!payload) return { ok: false, reason: 'invalid-command' };
-        const res = await ipcRenderer.invoke('apply-codebook-command', payload);
+        const res = await invokeTypedMain(IpcInvoke.applyCodebookCommand, payload);
         if (res && typeof res === 'object' && 'ok' in res) {
             const result = res as ApplyCodebookCommandResult;
             if (!result.ok) {
@@ -38,7 +32,7 @@ export const applyVariableDocCommand = async (
     try {
         const payload = typeof cmd === 'string' ? cmd : JSON.stringify(cmd);
         if (!variableName || !payload) return { ok: false, reason: 'invalid-command' };
-        const res = await ipcRenderer.invoke('apply-variable-doc-command', String(variableName), payload);
+        const res = await invokeTypedMain(IpcInvoke.applyVariableDocCommand, String(variableName), payload);
         if (res && typeof res === 'object' && 'ok' in res) {
             const result = res as ApplyCodebookCommandResult;
             if (!result.ok) {

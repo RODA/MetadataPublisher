@@ -1,0 +1,51 @@
+export const IpcInvoke = {
+    applyCodebookCommand: 'apply-codebook-command',
+    applyVariableDocCommand: 'apply-variable-doc-command',
+    ddiGetElement: 'ddi-get-element',
+    ddiGlobalAttributes: 'get-ddi-global-attributes',
+    ddiInsertElement: 'ddi-insert-element',
+    ddiSearchElements: 'ddi-search-elements',
+    ddiTree: 'get-ddi-tree',
+    ddiElements: 'get-ddi-elements',
+    describeVariable: 'describe-variable',
+    describeVariableStats: 'describe-variable-stats',
+    fontScaleGet: 'get-font-scale',
+    fontScaleSet: 'set-font-scale',
+    getAboutInfo: 'get-about-info',
+    getTreeLabelMode: 'get-tree-label-mode',
+    getXmlCodebook: 'get-xmlcodebook',
+    loadDroppedFile: 'load-dropped-file',
+    monolangGet: 'get-monolang',
+    primeVariableFragmentsBatch: 'prime-variable-fragments-batch',
+    splitDatasetGet: 'get-dataset-split',
+    splitDocGet: 'get-doc-split',
+    splitMetaGet: 'get-meta-split',
+    updateVariableCategories: 'update-variable-categories',
+    updateVariableDocState: 'update-variable-doc-state',
+    updateVariableMeta: 'update-variable-meta',
+    variableCategoriesFromFragment: 'get-variable-categories-from-fragment',
+    variableMetaBatch: 'get-variable-meta-batch',
+    variableMetadata: 'get-variable-metadata',
+    variableNames: 'get-variable-names',
+    variableOrderSet: 'set-variable-order',
+    variableXmlFragment: 'get-variable-xml-fragment',
+} as const;
+
+export const IpcSend = {
+    sendTo: 'send-to',
+    splitDatasetSet: 'set-dataset-split',
+    splitDocSet: 'set-doc-split',
+    splitMetaSet: 'set-meta-split',
+} as const;
+
+export const IpcEvent = {
+    fontScaleChanged: 'fontScaleChanged',
+    i18nLanguageChanged: 'i18nLanguageChanged',
+    monolangChanged: 'monolangChanged',
+    pickerOptions: 'pickerOptions',
+    treeLabelModeChanged: 'treeLabelModeChanged',
+} as const;
+
+export type IpcInvokeRoute = typeof IpcInvoke[keyof typeof IpcInvoke];
+export type IpcSendRoute = typeof IpcSend[keyof typeof IpcSend];
+export type IpcEventRoute = typeof IpcEvent[keyof typeof IpcEvent];

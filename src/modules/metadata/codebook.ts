@@ -1,27 +1,8 @@
 import type { JsonValue } from './dditree.types';
 import * as Types from './codebook.types';
 import type { VarXmlIndex } from './varXmlIndex';
-
-let dditree: JsonValue | null = null;
-let ddielements: JsonValue | null = null;
-let ddiglobalAttributes: JsonValue | null = null;
-let ddielementIndex: Types.ElementIndex | null = null;
-let ddiChildOrder: Map<string, string[]> = new Map();
-let loadedCodebook: JsonValue | null = null;
-let monolang = false;
-let loadedCodebookSourcePath: string | null = null;
-let loadedCodebookExportHintPath: string | null = null;
-let loadedCodebookSavePath: string | null = null;
-let loadedCodebookImportSource: 'menu' | 'dragdrop' | 'unknown' = 'unknown';
-let varXmlIndex: VarXmlIndex | null = null;
-let shadowXmlPath: string | null = null;
-let varXmlOverrides: Map<string, { xml: string; prefix: string }> = new Map();
-let varXmlFragments: Map<string, { xml: string; prefix: string }> = new Map();
-let varFragmentStoreDir: string | null = null;
-let varFragmentOrder: string[] = [];
-let lastUserActionAt = 0;
-let codebookDirty = false;
-let dataDscrTouched = false;
+import { codebookStore } from './codebook.store';
+import type { CodebookImportSource } from './codebook.store';
 
 const normalizeAttrName: Types.NormalizeAttrName = (name) => {
     const lower = name.toLowerCase();
@@ -31,111 +12,151 @@ const normalizeAttrName: Types.NormalizeAttrName = (name) => {
 };
 
 export const setLoadedCodebookSourcePath = (path: string | null) => {
-    loadedCodebookSourcePath = (typeof path === 'string' && path) ? path : null;
+    codebookStore.update({
+        loadedCodebookSourcePath: (typeof path === 'string' && path) ? path : null
+    });
 };
 
-export const getLoadedCodebookSourcePath = () => loadedCodebookSourcePath;
+export const getLoadedCodebookSourcePath = () => codebookStore.getState().loadedCodebookSourcePath;
 
 export const setLoadedCodebookExportHintPath = (path: string | null) => {
-    loadedCodebookExportHintPath = (typeof path === 'string' && path) ? path : null;
+    codebookStore.update({
+        loadedCodebookExportHintPath: (typeof path === 'string' && path) ? path : null
+    });
 };
 
-export const getLoadedCodebookExportHintPath = () => loadedCodebookExportHintPath;
+export const getLoadedCodebookExportHintPath = () => codebookStore.getState().loadedCodebookExportHintPath;
 
 export const setLoadedCodebookSavePath = (path: string | null) => {
-    loadedCodebookSavePath = (typeof path === 'string' && path) ? path : null;
+    codebookStore.update({
+        loadedCodebookSavePath: (typeof path === 'string' && path) ? path : null
+    });
 };
 
-export const getLoadedCodebookSavePath = () => loadedCodebookSavePath;
+export const getLoadedCodebookSavePath = () => codebookStore.getState().loadedCodebookSavePath;
 
-export const setLoadedCodebookImportSource = (source: 'menu' | 'dragdrop' | 'unknown') => {
-    loadedCodebookImportSource = source || 'unknown';
+export const setLoadedCodebookImportSource = (source: CodebookImportSource) => {
+    codebookStore.update({
+        loadedCodebookImportSource: source || 'unknown'
+    });
 };
 
-export const getLoadedCodebookImportSource = () => loadedCodebookImportSource;
+export const getLoadedCodebookImportSource = () => codebookStore.getState().loadedCodebookImportSource;
 
 export const setShadowXmlPath = (path: string | null) => {
-    shadowXmlPath = (typeof path === 'string' && path) ? path : null;
+    codebookStore.update({
+        shadowXmlPath: (typeof path === 'string' && path) ? path : null
+    });
 };
 
-export const getShadowXmlPath = () => shadowXmlPath;
+export const getShadowXmlPath = () => codebookStore.getState().shadowXmlPath;
 
 export const clearVarXmlOverrides = () => {
-    varXmlOverrides = new Map();
+    codebookStore.update({
+        varXmlOverrides: new Map()
+    });
 };
 
 export const clearVarXmlFragments = () => {
-    varXmlFragments = new Map();
+    codebookStore.update({
+        varXmlFragments: new Map()
+    });
 };
 
 export const setVarFragmentStoreDir = (dir: string | null) => {
-    varFragmentStoreDir = (typeof dir === 'string' && dir) ? dir : null;
+    codebookStore.update({
+        varFragmentStoreDir: (typeof dir === 'string' && dir) ? dir : null
+    });
 };
 
-export const getVarFragmentStoreDir = () => varFragmentStoreDir;
+export const getVarFragmentStoreDir = () => codebookStore.getState().varFragmentStoreDir;
 
 export const setVarFragmentOrder = (order: string[]) => {
-    varFragmentOrder = Array.isArray(order) ? order.map((x) => String(x || '')).filter(Boolean) : [];
+    codebookStore.update({
+        varFragmentOrder: Array.isArray(order) ? order.map((x) => String(x || '')).filter(Boolean) : []
+    });
 };
 
-export const getVarFragmentOrder = () => varFragmentOrder;
+export const getVarFragmentOrder = () => codebookStore.getState().varFragmentOrder;
 
 export const clearVarFragmentStore = () => {
-    varFragmentStoreDir = null;
-    varFragmentOrder = [];
+    codebookStore.update({
+        varFragmentStoreDir: null,
+        varFragmentOrder: []
+    });
 };
 
 export const setDataDscrTouched = (touched: boolean) => {
-    dataDscrTouched = !!touched;
+    codebookStore.update({
+        dataDscrTouched: !!touched
+    });
 };
 
-export const isDataDscrTouched = () => dataDscrTouched;
+export const isDataDscrTouched = () => codebookStore.getState().dataDscrTouched;
 
 export const setVarXmlOverride = (name: string, xml: string, prefix = '') => {
     if (!name) return;
-    varXmlOverrides.set(String(name), { xml: String(xml ?? ''), prefix: String(prefix ?? '') });
+    const next = new Map(codebookStore.getState().varXmlOverrides);
+    next.set(String(name), {
+        xml: String(xml ?? ''),
+        prefix: String(prefix ?? '')
+    });
+    codebookStore.update({
+        varXmlOverrides: next
+    });
 };
 
 export const getVarXmlOverride = (name: string) => {
     if (!name) return null;
-    return varXmlOverrides.get(String(name)) ?? null;
+    return codebookStore.getState().varXmlOverrides.get(String(name)) ?? null;
 };
 
-export const getAllVarXmlOverrides = () => varXmlOverrides;
+export const getAllVarXmlOverrides = () => codebookStore.getState().varXmlOverrides;
 
 export const setVarXmlFragment = (name: string, xml: string, prefix = '') => {
     if (!name) return;
-    varXmlFragments.set(String(name), { xml: String(xml ?? ''), prefix: String(prefix ?? '') });
+    const next = new Map(codebookStore.getState().varXmlFragments);
+    next.set(String(name), {
+        xml: String(xml ?? ''),
+        prefix: String(prefix ?? '')
+    });
+    codebookStore.update({
+        varXmlFragments: next
+    });
 };
 
 export const getVarXmlFragment = (name: string) => {
     if (!name) return null;
-    return varXmlFragments.get(String(name)) ?? null;
+    return codebookStore.getState().varXmlFragments.get(String(name)) ?? null;
 };
 
-export const getAllVarXmlFragments = () => varXmlFragments;
+export const getAllVarXmlFragments = () => codebookStore.getState().varXmlFragments;
 
 export const setVarXmlIndex = (index: VarXmlIndex | null) => {
     // Stop any previous background reader.
-    try { varXmlIndex?.stop(); } catch {}
-    varXmlIndex = index;
+    try { codebookStore.getState().varXmlIndex?.stop(); } catch {}
+    codebookStore.update({
+        varXmlIndex: index
+    });
 };
 
-export const getVarXmlIndex = () => varXmlIndex;
+export const getVarXmlIndex = () => codebookStore.getState().varXmlIndex;
 
 export const markUserAction = () => {
-    lastUserActionAt = Date.now();
+    codebookStore.markUserAction();
 };
 
 export const isUserActive = (thresholdMs = 1200) => {
-    return Date.now() - lastUserActionAt < thresholdMs;
+    return codebookStore.isUserActive(thresholdMs);
 };
 
 export const setCodebookDirty = (dirty: boolean) => {
-    codebookDirty = !!dirty;
+    codebookStore.update({
+        codebookDirty: !!dirty
+    });
 };
 
-export const isCodebookDirty = () => codebookDirty;
+export const isCodebookDirty = () => codebookStore.getState().codebookDirty;
 
 export const detectMonolangFromCodebook: Types.JsonValueBoolean = (root) => {
     try {
@@ -388,7 +409,7 @@ export const ensureChild: Types.EnsureChild = (parent, childName, init?) => {
     let child = parent.children.find((c: any) => c && c.name === childName);
     if (child) return { child, index: parent.children.indexOf(child) };
 
-    const order = ddiChildOrder.get(parent.name || '');
+    const order = codebookStore.getState().ddiChildOrder.get(parent.name || '');
     const newChild: any = { name: childName, ...(init ?? {}) };
     let indexInserted = parent.children.length;
 
@@ -459,55 +480,71 @@ const buildChildOrder: Types.BuildChildOrder = (tree) => {
 };
 
 const rebuildElementIndex = () => {
-    if (!ddielements) return;
+    const state = codebookStore.getState();
+    if (!state.ddielements) return;
+
     try {
-        ddielementIndex = buildElementIndex(dditree, ddielements);
-        ddiChildOrder = buildChildOrder(dditree);
+        codebookStore.update({
+            ddielementIndex: buildElementIndex(state.dditree, state.ddielements),
+            ddiChildOrder: buildChildOrder(state.dditree)
+        });
     } catch (error) {
-        ddielementIndex = null;
-        ddiChildOrder = new Map();
+        codebookStore.update({
+            ddielementIndex: null,
+            ddiChildOrder: new Map()
+        });
         try { console.error('[Main] failed to build DDI element index', error); } catch {}
     }
 };
 
 export const setDDIBundle: Types.SetDDIBundle = (bundle) => {
     if (!bundle) {
-        dditree = null;
-        ddielements = null;
-        ddiglobalAttributes = null;
-        ddielementIndex = null;
-        ddiChildOrder = new Map();
+        codebookStore.update({
+            dditree: null,
+            ddielements: null,
+            ddiglobalAttributes: null,
+            ddielementIndex: null,
+            ddiChildOrder: new Map()
+        });
         return;
     }
-    dditree = bundle.tree;
-    ddielements = bundle.elements;
-    ddiglobalAttributes = (bundle as any).global_attributes ?? null;
+    codebookStore.update({
+        dditree: bundle.tree,
+        ddielements: bundle.elements,
+        ddiglobalAttributes: (bundle as any).global_attributes ?? null
+    });
     rebuildElementIndex();
 };
 
 export const searchDDIElements: Types.SearchDDIElements = (query, opts?) => {
-    if (!ddielementIndex) rebuildElementIndex();
-    if (!ddielementIndex) return [];
+    if (!codebookStore.getState().ddielementIndex) rebuildElementIndex();
+    const index = codebookStore.getState().ddielementIndex;
+    if (!index) return [];
+
     try {
-        return ddielementIndex.search(query, opts);
+        return index.search(query, opts);
     } catch {
         return [];
     }
 };
 
 export const getDDIElement: Types.GetDDIElement = (name) => {
-    if (!ddielementIndex) rebuildElementIndex();
-    if (!ddielementIndex) return null;
-    return ddielementIndex.byName.get(name) ?? null;
+    if (!codebookStore.getState().ddielementIndex) rebuildElementIndex();
+    const index = codebookStore.getState().ddielementIndex;
+    if (!index) return null;
+
+    return index.byName.get(name) ?? null;
 };
 
 export const setLoadedCodebook: Types.JsonValueVoid = (book) => {
-    loadedCodebook = book;
-    monolang = detectMonolangFromCodebook(loadedCodebook);
+    codebookStore.update({
+        loadedCodebook: book,
+        monolang: detectMonolangFromCodebook(book)
+    });
 };
 
-export const getDDITree = () => dditree;
-export const getDDIElements = () => ddielements;
-export const getDDIGlobalAttributes = () => ddiglobalAttributes;
-export const getLoadedCodebook = () => loadedCodebook;
-export const getMonolang = () => monolang;
+export const getDDITree = () => codebookStore.getState().dditree;
+export const getDDIElements = () => codebookStore.getState().ddielements;
+export const getDDIGlobalAttributes = () => codebookStore.getState().ddiglobalAttributes;
+export const getLoadedCodebook = () => codebookStore.getState().loadedCodebook;
+export const getMonolang = () => codebookStore.getState().monolang;

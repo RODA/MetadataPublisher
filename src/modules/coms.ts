@@ -1,6 +1,7 @@
 // encapsulation
 
-import { ipcRenderer } from 'electron';
+import { onMain, sendMain } from '../transport/electron/rendererIpc';
+import { IpcSend } from '../transport/ipcRoutes';
 import type { Communications } from './coms.types';
 import { EventEmitter } from 'events';
 // import * as utils from '../library/utils';
@@ -26,11 +27,11 @@ export const coms = {
     // send to all listeners from all processes, via ipcMain
     send(channel, ...args) {
         coms.sendTo('all', channel, ...args);
-        // ipcRenderer.send("send-to", "all", channel, ...args);
+        // sendMain(IpcSend.sendTo, "all", channel, ...args);
     },
 
     sendTo(window, channel, ...args) {
-        ipcRenderer.send("send-to", window, channel, ...args);
+        sendMain(IpcSend.sendTo, window, channel, ...args);
     },
 
     on(channel, listener) {
@@ -39,10 +40,10 @@ export const coms = {
 
         if (!registeredChannels.has(channel)) {
             // Support both the legacy prefixed channel and a clean channel name
-            ipcRenderer.on(responseChannel, (_event, ...args) => {
+            onMain(responseChannel, (_event, ...args) => {
                 messenger.emit(channel, ...args);
             });
-            ipcRenderer.on(channel, (_event, ...args) => {
+            onMain(channel, (_event, ...args) => {
                 messenger.emit(channel, ...args);
             });
             registeredChannels.add(channel);
@@ -55,10 +56,10 @@ export const coms = {
         const responseChannel = `message-from-main-${channel}`;
 
         if (!registeredChannels.has(channel)) {
-            ipcRenderer.on(responseChannel, (_event, ...args) => {
+            onMain(responseChannel, (_event, ...args) => {
                 messenger.emit(channel, ...args);
             });
-            ipcRenderer.on(channel, (_event, ...args) => {
+            onMain(channel, (_event, ...args) => {
                 messenger.emit(channel, ...args);
             });
             registeredChannels.add(channel);

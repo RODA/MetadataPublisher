@@ -1,10 +1,10 @@
-import { dialog } from 'electron';
 import * as fs from 'fs';
 import * as path from 'path';
 import { spawn, spawnSync } from 'child_process';
 import type { ChildProcess } from 'child_process';
 import * as readline from 'readline';
 import { i18n } from '../../i18n';
+import * as hostDialogs from '../../host/electron/codebookFileDialogs';
 import { R_HELPER_REQUIRED_FILES, resolveBundledRDir, resolveBundledRscriptPath } from '../appPaths';
 import type { Backend, BackendInitStatus, BackendRunOptions, BackendRunResult } from './types';
 import { parseRunResult } from './rUtils';
@@ -379,7 +379,7 @@ const notifyNoNativeR = async () => {
     if (nativeNotFoundNotified) return;
     nativeNotFoundNotified = true;
     try {
-        dialog.showErrorBox(i18n.t('messages.rerror'), i18n.t('messages.native.notfound'));
+        hostDialogs.showErrorBox(i18n.t('messages.rerror'), i18n.t('messages.native.notfound'));
     } catch {}
 };
 
@@ -389,7 +389,7 @@ const notifyNativeMissingPackages = async (missing: string[]) => {
     const packages = missing.length ? missing.join(', ') : i18n.t('messages.native.unknownPackages');
     const message = i18n.t('messages.native.missing', { packages });
     try {
-        dialog.showErrorBox(i18n.t('messages.rerror'), message);
+        hostDialogs.showErrorBox(i18n.t('messages.rerror'), message);
     } catch {}
 };
 
@@ -398,7 +398,7 @@ const notifyNativeInitFailed = async (errorMessage?: string) => {
     nativeInitFailedNotified = true;
     const msg = errorMessage ? `${i18n.t('messages.native.initfailed')}\n\n${errorMessage}` : i18n.t('messages.native.initfailed');
     try {
-        dialog.showErrorBox(i18n.t('messages.rerror'), msg);
+        hostDialogs.showErrorBox(i18n.t('messages.rerror'), msg);
     } catch {}
 };
 

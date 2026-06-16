@@ -1,10 +1,10 @@
-import { dialog } from 'electron';
 import { i18n } from '../../i18n';
+import * as hostDialogs from '../../host/electron/codebookFileDialogs';
 import type { Backend, BackendRunResult } from './types';
 
 export const showBackendError = (message: string) => {
     try {
-        dialog.showErrorBox(i18n.t('messages.rerror'), message);
+        hostDialogs.showErrorBox(i18n.t('messages.rerror'), message);
     } catch {}
 };
 

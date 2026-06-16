@@ -1,0 +1,215 @@
+import * as fs from 'fs';
+import * as path from 'path';
+
+import {
+    getAllVarXmlFragments,
+    getAllVarXmlOverrides,
+    getLoadedCodebookSourcePath,
+    getVarFragmentOrder,
+    getVarFragmentStoreDir,
+    getVarXmlIndex,
+    setVarFragmentOrder,
+    setVarXmlFragment
+} from './codebook';
+
+let varFragWriteQueue: Promise<void> = Promise.resolve();
+
+export const readFragment = async (
+    filePath: string,
+    start: number,
+    end: number
+): Promise<string> => {
+    const len = Math.max(0, end - start);
+    const fh = await fs.promises.open(filePath, 'r');
+
+    try {
+        const buf = Buffer.alloc(len);
+        await fh.read(buf, 0, len, start);
+
+        return buf.toString('utf8');
+    }
+    finally {
+        await fh.close();
+    }
+};
+
+export const varFragFileName = function(varName: string): string {
+    return `${encodeURIComponent(String(varName || ''))}.xml`;
+};
+
+const enqueueVarFragWrite = function(task: () => Promise<void>) {
+    varFragWriteQueue = varFragWriteQueue.then(task).catch(() => {});
+
+    return varFragWriteQueue;
+};
+
+export const persistVarFragmentAndOrder = async (
+    varName: string,
+    xml: string
+): Promise<void> => {
+    const dir = getVarFragmentStoreDir();
+    const name = String(varName || '');
+
+    if (!dir || !name) return;
+
+    await enqueueVarFragWrite(async () => {
+        await fs.promises.mkdir(dir, {
+            recursive: true
+        });
+
+        const filePath = path.join(dir, varFragFileName(name));
+        await fs.promises.writeFile(filePath, String(xml ?? ''), 'utf8');
+
+        const current = getVarFragmentOrder();
+        if (!current.includes(name)) {
+            const next = current.concat(name);
+            setVarFragmentOrder(next);
+            await fs.promises.writeFile(
+                path.join(dir, 'vars.index.json'),
+                JSON.stringify(next),
+                'utf8'
+            );
+        }
+    });
+};
+
+export const persistVarFragmentShadowVoid = async (
+    varName: string,
+    xml: string
+): Promise<void> => {
+    try {
+        await persistVarFragmentAndOrder(varName, xml);
+    }
+    catch {}
+};
+
+export const setVarFragmentOrderAndPersistVoid = async (
+    order: string[]
+): Promise<void> => {
+    const dir = getVarFragmentStoreDir();
+    const next = Array.isArray(order)
+        ? order.map((x) => String(x || '').trim()).filter(Boolean)
+        : [];
+
+    if (!next.length) return;
+
+    setVarFragmentOrder(next);
+
+    if (!dir) return;
+
+    await enqueueVarFragWrite(async () => {
+        await fs.promises.mkdir(dir, {
+            recursive: true
+        });
+        await fs.promises.writeFile(
+            path.join(dir, 'vars.index.json'),
+            JSON.stringify(next),
+            'utf8'
+        );
+    });
+};
+
+export const ensureVarFragmentStoreComplete = async (opts?: {
+    onProgress?: (done: number, total: number) => void;
+}): Promise<{ ok: true; total: number } | { ok: false; error: string }> => {
+    const sourcePath = getLoadedCodebookSourcePath();
+    const index = getVarXmlIndex();
+    const dir = getVarFragmentStoreDir();
+
+    if (!sourcePath || !index || !dir) {
+        return {
+            ok: false,
+            error: 'fragment-store-not-ready'
+        };
+    }
+
+    const ordered = Array.from(index.vars.entries())
+        .map(([name, e]) => {
+            return {
+                name: String(name || ''),
+                entry: e
+            };
+        })
+        .filter((x) => {
+            return !!x.name;
+        })
+        .sort((a, b) => {
+            return a.entry.start - b.entry.start;
+        });
+
+    const total = ordered.length;
+    let done = 0;
+    const overrides = getAllVarXmlOverrides();
+    const mem = getAllVarXmlFragments();
+
+    const emit = function() {
+        try {
+            opts?.onProgress?.(done, total);
+        }
+        catch {}
+    };
+    emit();
+
+    for (const item of ordered) {
+        const nm = item.name;
+        const ov = overrides.get(nm);
+
+        if (ov?.xml) {
+            try {
+                setVarXmlFragment(nm, String(ov.xml), String(ov.prefix ?? item.entry.prefix ?? ''));
+            }
+            catch {}
+
+            await persistVarFragmentAndOrder(nm, String(ov.xml));
+            done += 1;
+            emit();
+            continue;
+        }
+
+        let hasDisk = false;
+        try {
+            await fs.promises.access(
+                path.join(dir, varFragFileName(nm)),
+                fs.constants.R_OK
+            );
+            hasDisk = true;
+        }
+        catch {}
+
+        if (hasDisk) {
+            done += 1;
+            emit();
+            continue;
+        }
+
+        const cached = mem.get(nm);
+        if (cached?.xml) {
+            await persistVarFragmentAndOrder(nm, String(cached.xml));
+            done += 1;
+            emit();
+            continue;
+        }
+
+        const frag = await readFragment(sourcePath, item.entry.start, item.entry.end);
+        try {
+            setVarXmlFragment(nm, frag, item.entry.prefix || '');
+        }
+        catch {}
+        await persistVarFragmentAndOrder(nm, frag);
+        done += 1;
+        emit();
+    }
+
+    try {
+        const names = ordered.map((x) => {
+            return x.name;
+        });
+        await setVarFragmentOrderAndPersistVoid(names);
+    }
+    catch {}
+
+    return {
+        ok: true,
+        total
+    };
+};

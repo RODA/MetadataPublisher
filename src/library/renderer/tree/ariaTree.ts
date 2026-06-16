@@ -1,4 +1,5 @@
-import { ipcRenderer } from 'electron';
+import { invokeTypedMain } from '../../../transport/electron/rendererIpc';
+import { IpcInvoke } from '../../../transport/ipcRoutes';
 import Sortable = require('sortablejs');
 import { i18n } from '../../../i18n';
 import { coms } from '../../../modules/coms';
@@ -307,7 +308,7 @@ export function mountAriaTree(
         const bodyElBefore = document.querySelector('.vars-table__body') as HTMLElement | null;
         const prevScrollTop = bodyElBefore?.scrollTop ?? 0;
         try {
-          const metaPayload: unknown = await ipcRenderer.invoke('get-variable-metadata');
+          const metaPayload: unknown = await invokeTypedMain(IpcInvoke.variableMetadata);
           const variables = normalizeVariableMetadata(metaPayload);
           if (variables.length) {
             updateVariableCache(variables);
@@ -511,7 +512,7 @@ export function mountAriaTree(
 
         const applyVarPatch = async (currentName: string, patch: Record<string, unknown>) => {
           try {
-            const res = await ipcRenderer.invoke('update-variable-meta', currentName, patch);
+            const res = await invokeTypedMain(IpcInvoke.updateVariableMeta, currentName, patch);
             if (!res || typeof res !== 'object' || (res as any).ok !== true) {
               const msg = (res as any)?.error || (res as any)?.reason || 'apply failed';
               try { coms.sendTo('main', 'showMessageBox', 'error', 'Update Failed', String(msg)); } catch {}
@@ -788,7 +789,7 @@ export function mountAriaTree(
             for (const { name } of batch) inFlightOneShot.add(name);
             try {
               const names = batch.map((x) => x.name);
-              const rowsPayload: unknown = await ipcRenderer.invoke('get-variable-meta-batch', names);
+              const rowsPayload: unknown = await invokeTypedMain(IpcInvoke.variableMetaBatch, names);
               const normalized = normalizeVariableMetadata(rowsPayload);
               const byName = new Map<string, VariableMeta>();
               normalized.forEach((m) => byName.set(String(m.name || ''), m));
@@ -863,7 +864,7 @@ export function mountAriaTree(
         varsOrder = reordered;
         updateVariableCache(reordered);
         try {
-          void ipcRenderer.invoke('set-variable-order', reordered.map((x) => x.name));
+          void invokeTypedMain(IpcInvoke.variableOrderSet, reordered.map((x) => x.name));
         } catch {}
         persistTreeState();
       }
@@ -1059,7 +1060,7 @@ export function mountAriaTree(
       const runner = (async () => {
         if (withCover) renderState.setDatasetLoading(true);
         try {
-          const names: unknown = await ipcRenderer.invoke('get-variable-names');
+          const names: unknown = await invokeTypedMain(IpcInvoke.variableNames);
           const arr = Array.isArray(names) ? (names as string[]) : [];
           const variables = arr.map((name) => ({ name: String(name) }));
           varsLoaded = true;

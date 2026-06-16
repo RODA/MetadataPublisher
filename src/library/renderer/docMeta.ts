@@ -7,7 +7,8 @@ import { I18N_BASE } from './constants';
 import { renderState } from './state';
 import { normalizeName, prettyXmlExample } from './shared';
 import * as utils from '../utils';
-import { ipcRenderer } from 'electron';
+import { invokeTypedMain } from '../../transport/electron/rendererIpc';
+import { IpcInvoke } from '../../transport/ipcRoutes';
 import { applyVariableDocCommand } from './codebookCommands';
 import { docIdxPathToRelXpath, formatDocTreeNodeLabel, getCurrentDocTreeRoot, getDocLocationByPath } from './docTree';
 import { coms } from '../../modules/coms';
@@ -151,7 +152,7 @@ export const renderDocMeta: RenderDocMeta = (elementName) => {
         const selectedPath = renderState.docSelectedPath ? [...renderState.docSelectedPath] : null;
         const selectedName = renderState.docSelectedElementName || null;
         // Persist only UI helper state for Documentation.
-        void ipcRenderer.invoke('update-variable-doc-state', varName, { selectedPath, selectedName });
+        void invokeTypedMain(IpcInvoke.updateVariableDocState, varName, { selectedPath, selectedName });
       } catch {}
     }, delayMs);
   };
@@ -207,7 +208,7 @@ export const renderDocMeta: RenderDocMeta = (elementName) => {
             const xml = xmlFromApply || ((): string => '')();
             let nextXml = xml;
             if (!nextXml) {
-              const frag = await ipcRenderer.invoke('get-variable-xml-fragment', varName);
+              const frag = await invokeTypedMain(IpcInvoke.variableXmlFragment, varName);
               if (frag && typeof frag === 'object' && (frag as any).ok === true && typeof (frag as any).xml === 'string') {
                 nextXml = String((frag as any).xml);
               }
@@ -919,7 +920,7 @@ export const renderDocMeta: RenderDocMeta = (elementName) => {
           if (datasetSelectionKind !== 'variable' || !datasetSelectedVariable) return;
           const current = String(datasetSelectedVariable);
           try {
-            const res = await ipcRenderer.invoke('update-variable-meta', current, { name: v });
+            const res = await invokeTypedMain(IpcInvoke.updateVariableMeta, current, { name: v });
             if (!res || typeof res !== 'object' || (res as any).ok !== true) {
               const msg = (res as any)?.error || (res as any)?.reason || 'apply failed';
               try { coms.sendTo('main', 'showMessageBox', 'error', 'Update Failed', String(msg)); } catch {}

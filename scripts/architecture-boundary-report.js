@@ -1,0 +1,96 @@
+#!/usr/bin/env node
+const fs = require('fs');
+const path = require('path');
+
+const root = path.resolve(__dirname, '..');
+const srcDir = path.join(root, 'src');
+
+const electronImport = /from\s+['"]electron['"]|require\(\s*['"]electron['"]\s*\)/;
+
+const allowedElectronPaths = [
+    'main.ts',
+    'preload/',
+    'host/electron/',
+    'ipc/',
+    'transport/electron/'
+];
+
+const ignoredDirs = new Set([
+    'node_modules',
+    'dist',
+    'build',
+    '.git'
+]);
+
+const toRepoPath = function(filePath) {
+    return path.relative(srcDir, filePath).replace(/\\/g, '/');
+};
+
+const isAllowedElectronPath = function(repoPath) {
+    return allowedElectronPaths.some((allowed) => {
+        return repoPath === allowed || repoPath.startsWith(allowed);
+    });
+};
+
+const listTypeScriptFiles = function(dir) {
+    const files = [];
+
+    fs.readdirSync(dir, {
+        withFileTypes: true
+    }).forEach((entry) => {
+        if (ignoredDirs.has(entry.name)) {
+            return;
+        }
+
+        const fullPath = path.join(dir, entry.name);
+
+        if (entry.isDirectory()) {
+            files.push(...listTypeScriptFiles(fullPath));
+            return;
+        }
+
+        if (entry.isFile() && fullPath.endsWith('.ts')) {
+            files.push(fullPath);
+        }
+    });
+
+    return files;
+};
+
+const main = function() {
+    if (!fs.existsSync(srcDir)) {
+        console.error(`[architecture] Missing source directory: ${srcDir}`);
+        process.exit(1);
+    }
+
+    const violations = [];
+
+    listTypeScriptFiles(srcDir).forEach((filePath) => {
+        const repoPath = toRepoPath(filePath);
+        const text = fs.readFileSync(filePath, 'utf8');
+
+        if (!electronImport.test(text)) {
+            return;
+        }
+
+        if (isAllowedElectronPath(repoPath)) {
+            return;
+        }
+
+        violations.push(repoPath);
+    });
+
+    if (!violations.length) {
+        console.log('[architecture] No Electron imports outside approved host/bridge paths.');
+        return;
+    }
+
+    console.log('[architecture] Electron imports outside approved host/bridge paths:');
+    violations.sort().forEach((filePath) => {
+        console.log(`  - src/${filePath}`);
+    });
+    console.log(`\n[architecture] Baseline count: ${violations.length}`);
+    console.log('[architecture] This report is informational until the boundary cleanup slices remove the baseline.');
+};
+
+main();

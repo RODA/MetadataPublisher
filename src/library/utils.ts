@@ -3,11 +3,17 @@
 // these do not depend on browser-only APIs, so can be imported
 // in both renderer AND main process.
 
-import { BrowserWindow } from 'electron';
 import * as path from 'path';
 import * as fs from "fs";
 import type * as Types from './utils.types';
 import { settings } from '../modules/settings';
+
+type BoundsWindow = {
+    getBounds: () => {
+        width: number;
+        height: number;
+    };
+};
 
 const TRUE_SET = new Set(['true', 't', '1']); // , 'yes', 'y', 'on'
 const FALSE_SET = new Set(['false', 'f', '0']); // , 'no', 'n', 'off'
@@ -417,7 +423,7 @@ export const readWindowBounds: Types.WindowBounds = () => {
     return null;
 }
 
-export const saveWindowBounds = (win: BrowserWindow | null) => {
+export const saveWindowBounds = (win: BoundsWindow | null) => {
     if (!win) return;
     try {
         const { width, height } = win.getBounds();

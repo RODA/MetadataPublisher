@@ -1,0 +1,211 @@
+import * as fs from 'fs';
+import * as os from 'os';
+import * as path from 'path';
+import type { Backend } from '../backend';
+import { escapeForR } from '../backend/rUtils';
+import type * as Types from './codebook.types';
+import type { JsonValue } from './dditree.types';
+import * as metadataRBackend from './rBackend';
+import { parseCodebookXmlJs } from './xmlLoad';
+import { readEmbeddedDatasetBase64FromXmlFile } from './embeddedDatasetXml';
+import {
+    createMinimalCodebookRoot,
+    ensureForeignDescriptorsInCodebookTree,
+    readDatasetDimensions,
+} from './descriptorScaffold';
+
+type TimingLogger = (label: string, details?: Record<string, unknown>) => void;
+
+type CodebookLoadDeps = {
+    appVersion: string;
+    getDdiElement: Types.GetDDIElement;
+    timingLog?: TimingLogger;
+};
+
+const tnow = () => Date.now();
+
+const logTiming = (
+    deps: CodebookLoadDeps,
+    label: string,
+    details?: Record<string, unknown>
+) => {
+    try {
+        deps.timingLog?.(label, details);
+    } catch {}
+};
+
+const sendEmbeddedDatasetB64ToR = async (
+    backend: Backend,
+    b64: string,
+    timingLog?: TimingLogger
+): Promise<void> => {
+    const payload = (b64 || '').replace(/\s+/g, '');
+    if (!payload) {
+        await metadataRBackend.runOrThrowNoUi(
+            backend,
+            'load_embedded_dataset_b64("")',
+            { returnValue: false }
+        );
+        return;
+    }
+
+    // Hand off via a temp .b64 file instead of passing raw base64 in the command.
+    // This avoids large IPC/escaping overhead and command-size edge cases.
+    const tmpDir = os.tmpdir();
+    const prepStart = tnow();
+    const fileName = `mp-rawdata-${Date.now()}-${Math.random().toString(36).slice(2)}.b64`;
+    const hostPath = path.join(tmpDir, fileName);
+    await fs.promises.writeFile(hostPath, payload, 'utf8');
+    try {
+        timingLog?.('dataset-b64:write-temp', { ms: tnow() - prepStart, bytes: payload.length });
+    } catch {}
+
+    try {
+        if (backend?.capabilities?.supportsHostMounts && typeof backend.mount === 'function') {
+            const mountStart = tnow();
+            await backend.mount({ what: tmpDir, where: '/hosttmpb64' });
+            try {
+                timingLog?.('dataset-b64:mount-tempdir', { ms: tnow() - mountStart });
+            } catch {}
+            const loadStart = tnow();
+            await metadataRBackend.runOrThrowNoUi(
+                backend,
+                `load_embedded_dataset_b64_file("/hosttmpb64/${escapeForR(fileName)}")`,
+                { returnValue: false }
+            );
+            try {
+                timingLog?.('dataset-b64:run-load-file', { ms: tnow() - loadStart });
+            } catch {}
+            return;
+        }
+
+        const loadStart = tnow();
+        await metadataRBackend.runOrThrowNoUi(
+            backend,
+            `load_embedded_dataset_b64_file("${escapeForR(hostPath)}")`,
+            { returnValue: false }
+        );
+        try {
+            timingLog?.('dataset-b64:run-load-file', { ms: tnow() - loadStart });
+        } catch {}
+    } finally {
+        try { await fs.promises.unlink(hostPath); } catch {}
+    }
+};
+
+export const loadCodebookWithDeps = async (
+    backend: Backend,
+    hostFilePath: string,
+    deps: CodebookLoadDeps,
+    opts?: Parameters<Types.LoadCodebook>[2]
+): Promise<JsonValue | null> => {
+    const totalStart = tnow();
+    logTiming(deps, 'loadCodebook:start', { backend: backend.mode, hostFilePath });
+    const readyStart = tnow();
+    const ready = await metadataRBackend.ensureBackendReadyNoUi(backend);
+    logTiming(deps, 'loadCodebook:ensureBackendReady', { ms: tnow() - readyStart, ready });
+    if (!ready) {
+        logTiming(deps, 'loadCodebook:not-ready', { ms: tnow() - totalStart });
+        return null;
+    }
+
+    try {
+        let filePath = hostFilePath;
+        const ext = path.extname(hostFilePath || '').toLowerCase();
+        const isXmlInput = ext === '.xml';
+
+        if (backend.capabilities.supportsHostMounts) {
+            if (!backend.mount) {
+                throw new Error('Backend does not support host mounts');
+            }
+            const dirname = path.dirname(hostFilePath);
+            const filename = path.basename(hostFilePath);
+            const mountStart = tnow();
+            opts?.onStage?.('loading-file');
+            await backend.mount({ what: dirname, where: '/hostfile' });
+            filePath = `/hostfile/${filename}`;
+            logTiming(deps, 'loadCodebook:mount', { ms: tnow() - mountStart });
+        }
+
+        let parsedFromJs: JsonValue | null = null;
+        let embeddedB64: string | null = null;
+        try {
+            await metadataRBackend.runOrThrowNoUi(
+                backend,
+                `set_dataset_origin("${isXmlInput ? 'xml' : 'foreign'}")`,
+                { returnValue: false }
+            );
+        } catch {}
+
+        if (isXmlInput) {
+            const jsParseStart = tnow();
+            opts?.onStage?.('loading-file');
+            const parsed = await parseCodebookXmlJs(hostFilePath);
+            parsedFromJs = parsed.tree;
+            embeddedB64 = parsed.embeddedB64;
+            logTiming(deps, 'loadCodebook:parseCodebookXmlJs', { ms: tnow() - jsParseStart, ok: !!parsedFromJs });
+            if (!parsedFromJs) return null;
+        } else {
+            opts?.onStage?.('loading-file');
+            const initCmd = `dataset <- DDIwR::convert("${escapeForR(filePath)}")`;
+            await metadataRBackend.runOrThrowNoUi(backend, initCmd, { returnValue: false });
+        }
+
+        if (isXmlInput) {
+            const datasetStart = tnow();
+            if (!embeddedB64) {
+                embeddedB64 = await readEmbeddedDatasetBase64FromXmlFile(hostFilePath);
+            }
+            if (embeddedB64 && embeddedB64.length) {
+                await sendEmbeddedDatasetB64ToR(backend, embeddedB64, deps.timingLog);
+            } else {
+                await metadataRBackend.runOrThrowNoUi(
+                    backend,
+                    'load_embedded_dataset_b64("")',
+                    { returnValue: false }
+                );
+            }
+            logTiming(deps, 'loadCodebook:load_embedded_dataset_b64', {
+                ms: tnow() - datasetStart,
+                found: !!embeddedB64,
+                b64_len: embeddedB64 ? embeddedB64.length : 0,
+            });
+        }
+
+        let normalized: JsonValue | null = parsedFromJs;
+        if (!normalized) {
+            if (!isXmlInput) {
+                normalized = createMinimalCodebookRoot(deps.getDdiElement);
+            } else {
+                const normalizeStart = tnow();
+                normalized = await metadataRBackend.runOrThrowNoUi(
+                    backend,
+                    'normalize_codebook(codeBook)'
+                ) as JsonValue;
+                logTiming(deps, 'loadCodebook:normalize_codebook', { ms: tnow() - normalizeStart });
+            }
+        }
+
+        if (!isXmlInput && normalized) {
+            const { caseQnty, varQnty } = await readDatasetDimensions(backend, {
+                runCommand: metadataRBackend.runOrThrowNoUi,
+            });
+            normalized = ensureForeignDescriptorsInCodebookTree(normalized, {
+                sourcePath: hostFilePath,
+                caseQnty,
+                varQnty,
+                softwareVersion: deps.appVersion,
+                getDdiElement: deps.getDdiElement,
+            });
+        }
+
+        logTiming(deps, 'loadCodebook:done', { ms: tnow() - totalStart });
+        return normalized as JsonValue;
+    } catch (err) {
+        logTiming(deps, 'loadCodebook:failed', {
+            ms: tnow() - totalStart,
+            error: err instanceof Error ? err.message : String(err),
+        });
+        return null;
+    }
+};

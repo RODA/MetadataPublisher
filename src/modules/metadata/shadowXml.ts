@@ -157,3 +157,59 @@ export const rebuildShadowXml = async (params: {
 
     await fs.promises.rename(tmpPath, outPath);
 };
+
+type ShadowRebuildControllerDeps = {
+    getSourcePath: () => string | null;
+    getShadowPath: () => string | null;
+    getIndex: () => VarXmlIndex | null;
+    getOverrides: () => Map<string, VarOverride>;
+    shouldPause: () => boolean;
+};
+
+export const createShadowRebuildController = (deps: ShadowRebuildControllerDeps) => {
+    let rebuildInFlight: Promise<void> | null = null;
+    let rebuildPending = false;
+
+    const rebuildFromState = async () => {
+        const sourcePath = deps.getSourcePath();
+        const shadowPath = deps.getShadowPath();
+        const index = deps.getIndex();
+        const overrides = deps.getOverrides();
+        if (!sourcePath || !shadowPath || !index) {
+            return { ok: false, error: 'missing-state' as const };
+        }
+        try {
+            await rebuildShadowXml({
+                sourcePath,
+                outPath: shadowPath,
+                index,
+                overrides,
+                shouldPause: deps.shouldPause,
+            });
+            return { ok: true as const };
+        } catch (err) {
+            const message = err instanceof Error ? err.message : String(err);
+            return { ok: false as const, error: message };
+        }
+    };
+
+    const schedule = () => {
+        rebuildPending = true;
+        if (rebuildInFlight) return;
+        rebuildInFlight = (async () => {
+            try {
+                while (rebuildPending) {
+                    rebuildPending = false;
+                    await rebuildFromState();
+                }
+            } finally {
+                rebuildInFlight = null;
+            }
+        })();
+    };
+
+    return {
+        rebuildFromState,
+        schedule,
+    };
+};

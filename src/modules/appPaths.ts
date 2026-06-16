@@ -1,7 +1,7 @@
-import { app } from 'electron';
 import * as fs from 'fs';
 import * as os from 'os';
 import * as path from 'path';
+import { isHostPackaged } from '../host/electron/appEnvironment';
 
 type BundledRDirOptions = {
   fromDir?: string;
@@ -66,7 +66,7 @@ export function resolveBundledRDir(options: BundledRDirOptions = {}): string {
   const requiredFiles = options.requiredFiles ?? R_HELPER_REQUIRED_FILES;
   const resourcesPath = (process as any).resourcesPath as string | undefined;
 
-  if (app.isPackaged) {
+  if (isHostPackaged()) {
     const packaged = preferExistingDir(
       [
         resourcesPath ? path.resolve(resourcesPath, 'library/R') : '',
@@ -103,7 +103,7 @@ const isFile = (p: string): boolean => {
 
 const portableRuntimeCandidates = (fromDir: string): string[] => {
   const resourcesPath = (process as any).resourcesPath as string | undefined;
-  if (app.isPackaged) {
+  if (isHostPackaged()) {
     return [
       resourcesPath ? path.resolve(resourcesPath, 'R-runtime') : '',
       resourcesPath ? path.resolve(resourcesPath, 'R_Portable') : '',

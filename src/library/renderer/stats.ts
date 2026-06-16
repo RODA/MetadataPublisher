@@ -1,4 +1,5 @@
-import { ipcRenderer } from 'electron';
+import { invokeTypedMain } from '../../transport/electron/rendererIpc';
+import { IpcInvoke } from '../../transport/ipcRoutes';
 import { i18n } from '../../i18n';
 import { VariableCategories } from './labels.types';
 import { CheckboxControl } from './shared.types';
@@ -641,7 +642,7 @@ export const loadVariableDetails: LoadVariableDetails = async (varName, opts) =>
   let fragmentCategories: VariableCategories | null = null;
   if (!statsOnly) {
     try {
-      const fastPayload: unknown = await ipcRenderer.invoke('get-variable-categories-from-fragment', varName);
+      const fastPayload: unknown = await invokeTypedMain(IpcInvoke.variableCategoriesFromFragment, varName);
       if (nonce !== renderState.variableDetailsNonce) return;
       if (fastPayload && typeof fastPayload === 'object') {
         const raw = fastPayload as Record<string, unknown>;
@@ -660,7 +661,7 @@ export const loadVariableDetails: LoadVariableDetails = async (varName, opts) =>
     }
   }
   try {
-    const payload: unknown = await ipcRenderer.invoke('describe-variable-stats', varName, renderState.weightVariableName);
+    const payload: unknown = await invokeTypedMain(IpcInvoke.describeVariableStats, varName, renderState.weightVariableName);
     if (nonce !== renderState.variableDetailsNonce) return;
     let categories: VariableCategories | null = null;
     let statsDetails: VariableStatsDetails | null = null;

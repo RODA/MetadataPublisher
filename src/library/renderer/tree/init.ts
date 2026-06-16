@@ -1,5 +1,6 @@
 import * as path from 'path';
-import { ipcRenderer } from 'electron';
+import { invokeTypedMain, onMain } from '../../../transport/electron/rendererIpc';
+import { IpcEvent, IpcInvoke } from '../../../transport/ipcRoutes';
 import { i18n } from '../../../i18n';
 import { coms, showMessage } from '../../../modules/coms';
 import { cover } from '../../../modules/cover';
@@ -187,7 +188,7 @@ export const initTree: InitTree = () => {
       const selectedPath = renderState.docSelectedPath ? [...renderState.docSelectedPath] : null;
       const selectedName = renderState.docSelectedElementName || null;
       const payload = { selectedPath, selectedName };
-      const res = await ipcRenderer.invoke('update-variable-doc-state', String(varName), payload);
+      const res = await invokeTypedMain(IpcInvoke.updateVariableDocState, String(varName), payload);
       if (!res || typeof res !== 'object' || (res as any).ok !== true) {
         const msg = (res as any)?.error || (res as any)?.reason || 'apply failed';
         try { showMessage('error', 'Update Failed', String(msg)); } catch {}
@@ -379,7 +380,7 @@ export const initTree: InitTree = () => {
   };
 
   loadFontScale();
-  ipcRenderer.on('fontScaleChanged', (_e, scale: unknown) => {
+  onMain(IpcEvent.fontScaleChanged, (_e, scale: unknown) => {
     const n = typeof scale === 'number' ? scale : Number(scale);
     if (!Number.isFinite(n)) return;
     applyFontScale(n, { persist: false });
@@ -1383,7 +1384,7 @@ export const initTree: InitTree = () => {
   const sendFileToMain = async (file: File) => {
     try {
       const buffer = Buffer.from(await file.arrayBuffer());
-      await ipcRenderer.invoke('load-dropped-file', file.name, buffer);
+      await invokeTypedMain(IpcInvoke.loadDroppedFile, file.name, buffer);
     } catch (error) {
       console.error('[Drop] failed to send file to main', error);
     }
@@ -1530,7 +1531,7 @@ export const initTree: InitTree = () => {
         renderState.varsPrefetchPromise = (async () => {
           try {
             // Fast prefetch path: get all names first so Variables can render immediately.
-            const names: unknown = await ipcRenderer.invoke('get-variable-names');
+            const names: unknown = await invokeTypedMain(IpcInvoke.variableNames);
             const arr = Array.isArray(names) ? (names as string[]) : [];
             const variables = arr.map((name) => ({ name: String(name) }));
             renderState.cachedVariableMetadataGlobal = [...variables];
@@ -1541,7 +1542,7 @@ export const initTree: InitTree = () => {
               void (async () => {
                 try {
                   const warmNames = arr.slice(0, warmCount).map((x) => String(x ?? '')).filter(Boolean);
-                  const rows: unknown = await ipcRenderer.invoke('get-variable-meta-batch', warmNames);
+                  const rows: unknown = await invokeTypedMain(IpcInvoke.variableMetaBatch, warmNames);
                   const byName = new Map<string, Record<string, unknown>>();
                   if (Array.isArray(rows)) {
                     for (const row of rows) {
@@ -1574,7 +1575,7 @@ export const initTree: InitTree = () => {
                 while (queue.length) {
                   const chunk = queue.slice(0, BATCH);
                   queue = queue.slice(BATCH);
-                  const res: any = await ipcRenderer.invoke('prime-variable-fragments-batch', chunk);
+                  const res = await invokeTypedMain(IpcInvoke.primeVariableFragmentsBatch, chunk);
                   const rem = Array.isArray(res?.remaining) ? (res.remaining as string[]) : [];
                   if (rem.length) {
                     // Foreground statistics should take priority, but background priming should resume promptly.
@@ -1660,12 +1661,12 @@ export const initTree: InitTree = () => {
 
   // 1) Try immediate fetch
   // Fetch initial label mode from main
-  ipcRenderer.invoke('get-tree-label-mode').then((mode) => {
+  invokeTypedMain(IpcInvoke.getTreeLabelMode).then((mode) => {
     if (mode === 'name' || mode === 'title' || mode === 'both') state.mode = mode;
   }).catch(() => {});
 
   // 1) Try immediate fetch of the last loaded codebook
-  ipcRenderer.invoke('get-xmlcodebook').then((book) => { if (book) { if (renderState.DEBUG_LABELS) console.log('[Labels] got xmlcodebook'); render(book); } else { if (renderState.DEBUG_LABELS) console.log('[Labels] no xmlcodebook'); } }).catch((e) => { if (renderState.DEBUG_LABELS) console.log('[Labels] get-xmlcodebook error', e); });
+  invokeTypedMain(IpcInvoke.getXmlCodebook).then((book) => { if (book) { if (renderState.DEBUG_LABELS) console.log('[Labels] got xmlcodebook'); render(book); } else { if (renderState.DEBUG_LABELS) console.log('[Labels] no xmlcodebook'); } }).catch((e) => { if (renderState.DEBUG_LABELS) console.log('[Labels] get-xmlcodebook error', e); });
 
   // Fetch DDI elements map used for labeling
   const applyElements = (elements: unknown) => {
@@ -1728,7 +1729,7 @@ export const initTree: InitTree = () => {
     }
     ddiElementsLoadPromise = (async () => {
       try {
-        const elements = await ipcRenderer.invoke('get-ddi-elements');
+        const elements = await invokeTypedMain(IpcInvoke.ddiElements);
         applyElements(elements);
       } catch {}
     })();
@@ -1739,9 +1740,9 @@ export const initTree: InitTree = () => {
     }
   };
   if (renderState.DEBUG_LABELS) console.log('[Labels] fetching DDI elements...');
-  ipcRenderer.invoke('get-ddi-elements').then((elements) => applyElements(elements)).catch(() => {});
+  invokeTypedMain(IpcInvoke.ddiElements).then((elements) => applyElements(elements)).catch(() => {});
   // Fetch global attribute specs (shared across elements, excluding root codeBook)
-  ipcRenderer.invoke('get-ddi-global-attributes').then((globals) => {
+  invokeTypedMain(IpcInvoke.ddiGlobalAttributes).then((globals) => {
     if (globals && typeof globals === 'object') {
       state.globalAttributes = globals as Record<string, any>;
       try {
@@ -1753,7 +1754,7 @@ export const initTree: InitTree = () => {
     }
   }).catch(() => {});
   // Fetch monolingual flag (xml:lang on root codeBook)
-  ipcRenderer.invoke('get-monolang').then((flag) => {
+  invokeTypedMain(IpcInvoke.monolangGet).then((flag) => {
     state.monolang = flag === true;
     rerenderTreeWithElements();
   }).catch(() => {});
@@ -1774,7 +1775,7 @@ export const initTree: InitTree = () => {
   });
 
   // React to monolang flag changes from main (root xml:lang toggled)
-  ipcRenderer.on('monolangChanged', (_e, flag: unknown) => {
+  onMain(IpcEvent.monolangChanged, (_e, flag: unknown) => {
     state.monolang = flag === true;
     rerenderTreeWithElements();
     // Also refresh variable-level documentation metadata so global attributes
@@ -1838,7 +1839,7 @@ export const initTree: InitTree = () => {
   });
 
   // React to Tree Label Mode changes from Settings menu
-  coms.on('treeLabelModeChanged', (mode: unknown) => {
+  coms.on(IpcEvent.treeLabelModeChanged, (mode: unknown) => {
     const m = String(mode);
     if (m === 'name' || m === 'title' || m === 'both') {
       if (renderState.DEBUG_LABELS) console.log('[Labels] treeLabelModeChanged ->', m);
@@ -2106,7 +2107,7 @@ export const initTree: InitTree = () => {
 
         if (renderState.datasetSelectionKindGlobal === 'variable' && varName) {
           try {
-            const res = await ipcRenderer.invoke('get-variable-xml-fragment', String(varName));
+            const res = await invokeTypedMain(IpcInvoke.variableXmlFragment, String(varName));
             if (res && typeof res === 'object' && (res as any).ok === true) {
               const xml = String((res as any).xml ?? '');
               const xmlns = String((res as any).xmlns ?? '');

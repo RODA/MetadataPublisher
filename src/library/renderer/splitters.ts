@@ -1,4 +1,5 @@
-import { ipcRenderer } from 'electron';
+import { invokeTypedMain, sendMain } from '../../transport/electron/rendererIpc';
+import { IpcInvoke, IpcSend } from '../../transport/ipcRoutes';
 import { renderState } from './state';
 
 import {
@@ -141,8 +142,8 @@ export const initDatasetSplitters: InitDatasetSplitters = () => {
     area.style.setProperty('--ds-top-height', `${Math.round(rect.height * topFrac)}px`);
   };
 
-  ipcRenderer.invoke('get-dataset-split')
-    .then((v: any) => {
+  invokeTypedMain(IpcInvoke.splitDatasetGet)
+    .then((v) => {
       if (v && typeof v === 'object') {
         const lfTop = Number((v as any).topLeft ?? (v as any).left);
         const tf = Number((v as any).top);
@@ -174,7 +175,7 @@ export const initDatasetSplitters: InitDatasetSplitters = () => {
     const topPx = parseFloat(getComputedStyle(area).getPropertyValue('--ds-top-height').replace('px', '').trim()) || 0;
     topLeftFrac = Math.max(0.05, Math.min(0.95, topLeftPx / usableTopWidth));
     topFrac = Math.max(0.1, Math.min(0.9, topPx / Math.max(1, rect.height)));
-    try { ipcRenderer.send('set-dataset-split', topLeftFrac, topFrac); } catch {}
+    try { sendMain(IpcSend.splitDatasetSet, topLeftFrac, topFrac); } catch {}
   };
 
   const setTopLeft = (px: number) => {
@@ -259,8 +260,8 @@ export const initDocSplitter: InitDocSplitter = (container, splitter) => {
     container.style.setProperty('--doc-left-width', `${targetPx}px`);
   };
 
-  ipcRenderer.invoke('get-doc-split')
-    .then((v: any) => {
+  invokeTypedMain(IpcInvoke.splitDocGet)
+    .then((v) => {
       if (v && typeof v === 'object') {
         const lf = Number((v as any).left);
         if (Number.isFinite(lf) && lf > 0 && lf < 1) leftFrac = lf;
@@ -278,7 +279,7 @@ export const initDocSplitter: InitDocSplitter = (container, splitter) => {
     const leftPx = parseFloat(getComputedStyle(container).getPropertyValue('--doc-left-width').replace('px', '').trim()) || 0;
     if (usableWidth > 0) {
       leftFrac = Math.max(0.05, Math.min(0.95, leftPx / usableWidth));
-      try { ipcRenderer.send('set-doc-split', leftFrac); } catch {}
+      try { sendMain(IpcSend.splitDocSet, leftFrac); } catch {}
     }
   };
 
@@ -324,7 +325,7 @@ export const ensureMetaSplitSettings: EnsureMetaSplitSettings = () => {
   if (renderState.metaSplitSettingsLoaded) return;
   renderState.metaSplitSettingsLoaded = true;
   try {
-    ipcRenderer.invoke('get-meta-split').then((v: any) => {
+    invokeTypedMain(IpcInvoke.splitMetaGet).then((v) => {
       if (v && typeof v === 'object') {
         const t = Number((v as any).top);
         const l = Number((v as any).left);
@@ -380,7 +381,7 @@ export const initLeafSplitter: InitLeafSplitter = (container, splitter, key) => 
       frac = topPx / rect.height;
       renderState.metaLeafSplitState[key] = frac;
       const leftFrac = renderState.metaLeafBottomSplitState[key] ?? 0.5;
-      try { ipcRenderer.send('set-meta-split', frac, leftFrac); } catch {}
+      try { sendMain(IpcSend.splitMetaSet, frac, leftFrac); } catch {}
     }
   };
   const endDrag = () => {
@@ -425,7 +426,7 @@ export const initLeafBottomSplitter: InitLeafBottomSplitter = (container, splitt
       frac = leftPx / rect.width;
       renderState.metaLeafBottomSplitState[key] = frac;
       const topFrac = renderState.metaLeafSplitState[key] ?? 0.55;
-      try { ipcRenderer.send('set-meta-split', topFrac, frac); } catch {}
+      try { sendMain(IpcSend.splitMetaSet, topFrac, frac); } catch {}
     }
   };
   const endDrag = () => {

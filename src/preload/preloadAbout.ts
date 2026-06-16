@@ -1,4 +1,5 @@
-import { ipcRenderer } from 'electron';
+import { invokeTypedMain, onMain } from '../transport/electron/rendererIpc';
+import { IpcEvent, IpcInvoke } from '../transport/ipcRoutes';
 import i18n from '../i18n';
 
 const I18N_BASE = __dirname;
@@ -39,7 +40,7 @@ const setVersion = (version: string) => {
 const ensureAboutInfo = async () => {
   if (appVersion && (authorName || authorUrl)) return;
   try {
-    const info = await ipcRenderer.invoke('get-about-info');
+    const info = await invokeTypedMain(IpcInvoke.getAboutInfo);
     if (info && typeof info === 'object') {
       const v = (info as any).version;
       const n = (info as any).authorName;
@@ -72,7 +73,7 @@ window.addEventListener('DOMContentLoaded', () => {
   void ensureAboutInfo();
 });
 
-ipcRenderer.on('i18nLanguageChanged', (_event, lang: unknown) => {
+onMain(IpcEvent.i18nLanguageChanged, (_event, lang: unknown) => {
   try {
     i18n.setLocale(String(lang), I18N_BASE);
     translatePage();
