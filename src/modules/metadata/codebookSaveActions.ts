@@ -1,0 +1,104 @@
+import * as os from 'os';
+import * as path from 'path';
+
+import { i18n } from '../../i18n';
+import { getBackend } from '../backend';
+import {
+    getLoadedCodebook,
+    getLoadedCodebookExportHintPath,
+    getLoadedCodebookImportSource,
+    getLoadedCodebookSavePath,
+    getLoadedCodebookSourcePath,
+    getVarXmlIndex,
+    setCodebookDirty,
+    setLoadedCodebookSavePath,
+} from './codebook';
+import { ensureVarFragmentStoreComplete } from './codebookFragmentActions';
+import { saveDdiXmlDocument } from './codebookSave';
+import { resolveDdiSaveDialogDefaults } from './codebookSaveTarget';
+import * as hostDialogs from '../../host/electron/codebookFileDialogs';
+import * as hostView from '../../host/electron/codebookHostView';
+
+type CodebookSaveActionsDeps = {
+    getWindow: () => hostView.CodebookHostWindow | null;
+    exportDdiXmlToPath: (backend: ReturnType<typeof getBackend>, outPath: string) => Promise<{ ok: boolean; error?: string }>;
+};
+
+export const createCodebookSaveActions = (deps: CodebookSaveActionsDeps) => {
+    const doSaveToPath = async (filePath: string): Promise<boolean> => {
+        const win = deps.getWindow();
+        if (!win) return false;
+        // Commit any in-progress inline edit before export (change+blur), so
+        // Documentation/Variables drafts are materialized to backend state.
+        try {
+            await hostView.flushActiveRendererEdit(win);
+        } catch {}
+        try {
+            try {
+                const fname = path.basename(filePath || '');
+                const msg = fname ? `Exporting ${fname}...` : i18n.t('page.main.loader');
+                hostView.sendCover(win, msg);
+            } catch {
+                hostView.sendCover(win, i18n.t('page.main.loader'));
+            }
+            const res = await saveDdiXmlDocument({
+                filePath,
+                getLoadedCodebook,
+                getSourcePath: getLoadedCodebookSourcePath,
+                hasXmlIndex: () => !!getVarXmlIndex(),
+                ensureVarFragmentStoreComplete,
+                onFragmentProgress: (done, total) => {
+                    if (total > 0) {
+                        hostView.sendCover(win, `Preparing variable XML ${done}/${total}...`);
+                    }
+                },
+                exportDdiXmlToPath: (targetPath) => deps.exportDdiXmlToPath(getBackend(), targetPath),
+                setLoadedCodebookSavePath,
+                setCodebookDirty,
+                noCodebookMessage: i18n.t('messages.export.nocodebook'),
+            });
+            if (!res.ok) {
+                hostDialogs.showErrorBox(i18n.t('messages.export.failed'), res.error);
+                return false;
+            }
+            return true;
+        } catch (err) {
+            const msg = err instanceof Error ? err.message : String(err);
+            hostDialogs.showErrorBox(i18n.t('messages.export.failed'), msg);
+            return false;
+        } finally {
+            hostView.removeCover(win);
+        }
+    };
+
+    const promptSaveAsDDIXml = async (): Promise<boolean> => {
+        const win = deps.getWindow();
+        if (!win) return false;
+        const sourcePath = getLoadedCodebookExportHintPath() || getLoadedCodebookSourcePath();
+        const currentSave = getLoadedCodebookSavePath();
+        const saveDefaults = resolveDdiSaveDialogDefaults({
+            sourcePath,
+            importSource: getLoadedCodebookImportSource(),
+            currentSavePath: currentSave,
+            homeDir: os.homedir(),
+        });
+        const filePath = await hostDialogs.promptSaveDdiXmlFile(win, {
+            title: i18n.t('menu.file.saveastitle'),
+            defaultPath: saveDefaults.defaultPath,
+            filterName: i18n.t('menu.file.savefilter'),
+        });
+        if (!filePath) return false;
+        return await doSaveToPath(filePath);
+    };
+
+    const promptSaveDDIXml = async (): Promise<boolean> => {
+        const currentSave = getLoadedCodebookSavePath();
+        if (!currentSave) return await promptSaveAsDDIXml();
+        return await doSaveToPath(currentSave);
+    };
+
+    return {
+        promptSaveAsDDIXml,
+        promptSaveDDIXml,
+    };
+};

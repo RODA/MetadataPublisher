@@ -1,11 +1,10 @@
 import * as path from 'path';
-import * as os from 'os';
 import { i18n } from '../../i18n';
 import * as utils from '../../library/utils';
 import { getBackend } from '../backend';
 import type { Backend } from '../backend';
 import { SUPPORTED_CODEBOOK_EXTENSIONS } from './codebook.constants';
-import { getDDIElement, getLoadedCodebook, getLoadedCodebookExportHintPath, getLoadedCodebookImportSource, getLoadedCodebookSavePath, getMonolang, setCodebookDirty, setDataDscrTouched, setLoadedCodebook, setLoadedCodebookExportHintPath, setLoadedCodebookImportSource, setLoadedCodebookSavePath } from './codebook';
+import { getDDIElement, getLoadedCodebook, getMonolang, setCodebookDirty, setDataDscrTouched, setLoadedCodebook, setLoadedCodebookExportHintPath, setLoadedCodebookImportSource, setLoadedCodebookSavePath } from './codebook';
 import {
     clearVarFragmentStore,
     clearVarXmlOverrides,
@@ -26,8 +25,8 @@ import * as Types from './codebook.types';
 import { createCodebookBackendActions } from './codebookBackendActions';
 import { createCodebookExportActions } from './codebookExportActions';
 import { createCodebookRuntimeActions } from './codebookRuntimeActions';
+import { createCodebookSaveActions } from './codebookSaveActions';
 import {
-    ensureVarFragmentStoreComplete,
     persistVarFragmentAndOrder,
     persistVarFragmentShadowVoid,
     readFragment,
@@ -38,8 +37,6 @@ import { loadWithReconnectRetry } from './codebookLoadRetry';
 import { schedulePostLoadMetadataWork } from './codebookPostLoad';
 import { dumpCodebookJson } from './codebookDiagnostics';
 import { commitLoadedCodebookSession, commitNewCodebookSession } from './codebookSession';
-import { saveDdiXmlDocument } from './codebookSave';
-import { resolveDdiSaveDialogDefaults } from './codebookSaveTarget';
 import * as appEnvironment from '../../host/electron/appEnvironment';
 import * as hostDialogs from '../../host/electron/codebookFileDialogs';
 import * as hostView from '../../host/electron/codebookHostView';
@@ -152,6 +149,11 @@ export const createCodebookActions = (deps: CodebookActionsDeps) => {
     const broadcastMonolang = () => {
         hostView.broadcastMonolangValue(getMonolang());
     };
+
+    const saveActions = createCodebookSaveActions({
+        getWindow,
+        exportDdiXmlToPath,
+    });
 
     const dumpLoadedCodebook = async (label = 'loaded-codebook'): Promise<string | null> => {
         const current = getLoadedCodebook();
@@ -295,78 +297,6 @@ export const createCodebookActions = (deps: CodebookActionsDeps) => {
         await loadCodebookFile(filePath);
     };
 
-    const doSaveToPath = async (filePath: string): Promise<boolean> => {
-        const win = getWindow();
-        if (!win) return false;
-        // Commit any in-progress inline edit before export (change+blur), so
-        // Documentation/Variables drafts are materialized to backend state.
-        try {
-            await hostView.flushActiveRendererEdit(win);
-        } catch {}
-        try {
-            try {
-                const fname = path.basename(filePath || '');
-                const msg = fname ? `Exporting ${fname}...` : i18n.t('page.main.loader');
-                hostView.sendCover(win, msg);
-            } catch {
-                hostView.sendCover(win, i18n.t('page.main.loader'));
-            }
-            const res = await saveDdiXmlDocument({
-                filePath,
-                getLoadedCodebook,
-                getSourcePath: getLoadedCodebookSourcePath,
-                hasXmlIndex: () => !!getVarXmlIndex(),
-                ensureVarFragmentStoreComplete,
-                onFragmentProgress: (done, total) => {
-                    if (total > 0) {
-                        hostView.sendCover(win, `Preparing variable XML ${done}/${total}...`);
-                    }
-                },
-                exportDdiXmlToPath: (targetPath) => exportDdiXmlToPath(getBackend(), targetPath),
-                setLoadedCodebookSavePath,
-                setCodebookDirty,
-                noCodebookMessage: i18n.t('messages.export.nocodebook'),
-            });
-            if (!res.ok) {
-                hostDialogs.showErrorBox(i18n.t('messages.export.failed'), res.error);
-                return false;
-            }
-            return true;
-        } catch (err) {
-            const msg = err instanceof Error ? err.message : String(err);
-            hostDialogs.showErrorBox(i18n.t('messages.export.failed'), msg);
-            return false;
-        } finally {
-            hostView.removeCover(win);
-        }
-    };
-
-    const promptSaveAsDDIXml = async (): Promise<boolean> => {
-        const win = getWindow();
-        if (!win) return false;
-        const sourcePath = getLoadedCodebookExportHintPath() || getLoadedCodebookSourcePath();
-        const currentSave = getLoadedCodebookSavePath();
-        const saveDefaults = resolveDdiSaveDialogDefaults({
-            sourcePath,
-            importSource: getLoadedCodebookImportSource(),
-            currentSavePath: currentSave,
-            homeDir: os.homedir(),
-        });
-        const filePath = await hostDialogs.promptSaveDdiXmlFile(win, {
-            title: i18n.t('menu.file.saveastitle'),
-            defaultPath: saveDefaults.defaultPath,
-            filterName: i18n.t('menu.file.savefilter'),
-        });
-        if (!filePath) return false;
-        return await doSaveToPath(filePath);
-    };
-
-    const promptSaveDDIXml = async (): Promise<boolean> => {
-        const currentSave = getLoadedCodebookSavePath();
-        if (!currentSave) return await promptSaveAsDDIXml();
-        return await doSaveToPath(currentSave);
-    };
-
     const newCodebook = async (): Promise<void> => {
         const win = getWindow();
         if (win) {
@@ -406,9 +336,9 @@ export const createCodebookActions = (deps: CodebookActionsDeps) => {
         persistVarFragmentShadowVoid,
         setVarFragmentOrderAndPersistVoid,
         promptLoadCodebook,
-        promptSaveDDIXml,
-        promptSaveAsDDIXml,
+        promptSaveDDIXml: saveActions.promptSaveDDIXml,
+        promptSaveAsDDIXml: saveActions.promptSaveAsDDIXml,
         // backward-compatible alias (to be removed)
-        promptExportDDIXml: promptSaveAsDDIXml,
+        promptExportDDIXml: saveActions.promptSaveAsDDIXml,
     };
 };
