@@ -15,17 +15,7 @@ import {
 } from './codebookVarXmlHelpers';
 
 export { applyCodebookCommandJs, applyCommandToVarXmlJs } from './codebookCommandMutations';
-
-export type VarCategorySignal = { value: string; label: string; missing: boolean };
-export type VarSignalPayload = {
-    label: string | null;
-    categories: VarCategorySignal[];
-    missing_values: string[] | null;
-    missing_range: { min: string; max: string } | null;
-    width: number | null;
-    decimals: number | null;
-    has_more_doc: boolean;
-};
+export { deriveVarSignalsFromVarXmlJs, type VarCategorySignal, type VarSignalPayload } from './codebookVarSignals';
 
 export const normalizeVarXmlFragmentJs = (xml: string): string => {
     const root = parseXmlToTree(String(xml || ''));
@@ -262,90 +252,4 @@ export const applyVariableCategoriesPatchToVarXmlJs = (
 
     normalizeVarChildOrder(root);
     return { ok: true, xml: serializeNode(root, 0) };
-};
-
-export const deriveVarSignalsFromVarXmlJs = (xml: string): VarSignalPayload | null => {
-    const root = parseXmlToTree(String(xml || ''));
-    if (!root || String(root.name) !== 'var') return null;
-
-    // Variable label: default labl (without xml:lang), fallback first labl
-    const lablNodes = (Array.isArray(root.children) ? root.children : []).filter((k) => String(k?.name) === 'labl');
-    let label: string | null = null;
-    if (lablNodes.length) {
-        const preferred = lablNodes.find((n) => {
-            const lang = String(n.attributes?.['xml:lang'] ?? '').trim();
-            return !lang;
-        }) ?? lablNodes[0];
-        const txt = String(preferred?.value ?? '').trim();
-        label = txt ? txt : null;
-    }
-
-    const catNodes = (Array.isArray(root.children) ? root.children : []).filter((k) => String(k?.name) === 'catgry');
-    const categories: VarCategorySignal[] = [];
-    catNodes.forEach((cg) => {
-        const cv = getFirstChildByName(cg, 'catValu');
-        const rawVal = String(cv?.value ?? '').trim();
-        if (!rawVal) return;
-        const labls = (Array.isArray(cg.children) ? cg.children : []).filter((k) => String(k?.name) === 'labl');
-        const chosen = labls.find((n) => {
-            const lang = String(n.attributes?.['xml:lang'] ?? '').trim();
-            return !lang;
-        }) ?? labls[0];
-        const lab = String(chosen?.value ?? '');
-        const miss = String(cg.attributes?.missing ?? '').trim().toUpperCase() === 'Y';
-        categories.push({ value: rawVal, label: lab, missing: miss });
-    });
-    const missingValues = categories.filter((c) => c.missing).map((c) => c.value);
-    const missing_values = missingValues.length ? Array.from(new Set(missingValues)) : null;
-
-    let missing_range: { min: string; max: string } | null = null;
-    const invalrng = getFirstChildByName(root, 'invalrng');
-    const range = invalrng ? getFirstChildByName(invalrng, 'range') : null;
-    if (range && range.attributes && typeof range.attributes === 'object') {
-        let mn = String(range.attributes.min ?? '').trim();
-        let mx = String(range.attributes.max ?? '').trim();
-        if (mn || mx) {
-            if (!mn) mn = '-Inf';
-            if (!mx) mx = 'Inf';
-            missing_range = { min: mn, max: mx };
-        }
-    }
-
-    const hasDocNode = (node: AnyNode): boolean => {
-        const txt = String(node.value ?? '').trim();
-        if (txt) return true;
-        const attrs = node.attributes && Object.keys(node.attributes).length > 0;
-        if (attrs) return true;
-        const kids = Array.isArray(node.children) ? node.children : [];
-        if (kids.length) return true;
-        return false;
-    };
-    const docNames = new Set(['qstn', 'preQTxt', 'qstnLit', 'postQTxt', 'ivuInstr', 'txt', 'concept']);
-    const walk = (node: AnyNode): boolean => {
-        if (docNames.has(String(node.name)) && hasDocNode(node)) return true;
-        const kids = Array.isArray(node.children) ? node.children : [];
-        for (const k of kids) if (walk(k)) return true;
-        return false;
-    };
-    const has_more_doc = walk(root);
-
-    // Width/decimals from XML varFormat (authoritative for DDI import).
-    let width: number | null = null;
-    let decimals: number | null = null;
-    try {
-        const kids = Array.isArray(root.children) ? root.children : [];
-        const vf = kids.find((k) => String(k?.name) === 'varFormat') || null;
-        if (vf) {
-            const parsed = parseVarFormatNumbers(String((vf as any).value ?? ''));
-            width = parsed.width;
-            decimals = parsed.decimals;
-        }
-        const dcmlAttr = String((root.attributes as any)?.dcml ?? '').trim();
-        if (dcmlAttr) {
-            const d = Number.parseInt(dcmlAttr, 10);
-            if (Number.isFinite(d) && d >= 0) decimals = d;
-        }
-    } catch {}
-
-    return { label, categories, missing_values, missing_range, width, decimals, has_more_doc };
 };
