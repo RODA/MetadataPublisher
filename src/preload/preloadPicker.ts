@@ -2,7 +2,13 @@ import { contextBridge } from 'electron';
 import i18n from '../i18n';
 import * as utils from '../library/utils';
 import * as pickerBridge from '../renderer/picker/pickerBridge';
-import type { PickerSearchOptions as SearchOptions, PickerSearchResult as SearchResult } from '../renderer/picker/pickerBridge';
+import type {
+  PickerAttribute,
+  PickerElement,
+  PickerSearchOptions as SearchOptions,
+  PickerSearchResult as SearchResult,
+  PickerTreeLabelMode,
+} from '../renderer/picker/pickerTypes';
 
 const I18N_BASE = __dirname;
 
@@ -30,24 +36,6 @@ const ddiApi = {
   insertElement: (name: string, attributes?: string[], includeValue?: boolean, allowExisting?: boolean, explicitPath?: string[] | null) =>
     pickerBridge.insertDdiElement(name, attributes, includeValue, allowExisting, explicitPath),
 };
-
-
-// UI logic lives here to rely on renderer directly
-type PickerAttribute = { name: string; description?: string };
-type PickerElement = {
-  name: string;
-  title?: string;
-  description?: string;
-  examples?: string[];
-  attributes?: PickerAttribute[];
-  recommended?: boolean;
-  deprecated?: boolean;
-  path?: string[];
-  allPaths?: string[][];
-  score?: number;
-};
-
-type InsertResponse = { ok: boolean; reason?: string };
 
 const escapeHTML = (text: string): string =>
   text.replace(/[&<>"']/g, (c) => {
@@ -315,7 +303,7 @@ window.addEventListener('DOMContentLoaded', () => {
   let docListEntries: PickerElement[] | null = null;
   let docInsertMode: string | null = null;
   let docParentIdxPath: number[] | null = null;
-  let treeLabelMode: 'name' | 'title' | 'both' = 'both';
+  let treeLabelMode: PickerTreeLabelMode = 'both';
   let contentToggleEl: HTMLElement | null = null;
   let attrOrder: string[] = [];
   let globalAttributes: Record<string, any> | null = null;

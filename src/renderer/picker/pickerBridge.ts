@@ -1,26 +1,11 @@
 import { invokeTypedMain, onMain, sendMain } from '../../transport/electron/rendererIpc';
 import { IpcEvent, IpcInvoke, IpcSend } from '../../transport/ipcRoutes';
-
-export type PickerSearchOptions = {
-    maxResults?: number;
-    includeDeprecated?: boolean;
-    regex?: boolean;
-    title?: boolean;
-    description?: boolean;
-    attributes?: boolean;
-    examples?: boolean;
-};
-
-export type PickerSearchResult = any;
-export type PickerInsertElementResult = { ok: boolean; reason?: string; error?: string };
-export type PickerDocInsertPayload = {
-    name: string;
-    path: string[] | null;
-    insertMode: string | null;
-    parentIdxPath: number[] | null;
-    includeContent: boolean;
-    attrs: string[];
-};
+import type {
+    PickerDocInsertPayload,
+    PickerInsertElementResult,
+    PickerSearchOptions,
+    PickerSearchResult,
+} from './pickerTypes';
 
 export const getFontScale = () => invokeTypedMain(IpcInvoke.fontScaleGet);
 
