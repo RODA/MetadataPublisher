@@ -2,6 +2,7 @@ import i18n from '../../i18n';
 import * as utils from '../../library/utils';
 import * as pickerBridge from './pickerBridge';
 import { buildPickerDetailHtml } from './pickerDetailView';
+import { applyPickerOptions } from './pickerModes';
 import {
   buildPickerResultRowHtml,
   orderPickerResults,
@@ -880,141 +881,33 @@ export const initPickerView = () => {
     }
   });
 
-  pickerBridge.onPickerOptions(async (payload: any) => {
-    const mode = payload?.mode;
-    allowedNames = null;
-    docRootName = null;
-    docListOnly = false;
-    docListEntries = null;
-    docInsertMode = null;
-    docParentIdxPath = null;
-    if (mode === 'children') {
-      attrMode = false;
-      childMode = true;
-      allowExisting = false;
-      attrOrder = [];
-      pickerRoot?.classList.add('picker--child-mode');
-      pickerRoot?.classList.remove('picker--attr-mode');
-      pickerRoot?.classList.remove('picker--doc-mode');
-      childParentPath = Array.isArray(payload?.parentPath)
-        ? (payload.parentPath as any[]).filter((n) => typeof n === 'string') as string[]
-        : null;
-      // Fallback: some callers may only provide a parent name (no full path). Still use it
-      // to disambiguate multi-lineage elements in "Add Child" mode.
-      if ((!childParentPath || childParentPath.length === 0) && typeof payload?.parent === 'string' && payload.parent) {
-        childParentPath = [String(payload.parent)];
-      }
-      const names = Array.isArray(payload?.children) ? payload.children.filter((n: any) => typeof n === 'string') as string[] : [];
-      const entries = await loadEntriesByNames(names);
-      renderResults(entries);
-      includeContent = false;
-    } else if (mode === 'docChildren') {
-      attrMode = false;
-      childMode = true;
-      allowExisting = false;
-      attrOrder = [];
-      pickerRoot?.classList.add('picker--child-mode');
-      pickerRoot?.classList.add('picker--doc-mode');
-      pickerRoot?.classList.remove('picker--attr-mode');
-      childParentPath = null;
-      const names = Array.isArray(payload?.children) ? payload.children.filter((n: any) => typeof n === 'string') as string[] : [];
-      allowedNames = new Set(names);
-      const rootName = typeof payload?.root === 'string' ? payload.root : 'var';
-      docRootName = rootName;
-      docListOnly = Boolean(payload?.listOnly);
-      docInsertMode = typeof payload?.docInsertMode === 'string' ? payload.docInsertMode : null;
-      docParentIdxPath = Array.isArray(payload?.docParentIdxPath)
-        ? (payload.docParentIdxPath as any[]).filter((n: any) => Number.isInteger(n)) as number[]
-        : null;
-      includeContent = false;
-      if (docListOnly) {
-        // For "Add Child" in Documentation, show just the direct children list (not the whole subtree).
-        try {
-          docListEntries = await loadEntriesByNames(names);
-        } catch {
-          docListEntries = [];
-        }
-        renderResults(docListEntries);
-        renderDetail(null);
-      } else {
-        // In documentation mode, show the restricted subtree as a tree instead of a flat list
-        renderTreeView();
-      }
-    } else if (mode === 'attributes') {
-      attrMode = true;
-      childMode = false;
-      allowExisting = true;
-      attrOrder = [];
-      pickerRoot?.classList.add('picker--attr-mode');
-      pickerRoot?.classList.remove('picker--child-mode');
-      pickerRoot?.classList.remove('picker--doc-mode');
-      const elementName = typeof payload?.element === 'string' ? payload.element : '';
-      const available = Array.isArray(payload?.available)
-        ? (payload.available as any[])
-            .map((n: unknown) => {
-              if (typeof n === 'string') return { name: n, description: '' };
-              const obj = n as any;
-              const nm = typeof obj?.name === 'string' ? obj.name : '';
-              const desc = typeof obj?.description === 'string' ? obj.description : '';
-              return nm ? { name: nm, description: desc } : null;
-            })
-            .filter((n): n is { name: string; description: string } => !!n)
-        : [];
-      attrOrder = available.map((a) => a.name);
-      const selected = Array.isArray(payload?.selected) ? payload.selected.filter((n: any) => typeof n === 'string') as string[] : [];
-      selectedAttributes = new Set(selected);
-      selectedAttributesNorm = new Set(selected.map((s) => normalizeAttr(s)));
-      includeContent = Boolean(payload?.hasValue);
-      let baseMeta: PickerElement | null = null;
-      if (elementName) {
-        try { baseMeta = await api.getElement(elementName) as PickerElement; } catch { baseMeta = null; }
-      }
-      try {
-        console.log('[Picker] attrs mode payload', {
-          elementName,
-          includeContent,
-          available,
-          selected,
-          payload,
-        });
-      } catch {}
-      const entry: PickerElement = {
-        name: elementName || 'Attributes',
-        title: baseMeta?.title || elementName || '',
-        description: baseMeta?.description || '',
-        examples: baseMeta?.examples || [],
-        attributes: available.map((a) => ({ name: a.name, description: a.description || '' })),
-        recommended: false,
-        deprecated: false,
-        path: baseMeta?.path || [],
-      };
-      renderResults([entry]);
-      setSelectedRow(resultsEl.firstElementChild as HTMLElement | null, entry);
-      // Auto-check selected attributes
-      detailEl.querySelectorAll<HTMLElement>('.picker__attr-check[data-attr]').forEach((el) => {
-        const attr = el.getAttribute('data-attr') || '';
-        const isOn = selectedAttributes.has(attr);
-        el.setAttribute('aria-checked', isOn ? 'true' : 'false');
-        if (isOn) el.classList.add('is-checked'); else el.classList.remove('is-checked');
-      });
-      // Ensure content toggle reflects includeContent
-      const toggle = detailEl.querySelector<HTMLElement>('#contentToggle');
-      if (toggle) toggle.setAttribute('aria-checked', includeContent ? 'true' : 'false');
-    } else {
-      // Default "Add Element" mode: full searchable tree/list.
-      attrMode = false;
-      childMode = false;
-      allowExisting = false;
-      attrOrder = [];
-      childParentPath = null;
-      pickerRoot?.classList.remove('picker--attr-mode');
-      pickerRoot?.classList.remove('picker--child-mode');
-      pickerRoot?.classList.remove('picker--doc-mode');
-      includeContent = false;
-      renderTreeView();
-      renderDetail(null);
-    }
-  });
+  pickerBridge.onPickerOptions((payload: any) => applyPickerOptions(payload, {
+    pickerRoot,
+    detailEl,
+    resultsEl,
+    loadEntriesByNames,
+    getElement: async (name) => {
+      try { return await api.getElement(name) as PickerElement; } catch { return null; }
+    },
+    renderResults,
+    renderDetail,
+    renderTreeView,
+    setSelectedRow,
+    setAllowedNames: (names) => { allowedNames = names; },
+    setDocRootName: (name) => { docRootName = name; },
+    setDocListOnly: (value) => { docListOnly = value; },
+    setDocListEntries: (entries) => { docListEntries = entries; },
+    setDocInsertMode: (mode) => { docInsertMode = mode; },
+    setDocParentIdxPath: (path) => { docParentIdxPath = path; },
+    setAttrMode: (value) => { attrMode = value; },
+    setChildMode: (value) => { childMode = value; },
+    setAllowExisting: (value) => { allowExisting = value; },
+    setAttrOrder: (order) => { attrOrder = order; },
+    setChildParentPath: (path) => { childParentPath = path; },
+    setSelectedAttributes: (attrs) => { selectedAttributes = attrs; },
+    setSelectedAttributesNorm: (attrs) => { selectedAttributesNorm = attrs; },
+    setIncludeContent: (value) => { includeContent = value; },
+  }));
 
   syncRecommendedVisual();
   resultsEl.innerHTML = `
