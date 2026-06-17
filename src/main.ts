@@ -27,6 +27,7 @@ import { createAuxiliaryWindowManager } from './host/electron/mainProcessAuxilia
 import { createBackendBootController } from './host/electron/backendBootController';
 import { createMainProcessMainWindow } from './host/electron/mainProcessMainWindow';
 import { registerLayoutSettingsIpc } from './host/electron/layoutSettingsIpc';
+import { registerFontScaleIpc } from './host/electron/fontScaleIpc';
 
 app.setName('MetadataPublisher');
 
@@ -350,6 +351,7 @@ function setupIPC() {
     try {
         registerAboutInfoIpc({ app, ipcMain, mainDirname: __dirname });
         registerLayoutSettingsIpc({ ipcMain, settings });
+        registerFontScaleIpc({ ipcMain, settings });
 
         const broadcastLoadedCodebook = () => {
             try {
@@ -379,26 +381,6 @@ function setupIPC() {
 
         ipcMain.handle(IpcInvoke.getXmlCodebook, () => cdb.getLoadedCodebook());
         ipcMain.handle(IpcInvoke.monolangGet, () => cdb.getMonolang());
-        ipcMain.handle(IpcInvoke.fontScaleGet, () => {
-            const raw = settings.get('fontScale');
-            const n = typeof raw === 'number' ? raw : Number(raw);
-            if (!Number.isFinite(n)) return 1;
-            const min = 0.7; const max = 1.4;
-            return Math.min(max, Math.max(min, n));
-        });
-        ipcMain.handle(IpcInvoke.fontScaleSet, (_event, value: unknown) => {
-            const n = typeof value === 'number' ? value : Number(value);
-            if (!Number.isFinite(n)) return 1;
-            const min = 0.7; const max = 1.4;
-            const clamped = Math.min(max, Math.max(min, n));
-            try { settings.set('fontScale', clamped); } catch {}
-            BrowserWindow.getAllWindows().forEach((win) => {
-                if (!win.isDestroyed()) {
-                    try { win.webContents.send(IpcEvent.fontScaleChanged, clamped); } catch {}
-                }
-            });
-            return clamped;
-        });
         ipcMain.handle(IpcInvoke.ddiElements, () => cdb.getDDIElements());
         ipcMain.handle(IpcInvoke.ddiTree, () => cdb.getDDITree());
         ipcMain.handle(IpcInvoke.ddiGlobalAttributes, () => cdb.getDDIGlobalAttributes());
