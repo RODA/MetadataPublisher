@@ -1,20 +1,12 @@
-import { i18n } from '../../i18n';
 import { getBackend } from '../backend';
 import type { Backend } from '../backend';
-import { getDDIElement, getLoadedCodebook, getMonolang, setCodebookDirty, setDataDscrTouched, setLoadedCodebook, setLoadedCodebookExportHintPath, setLoadedCodebookImportSource, setLoadedCodebookSavePath } from './codebook';
+import { getDDIElement } from './codebook';
 import {
-    clearVarFragmentStore,
-    clearVarXmlOverrides,
-    clearVarXmlFragments,
     getAllVarXmlOverrides,
     getLoadedCodebookSourcePath,
     getShadowXmlPath,
     getVarXmlIndex,
-    setVarFragmentOrder,
-    setVarFragmentStoreDir,
     setVarXmlFragment,
-    setLoadedCodebookSourcePath,
-    setShadowXmlPath,
     setVarXmlIndex,
 } from './codebook';
 import { isUserActive } from './codebook';
@@ -24,6 +16,7 @@ import { createCodebookExportActions } from './codebookExportActions';
 import { createCodebookLoadActions } from './codebookLoadActions';
 import { createCodebookRuntimeActions } from './codebookRuntimeActions';
 import { createCodebookSaveActions } from './codebookSaveActions';
+import { createCodebookSessionActions } from './codebookSessionActions';
 import {
     persistVarFragmentAndOrder,
     persistVarFragmentShadowVoid,
@@ -31,8 +24,6 @@ import {
     setVarFragmentOrderAndPersistVoid,
 } from './codebookFragmentActions';
 import { loadCodebookWithDeps } from './codebookLoad';
-import { dumpCodebookJson } from './codebookDiagnostics';
-import { commitNewCodebookSession } from './codebookSession';
 import * as appEnvironment from '../../host/electron/appEnvironment';
 import * as hostView from '../../host/electron/codebookHostView';
 import { createShadowRebuildController } from './shadowXml';
@@ -135,9 +126,11 @@ export const createCodebookActions = (deps: CodebookActionsDeps) => {
         return hostView.getLiveMainWindow(deps.getMainWindow);
     };
 
-    const broadcastMonolang = () => {
-        hostView.broadcastMonolangValue(getMonolang());
-    };
+    const sessionActions = createCodebookSessionActions({
+        getWindow,
+        dropTempDir: deps.dropTempDir,
+        abortBackgroundIndex: backgroundVarIndex.abort,
+    });
 
     const saveActions = createCodebookSaveActions({
         getWindow,
@@ -151,66 +144,18 @@ export const createCodebookActions = (deps: CodebookActionsDeps) => {
         reconnectBackend: runtimeActions.reconnectBackend,
         runOrRecoverLoadedDataset: runtimeActions.runOrRecoverLoadedDataset,
         scheduleXmlIndex: backgroundVarIndex.schedule,
-        broadcastMonolang,
+        broadcastMonolang: sessionActions.broadcastMonolang,
         enableForeignDataDscrPrebuild: ENABLE_FOREIGN_DATADSCR_PREBUILD,
         timingLog,
         now: tnow,
     });
 
-    const dumpLoadedCodebook = async (label = 'loaded-codebook'): Promise<string | null> => {
-        const current = getLoadedCodebook();
-        try {
-            const p = await dumpCodebookJson({
-                codebook: current,
-                label,
-                dropTempDir: deps.dropTempDir,
-            });
-            if (!p) return null;
-            const win = getWindow();
-            hostView.sendConsole(win, '[codebookActions] dumped loaded codebook to: ' + p);
-            return p;
-        } catch (err) {
-            try { console.error('[codebookActions] failed to dump loaded codebook', err); } catch {}
-            return null;
-        }
-    };
-
-    const newCodebook = async (): Promise<void> => {
-        const win = getWindow();
-        if (win) {
-            hostView.sendCover(win, i18n.t('menu.file.new'));
-        }
-
-        try {
-            backgroundVarIndex.abort();
-            commitNewCodebookSession({
-                setLoadedCodebook,
-                setLoadedCodebookSourcePath,
-                setLoadedCodebookExportHintPath,
-                setLoadedCodebookSavePath,
-                setLoadedCodebookImportSource,
-                setCodebookDirty,
-                setDataDscrTouched,
-                clearVarXmlOverrides,
-                clearVarXmlFragments,
-                clearVarFragmentStore,
-                setShadowXmlPath,
-                setVarXmlIndex,
-            });
-
-            broadcastMonolang();
-            hostView.broadcastLoadedCodebook(getLoadedCodebook());
-        } finally {
-            hostView.removeCover(win);
-        }
-    };
-
     return {
-        broadcastMonolang,
-        dumpLoadedCodebook,
+        broadcastMonolang: sessionActions.broadcastMonolang,
+        dumpLoadedCodebook: sessionActions.dumpLoadedCodebook,
         invalidateForeignDataDscrCache,
         loadCodebookFile: loadActions.loadCodebookFile,
-        newCodebook,
+        newCodebook: sessionActions.newCodebook,
         persistVarFragmentShadowVoid,
         setVarFragmentOrderAndPersistVoid,
         promptLoadCodebook: loadActions.promptLoadCodebook,
