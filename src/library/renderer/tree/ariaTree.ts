@@ -12,7 +12,15 @@ import { getDocSelectedElementName, isDocTabActive } from '../docTree';
 import { renderDocMeta } from '../docMeta';
 import { renderLabelsArea } from '../labels';
 import { renderState } from '../state';
-import { shouldSuppressCommit } from '../rendererStore';
+import {
+  getLastRendererDatasetSelectedVariable,
+  getRendererDatasetSelectedVariable,
+  getRendererDatasetSelectionKind,
+  setLastRendererDatasetSelectedVariable,
+  setRendererDatasetSelectedVariable,
+  setRendererDatasetSelectionKind,
+  shouldSuppressCommit,
+} from '../rendererStore';
 import { loadVariableDetails } from '../stats';
 import { updateDocAddButtons } from './toolbar';
 import type { DatasetTreeUiState, TreeNode, TreeUiSnapshot, VariableMeta } from './tree.types';
@@ -74,8 +82,8 @@ export function mountAriaTree(
   const prevDataset = prev?.dataset;
   let dsChildrenExpanded = prevDataset?.indicatorExpanded ?? false;
   let varsExpanded = prevDataset?.varsExpanded ?? false;
-  let datasetSelectionKind: 'editor' | 'variable' | null = prevDataset?.selectedKind ?? renderState.datasetSelectionKindGlobal ?? null;
-  let datasetSelectedVariable: string | null = prevDataset?.selectedVariable ?? renderState.datasetSelectedVariableGlobal ?? null;
+  let datasetSelectionKind: 'editor' | 'variable' | null = prevDataset?.selectedKind ?? getRendererDatasetSelectionKind() ?? null;
+  let datasetSelectedVariable: string | null = prevDataset?.selectedVariable ?? getRendererDatasetSelectedVariable() ?? null;
   let cachedVariableNames: string[] | null = prevDataset?.variableNames
     ? [...prevDataset.variableNames]
     : (renderState.cachedVariableNamesGlobal ? [...renderState.cachedVariableNamesGlobal] : null);
@@ -101,8 +109,8 @@ export function mountAriaTree(
       selectedId,
       dataset: snapshotDatasetState(),
     });
-    renderState.datasetSelectionKindGlobal = datasetSelectionKind;
-    renderState.datasetSelectedVariableGlobal = datasetSelectedVariable;
+    setRendererDatasetSelectionKind(datasetSelectionKind);
+    setRendererDatasetSelectedVariable(datasetSelectedVariable);
   };
 
   let firstRender = true;
@@ -319,9 +327,9 @@ export function mountAriaTree(
             if (selectedName) {
               datasetSelectionKind = 'variable';
               datasetSelectedVariable = selectedName;
-              renderState.datasetSelectionKindGlobal = datasetSelectionKind;
-              renderState.datasetSelectedVariableGlobal = datasetSelectedVariable;
-              renderState.lastDatasetSelectedVariableGlobal = datasetSelectedVariable;
+              setRendererDatasetSelectionKind(datasetSelectionKind);
+              setRendererDatasetSelectedVariable(datasetSelectedVariable);
+              setLastRendererDatasetSelectedVariable(datasetSelectedVariable);
               persistTreeState();
               void loadVariableDetails(selectedName, { statsOnly: true });
             }
@@ -481,9 +489,9 @@ export function mountAriaTree(
           row.classList.add('is-selected');
           datasetSelectionKind = 'variable';
           datasetSelectedVariable = v.name;
-          renderState.datasetSelectionKindGlobal = datasetSelectionKind;
-          renderState.datasetSelectedVariableGlobal = datasetSelectedVariable;
-          renderState.lastDatasetSelectedVariableGlobal = datasetSelectedVariable;
+          setRendererDatasetSelectionKind(datasetSelectionKind);
+          setRendererDatasetSelectedVariable(datasetSelectedVariable);
+          setLastRendererDatasetSelectedVariable(datasetSelectedVariable);
           persistTreeState();
           showDatasetView();
           void loadVariableDetails(v.name);
@@ -546,7 +554,7 @@ export function mountAriaTree(
             const scheduleDocPatch = () => {
               try {
                 if (!isDocTabActive()) return;
-                if (renderState.datasetSelectionKindGlobal !== 'variable' || renderState.datasetSelectedVariableGlobal !== originalName) return;
+                if (getRendererDatasetSelectionKind() !== 'variable' || getRendererDatasetSelectedVariable() !== originalName) return;
                 if (patchTimer) clearTimeout(patchTimer);
                 patchTimer = setTimeout(() => {
                   try { coms.send('docPatchVarLabel', { varName: originalName, label: String(labelInput.value ?? '') }); } catch {}
@@ -618,7 +626,7 @@ export function mountAriaTree(
               const scheduleDocPatch = () => {
                 try {
                   if (!isDocTabActive()) return;
-                  if (renderState.datasetSelectionKindGlobal !== 'variable' || renderState.datasetSelectedVariableGlobal !== originalName) return;
+                  if (getRendererDatasetSelectionKind() !== 'variable' || getRendererDatasetSelectedVariable() !== originalName) return;
                   if (patchTimer) clearTimeout(patchTimer);
                   patchTimer = setTimeout(() => {
                     try { coms.send('docPatchVarWidth', { varName: originalName, width: String(input.value ?? '') }); } catch {}
@@ -634,7 +642,7 @@ export function mountAriaTree(
               const scheduleDocPatch = () => {
                 try {
                   if (!isDocTabActive()) return;
-                  if (renderState.datasetSelectionKindGlobal !== 'variable' || renderState.datasetSelectedVariableGlobal !== originalName) return;
+                  if (getRendererDatasetSelectionKind() !== 'variable' || getRendererDatasetSelectedVariable() !== originalName) return;
                   if (patchTimer) clearTimeout(patchTimer);
                   patchTimer = setTimeout(() => {
                     try { coms.send('docPatchVarDcml', { varName: originalName, dcml: String(input.value ?? '') }); } catch {}
@@ -680,7 +688,7 @@ export function mountAriaTree(
             const scheduleDocPatch = () => {
               try {
                 if (!isDocTabActive()) return;
-                if (renderState.datasetSelectionKindGlobal !== 'variable' || renderState.datasetSelectedVariableGlobal !== originalName) return;
+                if (getRendererDatasetSelectionKind() !== 'variable' || getRendererDatasetSelectedVariable() !== originalName) return;
                 if (patchTimer) clearTimeout(patchTimer);
                 patchTimer = setTimeout(() => {
                   try { coms.send('docPatchVarName', { varName: originalName, name: String(nameInput.value ?? '') }); } catch {}
@@ -939,8 +947,8 @@ export function mountAriaTree(
     const clearDatasetSelection = () => {
       datasetSelectionKind = null;
       datasetSelectedVariable = null;
-      renderState.datasetSelectionKindGlobal = null;
-      renderState.datasetSelectedVariableGlobal = null;
+      setRendererDatasetSelectionKind(null);
+      setRendererDatasetSelectedVariable(null);
       try { childrenHost.querySelectorAll('.tree__item.is-selected').forEach((el) => el.classList.remove('is-selected')); } catch {}
       updateDocAddButtons();
     };
@@ -982,8 +990,8 @@ export function mountAriaTree(
       if (clearTreeSelectionDom) clearTreeSelectionDom();
       datasetSelectionKind = 'editor';
       datasetSelectedVariable = null;
-      renderState.datasetSelectionKindGlobal = datasetSelectionKind;
-      renderState.datasetSelectedVariableGlobal = datasetSelectedVariable;
+      setRendererDatasetSelectionKind(datasetSelectionKind);
+      setRendererDatasetSelectedVariable(datasetSelectedVariable);
       editorItem.classList.add('is-selected');
       showDataEditorView();
       persistTreeState();
@@ -1119,14 +1127,14 @@ export function mountAriaTree(
       clearDatasetSelection();
       if (clearTreeSelectionDom) clearTreeSelectionDom();
       datasetSelectionKind = 'variable';
-      if (renderState.lastDatasetSelectedVariableGlobal) {
-        datasetSelectedVariable = renderState.lastDatasetSelectedVariableGlobal;
-        renderState.datasetSelectedVariableGlobal = renderState.lastDatasetSelectedVariableGlobal;
+      if (getLastRendererDatasetSelectedVariable()) {
+        datasetSelectedVariable = getLastRendererDatasetSelectedVariable();
+        setRendererDatasetSelectedVariable(getLastRendererDatasetSelectedVariable());
       } else {
         datasetSelectedVariable = null;
-        renderState.datasetSelectedVariableGlobal = null;
+        setRendererDatasetSelectedVariable(null);
       }
-      renderState.datasetSelectionKindGlobal = datasetSelectionKind;
+      setRendererDatasetSelectionKind(datasetSelectionKind);
       varsItem.classList.add('is-selected');
       showDatasetView();
       await setVarsExpanded(true);

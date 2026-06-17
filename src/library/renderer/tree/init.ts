@@ -10,8 +10,13 @@ import * as utils from '../../utils';
 import { I18N_BASE } from '../constants';
 import { applyDatasetToolbarState, hideDatasetView } from '../dataset';
 import {
+  getRendererDatasetSelectedVariable,
+  getRendererDatasetSelectionKind,
   isEnterCommitListenerInstalled,
   markEnterCommitListenerInstalled,
+  setLastRendererDatasetSelectedVariable,
+  setRendererDatasetSelectedVariable,
+  setRendererDatasetSelectionKind,
   setRendererDatasetMissing,
   suppressCommitFor,
 } from '../rendererStore';
@@ -188,8 +193,8 @@ export const initTree: InitTree = () => {
   // Slot inside top toolbar to host context controls
   let controlsSlot: HTMLElement | null = null;
   const syncCurrentVariableDocState = async () => {
-    const varName = renderState.datasetSelectedVariableGlobal;
-    if (renderState.datasetSelectionKindGlobal !== 'variable' || !varName) return;
+    const varName = getRendererDatasetSelectedVariable();
+    if (getRendererDatasetSelectionKind() !== 'variable' || !varName) return;
     try {
       const selectedPath = renderState.docSelectedPath ? [...renderState.docSelectedPath] : null;
       const selectedName = renderState.docSelectedElementName || null;
@@ -239,15 +244,15 @@ export const initTree: InitTree = () => {
   };
 
   const applyDocVarCmd = async (cmd: any) => {
-    const varName = renderState.datasetSelectedVariableGlobal;
-    if (renderState.datasetSelectionKindGlobal !== 'variable' || !varName) {
+    const varName = getRendererDatasetSelectedVariable();
+    if (getRendererDatasetSelectionKind() !== 'variable' || !varName) {
       return { ok: false, reason: 'no-variable' };
     }
     return await applyVariableDocCommand(String(varName), cmd);
   };
 
   const moveSelectedDocSibling = async (direction: -1 | 1) => {
-    const inVariables = renderState.datasetSelectionKindGlobal === 'variable' && !!renderState.datasetSelectedVariableGlobal;
+    const inVariables = getRendererDatasetSelectionKind() === 'variable' && !!getRendererDatasetSelectedVariable();
     if (!inVariables || !isDocTabActive()) return;
     const selectedName = getDocSelectedElementName();
     if (!selectedName) return;
@@ -311,7 +316,7 @@ export const initTree: InitTree = () => {
     // If we moved categories, reflect the new order in the Labels area too.
     // Use the in-memory doc tree order (source of truth for the UI) instead of waiting on XML.
     try {
-      const varName = String(renderState.datasetSelectedVariableGlobal || '');
+      const varName = String(getRendererDatasetSelectedVariable() || '');
       if (varName && normBase === 'catgry') {
         const root = getCurrentDocTreeRoot() as any;
         const norm = (s: string) => normalizeName(String(s || '')).toLowerCase();
@@ -425,7 +430,7 @@ export const initTree: InitTree = () => {
     addBtn.setAttribute('data-i18n', 'toolbar.addElement');
     addBtn.disabled = true;
     addBtn.addEventListener('click', () => {
-      const inVariables = renderState.datasetSelectionKindGlobal === 'variable' && !!renderState.datasetSelectedVariableGlobal;
+      const inVariables = getRendererDatasetSelectionKind() === 'variable' && !!getRendererDatasetSelectedVariable();
       if (inVariables && isDocTabActive()) {
         const names = allowedSubtreeFor('var');
         coms.sendTo('main', 'openPicker', {
@@ -545,7 +550,7 @@ export const initTree: InitTree = () => {
         } else {
           renderDocPlaceholder();
         }
-        if (renderState.datasetSelectionKindGlobal === 'variable' && renderState.datasetSelectedVariableGlobal) {
+        if (getRendererDatasetSelectionKind() === 'variable' && getRendererDatasetSelectedVariable()) {
           await ensureDdiElementsLoaded();
           try { coms.send('docVarChanged'); } catch {}
         }
@@ -687,7 +692,7 @@ export const initTree: InitTree = () => {
     if (addChildBtn && !addChildBtn.dataset.wired) {
       addChildBtn.dataset.wired = 'true';
       addChildBtn.addEventListener('click', () => {
-        const inVariables = renderState.datasetSelectionKindGlobal === 'variable' && !!renderState.datasetSelectedVariableGlobal;
+        const inVariables = getRendererDatasetSelectionKind() === 'variable' && !!getRendererDatasetSelectedVariable();
         if (inVariables && isDocTabActive()) {
           // Documentation mode: show only valid children of the selected docTree element
           const parentName = getDocSelectedElementName() || 'var';
@@ -726,7 +731,7 @@ export const initTree: InitTree = () => {
     const addSiblingBtn = topToolbar.querySelector('#btnAddSibling') as HTMLButtonElement | null;
     if (addSiblingBtn) {
       addSiblingBtn.addEventListener('click', async () => {
-        const inVariables = renderState.datasetSelectionKindGlobal === 'variable' && !!renderState.datasetSelectedVariableGlobal;
+        const inVariables = getRendererDatasetSelectionKind() === 'variable' && !!getRendererDatasetSelectedVariable();
         if (inVariables && isDocTabActive()) {
           const selectedName = getDocSelectedElementName();
           const selectedPath = getDocSelectedPath();
@@ -778,7 +783,7 @@ export const initTree: InitTree = () => {
               } else {
                 // Update labels-area from the updated <var> XML (best-effort).
                 try {
-                  const varName = String(renderState.datasetSelectedVariableGlobal || '');
+                  const varName = String(getRendererDatasetSelectedVariable() || '');
                   const xml = typeof (res as any).xml === 'string' ? String((res as any).xml) : '';
                   if (varName && xml && renderState.labelsState.currentVar === varName) {
                     const cats = extractVariableCategoriesFromVarXml(xml);
@@ -1310,8 +1315,8 @@ export const initTree: InitTree = () => {
   setDocMetaContext({
     getElementMeta,
     i18n,
-    getDatasetSelectionKind: () => renderState.datasetSelectionKindGlobal,
-    getDatasetSelectedVariable: () => renderState.datasetSelectedVariableGlobal,
+    getDatasetSelectionKind: () => getRendererDatasetSelectionKind(),
+    getDatasetSelectedVariable: () => getRendererDatasetSelectedVariable(),
     docMetaStateByVariable: renderState.docMetaStateByVariable,
     allowedAttributesFor,
     getDocGlobalAttributeSpecs,
@@ -1719,8 +1724,8 @@ export const initTree: InitTree = () => {
       if (
         isDocLayoutInitialized() &&
         isDocTabActive() &&
-        renderState.datasetSelectionKindGlobal === 'variable' &&
-        !!renderState.datasetSelectedVariableGlobal
+        getRendererDatasetSelectionKind() === 'variable' &&
+        !!getRendererDatasetSelectedVariable()
       ) {
         coms.send('docVarChanged');
       }
@@ -1863,7 +1868,7 @@ export const initTree: InitTree = () => {
       const obj = payload as any;
       const name = typeof obj.name === 'string' ? obj.name : '';
       if (!name) return;
-      if (renderState.datasetSelectionKindGlobal !== 'variable' || !renderState.datasetSelectedVariableGlobal) return;
+      if (getRendererDatasetSelectionKind() !== 'variable' || !getRendererDatasetSelectedVariable()) return;
       const rootNode = getCurrentDocTreeRoot();
 
       // Preserve Documentation scroll position while inserting + rerendering.
@@ -2008,7 +2013,7 @@ export const initTree: InitTree = () => {
         // (We don't force mp.content=true until content is actually written to XML.)
         if (includeContent) {
           try {
-            const varName = String(renderState.datasetSelectedVariableGlobal || '');
+            const varName = String(getRendererDatasetSelectedVariable() || '');
             const varKey = varName ? varName : '__default__';
             const bucket = (renderState.docMetaStateByVariable[varKey] ||= {});
             const pathKey = insertedPath.length ? insertedPath.join('/') : '';
@@ -2038,7 +2043,7 @@ export const initTree: InitTree = () => {
               } else {
                 // Update labels-area from the updated <var> XML (best-effort).
                 try {
-                  const varName = String(renderState.datasetSelectedVariableGlobal || '');
+                  const varName = String(getRendererDatasetSelectedVariable() || '');
                   const xml = typeof (res as any).xml === 'string' ? String((res as any).xml) : '';
                   if (varName && xml && renderState.labelsState.currentVar === varName) {
                     const cats = extractVariableCategoriesFromVarXml(xml);
@@ -2086,8 +2091,8 @@ export const initTree: InitTree = () => {
       try {
         if (!isDocLayoutInitialized()) return;
         await ensureDdiElementsLoaded();
-        const varName = renderState.datasetSelectedVariableGlobal;
-        const key = renderState.datasetSelectionKindGlobal === 'variable' && varName ? String(varName) : '__default__';
+        const varName = getRendererDatasetSelectedVariable();
+        const key = getRendererDatasetSelectionKind() === 'variable' && varName ? String(varName) : '__default__';
         const prevVarName = (renderState as any).lastDocVarName as string | undefined;
         const sameVar = !!(varName && prevVarName && String(prevVarName) === String(varName));
         // Preserve scroll only when refreshing the same variable (e.g. after edits).
@@ -2110,7 +2115,7 @@ export const initTree: InitTree = () => {
           renderState.pendingDocScrollRestore = null;
         }
 
-        if (renderState.datasetSelectionKindGlobal === 'variable' && varName) {
+        if (getRendererDatasetSelectionKind() === 'variable' && varName) {
           try {
             const res = await invokeTypedMain(IpcInvoke.variableXmlFragment, String(varName));
             if (res && typeof res === 'object' && (res as any).ok === true) {
@@ -2122,7 +2127,7 @@ export const initTree: InitTree = () => {
         }
 
         (renderState as any).lastDocVarKey = key;
-        (renderState as any).lastDocVarName = (renderState.datasetSelectionKindGlobal === 'variable' && varName) ? String(varName) : undefined;
+        (renderState as any).lastDocVarName = (getRendererDatasetSelectionKind() === 'variable' && varName) ? String(varName) : undefined;
 
         // When switching to a different variable, default selection in the documentation tree to "var".
         // When refreshing the same variable (e.g. labels edits), keep current selection if possible.
@@ -2169,7 +2174,7 @@ export const initTree: InitTree = () => {
       const obj = payload as any;
       const targetVar = typeof obj.varName === 'string' ? obj.varName : '';
       if (!targetVar) return;
-      if (renderState.datasetSelectionKindGlobal !== 'variable' || renderState.datasetSelectedVariableGlobal !== targetVar) return;
+      if (getRendererDatasetSelectionKind() !== 'variable' || getRendererDatasetSelectedVariable() !== targetVar) return;
 
       // Preserve scroll while we patch + rerender tree labels.
       try {
@@ -2313,7 +2318,7 @@ export const initTree: InitTree = () => {
       const obj = payload as any;
       const targetVar = typeof obj.varName === 'string' ? obj.varName : '';
       if (!targetVar) return;
-      if (renderState.datasetSelectionKindGlobal !== 'variable' || renderState.datasetSelectedVariableGlobal !== targetVar) return;
+      if (getRendererDatasetSelectionKind() !== 'variable' || getRendererDatasetSelectedVariable() !== targetVar) return;
       const nextName = String(obj.name ?? '');
 
       const rootNode: any = getCurrentDocTreeRoot();
@@ -2349,7 +2354,7 @@ export const initTree: InitTree = () => {
       const obj = payload as any;
       const targetVar = typeof obj.varName === 'string' ? obj.varName : '';
       if (!targetVar) return;
-      if (renderState.datasetSelectionKindGlobal !== 'variable' || renderState.datasetSelectedVariableGlobal !== targetVar) return;
+      if (getRendererDatasetSelectionKind() !== 'variable' || getRendererDatasetSelectedVariable() !== targetVar) return;
       const nextDcmlRaw = String(obj.dcml ?? '');
       const nextDcml = String(nextDcmlRaw).trim();
 
@@ -2424,7 +2429,7 @@ export const initTree: InitTree = () => {
       const obj = payload as any;
       const targetVar = typeof obj.varName === 'string' ? obj.varName : '';
       if (!targetVar) return;
-      if (renderState.datasetSelectionKindGlobal !== 'variable' || renderState.datasetSelectedVariableGlobal !== targetVar) return;
+      if (getRendererDatasetSelectionKind() !== 'variable' || getRendererDatasetSelectedVariable() !== targetVar) return;
       const nextWidth = String(obj.width ?? '').trim();
 
       const rootNode: any = getCurrentDocTreeRoot();
@@ -2478,7 +2483,7 @@ export const initTree: InitTree = () => {
       const obj = payload as any;
       const targetVar = typeof obj.varName === 'string' ? obj.varName : '';
       if (!targetVar) return;
-      if (renderState.datasetSelectionKindGlobal !== 'variable' || renderState.datasetSelectedVariableGlobal !== targetVar) return;
+      if (getRendererDatasetSelectionKind() !== 'variable' || getRendererDatasetSelectedVariable() !== targetVar) return;
       const raw = String(obj.nature ?? '').trim().toLowerCase();
       const nextNature = ['nominal', 'ordinal', 'interval', 'ratio', 'percent', 'other'].includes(raw) ? raw : '';
 
@@ -2539,7 +2544,7 @@ export const initTree: InitTree = () => {
       const obj = payload as any;
       const targetVar = typeof obj.varName === 'string' ? obj.varName : '';
       if (!targetVar) return;
-      if (renderState.datasetSelectionKindGlobal !== 'variable' || renderState.datasetSelectedVariableGlobal !== targetVar) return;
+      if (getRendererDatasetSelectionKind() !== 'variable' || getRendererDatasetSelectedVariable() !== targetVar) return;
       const raw = String(obj.type ?? '').trim().toLowerCase();
       const nextType = (raw === 'string' || raw === 'numeric' || raw === 'date') ? raw : '';
       if (!nextType) return;
@@ -2605,7 +2610,7 @@ export const initTree: InitTree = () => {
       const obj = payload as any;
       const targetVar = typeof obj.varName === 'string' ? obj.varName : '';
       if (!targetVar) return;
-      if (renderState.datasetSelectionKindGlobal !== 'variable' || renderState.datasetSelectedVariableGlobal !== targetVar) return;
+      if (getRendererDatasetSelectionKind() !== 'variable' || getRendererDatasetSelectedVariable() !== targetVar) return;
       const nextLabel = String(obj.label ?? '');
 
       const rootNode = getCurrentDocTreeRoot();
@@ -3355,7 +3360,7 @@ export const initTree: InitTree = () => {
       const isRootSelected = state.selectedId === 'root' || (state.selectedPath.length === 0);
       if (isRootSelected) delBtn.disabled = true;
       delBtn.addEventListener('click', async () => {
-        const inVariables = renderState.datasetSelectionKindGlobal === 'variable' && !!renderState.datasetSelectedVariableGlobal;
+        const inVariables = getRendererDatasetSelectionKind() === 'variable' && !!getRendererDatasetSelectedVariable();
         if (inVariables && isDocTabActive()) {
           const selectedName = getDocSelectedElementName();
           if (!selectedName) return;
@@ -3427,7 +3432,7 @@ export const initTree: InitTree = () => {
       upBtn.disabled = !repeatable || idxNow <= 0;
       dnBtn.disabled = !repeatable || idxNow === -1 || idxNow >= order.length - 1;
       upBtn.addEventListener('click', async () => {
-        const inVariables = renderState.datasetSelectionKindGlobal === 'variable' && !!renderState.datasetSelectedVariableGlobal;
+        const inVariables = getRendererDatasetSelectionKind() === 'variable' && !!getRendererDatasetSelectedVariable();
         if (inVariables && isDocTabActive()) {
           void moveSelectedDocSibling(-1);
           return;
@@ -3452,7 +3457,7 @@ export const initTree: InitTree = () => {
         }
       });
       dnBtn.addEventListener('click', async () => {
-        const inVariables = renderState.datasetSelectionKindGlobal === 'variable' && !!renderState.datasetSelectedVariableGlobal;
+        const inVariables = getRendererDatasetSelectionKind() === 'variable' && !!getRendererDatasetSelectedVariable();
         if (inVariables && isDocTabActive()) {
           void moveSelectedDocSibling(1);
           return;
@@ -3548,9 +3553,9 @@ export const initTree: InitTree = () => {
 const resetVariableCache = () => {
   renderState.cachedVariableNamesGlobal = null;
   renderState.cachedVariableMetadataGlobal = null;
-  renderState.datasetSelectionKindGlobal = null;
-  renderState.datasetSelectedVariableGlobal = null;
-  renderState.lastDatasetSelectedVariableGlobal = null;
+  setRendererDatasetSelectionKind(null);
+  setRendererDatasetSelectedVariable(null);
+  setLastRendererDatasetSelectedVariable(null);
   renderState.varsLoading = false;
   renderState.varsPrefetchPromise = null;
 };

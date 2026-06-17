@@ -2,17 +2,24 @@ import { FONT_SCALE_DEFAULT } from './constants';
 
 type RendererState = {
   datasetMissing: boolean;
+  datasetSelectionKind: RendererDatasetSelectionKind;
+  datasetSelectedVariable: string | null;
   enterCommitListenerInstalled: boolean;
   fontScale: number;
+  lastDatasetSelectedVariable: string | null;
   suppressCommitUntil: number;
 };
 
 type RendererStateListener = (state: Readonly<RendererState>) => void;
+export type RendererDatasetSelectionKind = 'editor' | 'variable' | null;
 
 const createInitialState = (): RendererState => ({
   datasetMissing: false,
+  datasetSelectionKind: null,
+  datasetSelectedVariable: null,
   enterCommitListenerInstalled: false,
   fontScale: FONT_SCALE_DEFAULT,
+  lastDatasetSelectedVariable: null,
   suppressCommitUntil: 0,
 });
 
@@ -49,6 +56,45 @@ export const isRendererDatasetMissing = (): boolean => rendererStore.getState().
 
 export const setRendererDatasetMissing = (datasetMissing: boolean): void => {
   rendererStore.update({ datasetMissing });
+};
+
+export const getRendererDatasetSelectionKind = (): RendererDatasetSelectionKind => {
+  return rendererStore.getState().datasetSelectionKind;
+};
+
+export const setRendererDatasetSelectionKind = (datasetSelectionKind: RendererDatasetSelectionKind): void => {
+  rendererStore.update({ datasetSelectionKind });
+};
+
+export const getRendererDatasetSelectedVariable = (): string | null => {
+  return rendererStore.getState().datasetSelectedVariable;
+};
+
+export const setRendererDatasetSelectedVariable = (datasetSelectedVariable: string | null): void => {
+  rendererStore.update({ datasetSelectedVariable });
+};
+
+export const getLastRendererDatasetSelectedVariable = (): string | null => {
+  return rendererStore.getState().lastDatasetSelectedVariable;
+};
+
+export const setLastRendererDatasetSelectedVariable = (lastDatasetSelectedVariable: string | null): void => {
+  rendererStore.update({ lastDatasetSelectedVariable });
+};
+
+export const setRendererDatasetSelection = (
+  datasetSelectionKind: RendererDatasetSelectionKind,
+  datasetSelectedVariable: string | null
+): void => {
+  rendererStore.update({ datasetSelectionKind, datasetSelectedVariable });
+};
+
+export const resetRendererDatasetSelection = (): void => {
+  rendererStore.update({
+    datasetSelectionKind: null,
+    datasetSelectedVariable: null,
+    lastDatasetSelectedVariable: null,
+  });
 };
 
 export const isEnterCommitListenerInstalled = (): boolean => {

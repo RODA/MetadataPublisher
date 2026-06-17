@@ -1,5 +1,5 @@
 import { getCurrentDocTreeRoot, getDocLocationByPath, getDocSelectedElementName, getDocSelectedPath, hasDocAllowedChildren, isDocTabActive, isRepeatable } from '../docTree';
-import { renderState } from '../state';
+import { getRendererDatasetSelectedVariable, getRendererDatasetSelectionKind } from '../rendererStore';
 import { normalizeName } from '../shared';
 
 export const updateDocAddButtons = () => {
@@ -13,7 +13,7 @@ export const updateDocAddButtons = () => {
   // Enable Documentation add buttons only when:
   // - the user is in the Variables view
   // - a specific variable is selected (i.e. user clicked a variable row)
-  const hasVariableSelection = renderState.datasetSelectionKindGlobal === 'variable' && !!renderState.datasetSelectedVariableGlobal;
+  const hasVariableSelection = getRendererDatasetSelectionKind() === 'variable' && !!getRendererDatasetSelectedVariable();
   const inVariables = hasVariableSelection;
   const docActive = isDocTabActive();
   if (!inVariables || !docActive) {

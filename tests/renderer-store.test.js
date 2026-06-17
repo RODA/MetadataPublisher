@@ -3,12 +3,18 @@
 const assert = require('node:assert/strict');
 
 const {
+    getLastRendererDatasetSelectedVariable,
+    getRendererDatasetSelectedVariable,
+    getRendererDatasetSelectionKind,
     getRendererFontScale,
     isRendererDatasetMissing,
     isEnterCommitListenerInstalled,
     markEnterCommitListenerInstalled,
     rendererStore,
+    resetRendererDatasetSelection,
+    setLastRendererDatasetSelectedVariable,
     setRendererDatasetMissing,
+    setRendererDatasetSelection,
     setRendererFontScale,
     shouldSuppressCommit,
     suppressCommitFor,
@@ -18,14 +24,20 @@ const seen = [];
 const unsubscribe = rendererStore.subscribe((state) => {
     seen.push({
         datasetMissing: state.datasetMissing,
+        datasetSelectedVariable: state.datasetSelectedVariable,
+        datasetSelectionKind: state.datasetSelectionKind,
         enterCommitListenerInstalled: state.enterCommitListenerInstalled,
         fontScale: state.fontScale,
+        lastDatasetSelectedVariable: state.lastDatasetSelectedVariable,
         suppressCommitUntil: state.suppressCommitUntil,
     });
 });
 
 assert.equal(getRendererFontScale(), 1);
 assert.equal(isRendererDatasetMissing(), false);
+assert.equal(getRendererDatasetSelectionKind(), null);
+assert.equal(getRendererDatasetSelectedVariable(), null);
+assert.equal(getLastRendererDatasetSelectedVariable(), null);
 assert.equal(isEnterCommitListenerInstalled(), false);
 assert.equal(shouldSuppressCommit(), false);
 setRendererFontScale(1.15);
@@ -34,25 +46,35 @@ setRendererFontScale(0.9);
 assert.equal(getRendererFontScale(), 0.9);
 setRendererDatasetMissing(true);
 assert.equal(isRendererDatasetMissing(), true);
+setRendererDatasetSelection('variable', 'age');
+assert.equal(getRendererDatasetSelectionKind(), 'variable');
+assert.equal(getRendererDatasetSelectedVariable(), 'age');
+setLastRendererDatasetSelectedVariable('age');
+assert.equal(getLastRendererDatasetSelectedVariable(), 'age');
 markEnterCommitListenerInstalled();
 assert.equal(isEnterCommitListenerInstalled(), true);
 suppressCommitFor(1000);
 assert.equal(shouldSuppressCommit(), true);
-assert.deepEqual(seen.slice(0, 4), [
-    { datasetMissing: false, enterCommitListenerInstalled: false, fontScale: 1.15, suppressCommitUntil: 0 },
-    { datasetMissing: false, enterCommitListenerInstalled: false, fontScale: 0.9, suppressCommitUntil: 0 },
-    { datasetMissing: true, enterCommitListenerInstalled: false, fontScale: 0.9, suppressCommitUntil: 0 },
-    { datasetMissing: true, enterCommitListenerInstalled: true, fontScale: 0.9, suppressCommitUntil: 0 },
+assert.deepEqual(seen.slice(0, 6), [
+    { datasetMissing: false, datasetSelectedVariable: null, datasetSelectionKind: null, enterCommitListenerInstalled: false, fontScale: 1.15, lastDatasetSelectedVariable: null, suppressCommitUntil: 0 },
+    { datasetMissing: false, datasetSelectedVariable: null, datasetSelectionKind: null, enterCommitListenerInstalled: false, fontScale: 0.9, lastDatasetSelectedVariable: null, suppressCommitUntil: 0 },
+    { datasetMissing: true, datasetSelectedVariable: null, datasetSelectionKind: null, enterCommitListenerInstalled: false, fontScale: 0.9, lastDatasetSelectedVariable: null, suppressCommitUntil: 0 },
+    { datasetMissing: true, datasetSelectedVariable: 'age', datasetSelectionKind: 'variable', enterCommitListenerInstalled: false, fontScale: 0.9, lastDatasetSelectedVariable: null, suppressCommitUntil: 0 },
+    { datasetMissing: true, datasetSelectedVariable: 'age', datasetSelectionKind: 'variable', enterCommitListenerInstalled: false, fontScale: 0.9, lastDatasetSelectedVariable: 'age', suppressCommitUntil: 0 },
+    { datasetMissing: true, datasetSelectedVariable: 'age', datasetSelectionKind: 'variable', enterCommitListenerInstalled: true, fontScale: 0.9, lastDatasetSelectedVariable: 'age', suppressCommitUntil: 0 },
 ]);
-assert.equal(seen.length, 5);
-assert.ok(seen[4].suppressCommitUntil > Date.now());
+assert.equal(seen.length, 7);
+assert.ok(seen[6].suppressCommitUntil > Date.now());
 assert.deepEqual(
-    seen[4],
+    seen[6],
     {
         datasetMissing: true,
+        datasetSelectedVariable: 'age',
+        datasetSelectionKind: 'variable',
         enterCommitListenerInstalled: true,
         fontScale: 0.9,
-        suppressCommitUntil: seen[4].suppressCommitUntil,
+        lastDatasetSelectedVariable: 'age',
+        suppressCommitUntil: seen[6].suppressCommitUntil,
     }
 );
 
@@ -61,12 +83,18 @@ setRendererFontScale(1.05);
 assert.equal(getRendererFontScale(), 1.05);
 setRendererDatasetMissing(false);
 assert.equal(isRendererDatasetMissing(), false);
+resetRendererDatasetSelection();
+assert.equal(getRendererDatasetSelectionKind(), null);
+assert.equal(getRendererDatasetSelectedVariable(), null);
+assert.equal(getLastRendererDatasetSelectedVariable(), null);
 assert.deepEqual(seen, [
-    { datasetMissing: false, enterCommitListenerInstalled: false, fontScale: 1.15, suppressCommitUntil: 0 },
-    { datasetMissing: false, enterCommitListenerInstalled: false, fontScale: 0.9, suppressCommitUntil: 0 },
-    { datasetMissing: true, enterCommitListenerInstalled: false, fontScale: 0.9, suppressCommitUntil: 0 },
-    { datasetMissing: true, enterCommitListenerInstalled: true, fontScale: 0.9, suppressCommitUntil: 0 },
-    seen[4],
+    { datasetMissing: false, datasetSelectedVariable: null, datasetSelectionKind: null, enterCommitListenerInstalled: false, fontScale: 1.15, lastDatasetSelectedVariable: null, suppressCommitUntil: 0 },
+    { datasetMissing: false, datasetSelectedVariable: null, datasetSelectionKind: null, enterCommitListenerInstalled: false, fontScale: 0.9, lastDatasetSelectedVariable: null, suppressCommitUntil: 0 },
+    { datasetMissing: true, datasetSelectedVariable: null, datasetSelectionKind: null, enterCommitListenerInstalled: false, fontScale: 0.9, lastDatasetSelectedVariable: null, suppressCommitUntil: 0 },
+    { datasetMissing: true, datasetSelectedVariable: 'age', datasetSelectionKind: 'variable', enterCommitListenerInstalled: false, fontScale: 0.9, lastDatasetSelectedVariable: null, suppressCommitUntil: 0 },
+    { datasetMissing: true, datasetSelectedVariable: 'age', datasetSelectionKind: 'variable', enterCommitListenerInstalled: false, fontScale: 0.9, lastDatasetSelectedVariable: 'age', suppressCommitUntil: 0 },
+    { datasetMissing: true, datasetSelectedVariable: 'age', datasetSelectionKind: 'variable', enterCommitListenerInstalled: true, fontScale: 0.9, lastDatasetSelectedVariable: 'age', suppressCommitUntil: 0 },
+    seen[6],
 ]);
 
 console.log('ok - renderer store subscriptions');
