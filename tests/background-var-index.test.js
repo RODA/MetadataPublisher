@@ -63,7 +63,7 @@ test('background variable indexing persists fragments and pauses after eager wor
 
     const backend = {
         mode: 'nativer',
-        capabilities: { supportsHostMounts: false },
+        capabilities: { supportsHostMounts: false, supportsLocalFilesystem: true },
         ensureReady: async () => 'ready',
         run: async (cmd, opts) => {
             backendRuns.push({ cmd, opts });

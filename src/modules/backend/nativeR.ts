@@ -556,6 +556,7 @@ export const nativeBackend: Backend = {
     mode: 'nativer',
     capabilities: {
         supportsHostMounts: false,
+        supportsLocalFilesystem: true,
     },
     ensureReady,
     restart,
