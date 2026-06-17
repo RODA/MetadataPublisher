@@ -5,11 +5,17 @@ import type * as DL from './docLayout.types';
 import { FONT_SCALE_DEFAULT, FONT_SCALE_KEY, FONT_SCALE_MAX, FONT_SCALE_MIN } from './constants';
 import { renderDocTree } from './docTree';
 import { initDocSplitter } from './splitters';
-import { renderState } from './state';
 import { getRendererFontScale, setRendererFontScale } from './rendererStore';
 
+let docLayoutInitialized = false;
+let refreshTreeLabelsForLocaleHandler: (() => void) | null = null;
+
 export const refreshTreeLabelsForLocale: DL.RefreshTreeLabelsForLocale = () => {
-  if (renderState.refreshTreeLabelsForLocaleFn) renderState.refreshTreeLabelsForLocaleFn();
+  if (refreshTreeLabelsForLocaleHandler) refreshTreeLabelsForLocaleHandler();
+};
+
+export const setRefreshTreeLabelsForLocaleHandler: DL.SetRefreshTreeLabelsForLocaleHandler = (handler) => {
+  refreshTreeLabelsForLocaleHandler = typeof handler === 'function' ? handler : null;
 };
 
 export const getToolbarButtons: DL.GetToolbarButtons = () => {
@@ -24,7 +30,7 @@ export const getToolbarButtons: DL.GetToolbarButtons = () => {
 };
 
 export const renderDocPlaceholder: DL.RenderDocPlaceholder = () => {
-  if (renderState.docLayoutInitialized) return;
+  if (docLayoutInitialized) return;
   const docAreaEl = document.getElementById('docArea') as HTMLElement | null;
   if (!docAreaEl) return;
   docAreaEl.innerHTML = '';
@@ -35,10 +41,10 @@ export const renderDocPlaceholder: DL.RenderDocPlaceholder = () => {
 };
 
 export const ensureDocLayout: DL.EnsureDocLayout = () => {
-  if (renderState.docLayoutInitialized) return;
+  if (docLayoutInitialized) return;
   const docAreaEl = document.getElementById('docArea') as HTMLElement | null;
   if (!docAreaEl) return;
-  renderState.docLayoutInitialized = true;
+  docLayoutInitialized = true;
   docAreaEl.innerHTML = '';
   const layout = document.createElement('div');
   layout.className = 'doc-layout';
@@ -70,10 +76,10 @@ export const ensureDocLayout: DL.EnsureDocLayout = () => {
   initDocSplitter(layout, splitter);
 };
 
-export const isDocLayoutInitialized: DL.IsDocLayoutInitialized = () => renderState.docLayoutInitialized;
+export const isDocLayoutInitialized: DL.IsDocLayoutInitialized = () => docLayoutInitialized;
 
 export const resetDocLayout: DL.ResetDocLayout = () => {
-  renderState.docLayoutInitialized = false;
+  docLayoutInitialized = false;
   const docAreaEl = document.getElementById('docArea') as HTMLElement | null;
   if (docAreaEl) docAreaEl.innerHTML = '';
 };

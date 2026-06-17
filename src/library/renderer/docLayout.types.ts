@@ -10,6 +10,8 @@ export type ToolbarButtonRefs = {
 
 export type RefreshTreeLabelsForLocale = () => void;
 
+export type SetRefreshTreeLabelsForLocaleHandler = (handler: (() => void) | null) => void;
+
 export type GetToolbarButtons = () => ToolbarButtonRefs;
 
 export type RenderDocPlaceholder = () => void;

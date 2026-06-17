@@ -35,7 +35,8 @@ import {
   isDocLayoutInitialized,
   loadFontScale,
   renderDocPlaceholder,
-  resetDocLayout
+  resetDocLayout,
+  setRefreshTreeLabelsForLocaleHandler
 } from '../docLayout';
 import {
   addSiblingInDocTree,
@@ -3562,7 +3563,7 @@ export const initTree: InitTree = () => {
   // Legacy sibling helpers removed; normalized model uses siblingOrder/swapChildren + createNormElement
 
   // Legacy sibling helpers removed; normalized model uses siblingOrder/swapChildren
-  renderState.refreshTreeLabelsForLocaleFn = () => {
+  setRefreshTreeLabelsForLocaleHandler(() => {
     try {
       rebuildElementTitles();
       rerenderTreeWithElements();
@@ -3571,7 +3572,7 @@ export const initTree: InitTree = () => {
         if (docTreeRoot) renderDocTree(docTreeRoot);
       }
     } catch {}
-  };
+  });
 };
 
 const resetVariableCache = () => {
