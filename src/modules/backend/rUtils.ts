@@ -1,8 +1,14 @@
 import type { BackendRunResult } from './types';
 
 export const escapeForR = (text: string): string => {
-    // Normalize Windows paths and escape quotes for R
-    return text.replace(/\\/g, '/').replace(/"/g, '\\"');
+    return text
+        .replace(/\\/g, '\\\\')
+        .replace(/"/g, '\\"')
+        .replace(/\n/g, '\\n')
+        .replace(/\r/g, '\\r')
+        .replace(/\t/g, '\\t')
+        .replace(/\f/g, '\\f')
+        .replace(/\u0008/g, '\\b');
 };
 
 export const parseRunResult = (raw: string): BackendRunResult => {
