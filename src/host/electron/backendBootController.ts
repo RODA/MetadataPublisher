@@ -1,4 +1,5 @@
 import { BrowserWindow } from 'electron';
+import { createLogger } from '../../library/logger';
 import type { Backend } from '../../modules/backend';
 import { getOrBuildDDITree } from '../../modules/metadata/dditree';
 import * as cdb from '../../modules/metadata/codebook';
@@ -20,6 +21,8 @@ export type BackendBootController = {
     markMainWindowReady: () => void;
 };
 
+const log = createLogger('host:backend-boot');
+
 const broadcastDDIBundleParts = (): void => {
     const elements = cdb.getDDIElements();
     if (elements) {
@@ -27,7 +30,9 @@ const broadcastDDIBundleParts = (): void => {
             BrowserWindow.getAllWindows().forEach((win) => {
                 if (!win.isDestroyed()) win.webContents.send('ddi-elements', elements);
             });
-        } catch {}
+        } catch (error) {
+            log.warn('failed to broadcast DDI elements', { error });
+        }
     }
 
     const globals = cdb.getDDIGlobalAttributes();
@@ -36,7 +41,9 @@ const broadcastDDIBundleParts = (): void => {
             BrowserWindow.getAllWindows().forEach((win) => {
                 if (!win.isDestroyed()) win.webContents.send('ddi-global-attributes', globals);
             });
-        } catch {}
+        } catch (error) {
+            log.warn('failed to broadcast DDI global attributes', { error });
+        }
     }
 };
 
@@ -78,8 +85,8 @@ export const createBackendBootController = (
             }
 
             broadcastDDIBundleParts();
-        } catch {
-            // keep silent or rethrow; outer caller handles dialog
+        } catch (error) {
+            log.warn('backend boot initialization failed', { error });
         } finally {
             booting = false;
             options.rebuildApplicationMenu();

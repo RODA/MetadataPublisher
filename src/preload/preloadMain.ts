@@ -3,19 +3,26 @@ import { coms } from '../modules/coms';
 import { cover } from '../modules/cover';
 import { contextBridge } from 'electron';
 import { i18n } from '../i18n';
+import { createLogger } from '../library/logger';
 import * as path from 'path';
 import { renderer } from '../library/renderer/index';
+
+const log = createLogger('preload:main');
 
 coms.on('addCover', (text: unknown) => {
   try {
     cover.addCover(typeof text === 'string' ? text : undefined);
-  } catch {}
+  } catch (error) {
+    log.warn('failed to add cover overlay', { error });
+  }
 });
 
 coms.on('removeCover', () => {
   try {
     cover.removeCover();
-  } catch {}
+  } catch (error) {
+    log.warn('failed to remove cover overlay', { error });
+  }
 });
 
 export {};
@@ -24,7 +31,9 @@ const I18N_BASE = path.resolve(__dirname);
 // i18n: initialize with whatever main chose (will be synced shortly)
 try {
   i18n.init(i18n.getLocale(), I18N_BASE);
-} catch {}
+} catch (error) {
+  log.warn('failed to initialize preload locale', { error });
+}
 
 // Expose minimal API to the page
 try {
@@ -34,7 +43,9 @@ try {
     setLocale: (lang: string) => coms.sendTo('main', 'setLanguage', lang),
     translatePage: () => i18n.translateDocument(document, I18N_BASE),
   });
-} catch {}
+} catch (error) {
+  log.warn('failed to expose i18n bridge', { error });
+}
 
 // When main announces a language change, refresh the page texts
 coms.on('i18nLanguageChanged', (langUnknown: unknown) => {
@@ -49,7 +60,9 @@ coms.on('i18nLanguageChanged', (langUnknown: unknown) => {
     renderer.refreshTreeLabelsForLocale();
     renderer.rerenderStatsAreaContent();
     renderer.rerenderLabelsAreaContent();
-  } catch {}
+  } catch (error) {
+    log.warn('failed to apply language change in preload', { lang: langUnknown, error });
+  }
 });
 
 // Auto-translate once DOM is ready, but defer heavy init until after first paint.
@@ -81,4 +94,6 @@ try {
   } else {
     scheduleInitialUI();
   }
-} catch {}
+} catch (error) {
+  log.warn('failed to schedule initial renderer UI', { error });
+}

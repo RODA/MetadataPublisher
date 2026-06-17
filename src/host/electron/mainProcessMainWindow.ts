@@ -1,5 +1,6 @@
 import { BrowserWindow } from 'electron';
 import * as path from 'path';
+import { createLogger } from '../../library/logger';
 import { IpcEvent } from '../../transport/ipcRoutes';
 import type { StartupFailureReporter } from './mainProcessStartup';
 
@@ -18,6 +19,8 @@ type CreateMainProcessMainWindowOptions = {
     rebuildApplicationMenu: () => void;
     markBackendReady: () => void;
 };
+
+const log = createLogger('host:main-window');
 
 export const createMainProcessMainWindow = (
     options: CreateMainProcessMainWindowOptions
@@ -64,7 +67,9 @@ export const createMainProcessMainWindow = (
             options.safeSend(mainWindow, 'addCover', options.getInitializingMessage());
             options.markBackendReady();
         });
-    } catch {}
+    } catch (error) {
+        log.warn('failed to register main window dom-ready handler', { error });
+    }
 
     if (options.development) {
         mainWindow.webContents.openDevTools();

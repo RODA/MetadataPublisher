@@ -5,6 +5,7 @@ import * as path from 'path';
 import * as os from "os";
 import { i18n } from './i18n';
 import * as utils from './library/utils';
+import { createLogger } from './library/logger';
 import * as cdbact from './modules/metadata/codebookActions';
 import { settings } from './modules/settings';
 import { getBackend } from './modules/backend';
@@ -21,6 +22,7 @@ import { registerMainProcessIpc } from './host/electron/mainProcessIpc';
 
 app.setName('MetadataPublisher');
 
+const log = createLogger('main');
 const reportStartupFailure = createStartupFailureReporter(dialog);
 configureLinuxRendering(app);
 registerMainProcessDiagnostics(app, reportStartupFailure);
@@ -36,13 +38,17 @@ const safeSend = (win: BrowserWindow | null, channel: string, ...args: any[]) =>
         const wc = win.webContents;
         if (!wc || wc.isDestroyed()) return;
         wc.send(channel, ...args);
-    } catch {}
+    } catch (error) {
+        log.warn('failed to send renderer event', { channel, error });
+    }
 };
 
 const shutdownBackend = () => {
     if (backendShutdownStarted) return;
     backendShutdownStarted = true;
-    try { getBackend().shutdown?.(); } catch {}
+    try { getBackend().shutdown?.(); } catch (error) {
+        log.warn('backend shutdown failed', { error });
+    }
 };
 
 // temp dir for (copying) dropped files
@@ -142,23 +148,30 @@ app.whenReady().then(async () => {
             if (typeof saved === 'string' && saved) {
                 lang = saved;
             }
-        } catch {}
+        } catch (error) {
+            log.warn('failed to read saved language', { error });
+        }
 
         i18n.init(lang, __dirname);
 
-    } catch {
+    } catch (error) {
+        log.warn('failed to initialize saved or system locale, falling back to English', { error });
         i18n.init('en', __dirname);
     }
 
     const saved = utils.readWindowBounds();
     createMainWindow();
     if (saved) {
-        try { mainWindow.setSize(saved.width, saved.height); } catch {}
+        try { mainWindow.setSize(saved.width, saved.height); } catch (error) {
+            log.warn('failed to restore saved window bounds', { saved, error });
+        }
     }
 
     try {
         mainWindow.on('resize', () => utils.saveWindowBounds(mainWindow));
-    } catch {}
+    } catch (error) {
+        log.warn('failed to register window resize persistence', { error });
+    }
 
     setupIPC();
 

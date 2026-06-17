@@ -17,7 +17,9 @@ export const createStartupFailureReporter = (dialog: Dialog): StartupFailureRepo
 
         try {
             dialog.showErrorBox('MetadataPublisher startup error', message);
-        } catch {}
+        } catch (dialogError) {
+            logger.warn('failed to show startup failure dialog', { title, dialogError });
+        }
     };
 };
 
