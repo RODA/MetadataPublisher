@@ -1,9 +1,6 @@
-import * as path from 'path';
 import { i18n } from '../../i18n';
-import * as utils from '../../library/utils';
 import { getBackend } from '../backend';
 import type { Backend } from '../backend';
-import { SUPPORTED_CODEBOOK_EXTENSIONS } from './codebook.constants';
 import { getDDIElement, getLoadedCodebook, getMonolang, setCodebookDirty, setDataDscrTouched, setLoadedCodebook, setLoadedCodebookExportHintPath, setLoadedCodebookImportSource, setLoadedCodebookSavePath } from './codebook';
 import {
     clearVarFragmentStore,
@@ -24,6 +21,7 @@ import { isUserActive } from './codebook';
 import * as Types from './codebook.types';
 import { createCodebookBackendActions } from './codebookBackendActions';
 import { createCodebookExportActions } from './codebookExportActions';
+import { createCodebookLoadActions } from './codebookLoadActions';
 import { createCodebookRuntimeActions } from './codebookRuntimeActions';
 import { createCodebookSaveActions } from './codebookSaveActions';
 import {
@@ -33,22 +31,13 @@ import {
     setVarFragmentOrderAndPersistVoid,
 } from './codebookFragmentActions';
 import { loadCodebookWithDeps } from './codebookLoad';
-import { loadWithReconnectRetry } from './codebookLoadRetry';
-import { schedulePostLoadMetadataWork } from './codebookPostLoad';
 import { dumpCodebookJson } from './codebookDiagnostics';
-import { commitLoadedCodebookSession, commitNewCodebookSession } from './codebookSession';
+import { commitNewCodebookSession } from './codebookSession';
 import * as appEnvironment from '../../host/electron/appEnvironment';
-import * as hostDialogs from '../../host/electron/codebookFileDialogs';
 import * as hostView from '../../host/electron/codebookHostView';
 import { createShadowRebuildController } from './shadowXml';
 import { createBackgroundVarIndexController } from './backgroundVarIndex';
-import {
-    createStableImportSource
-} from './codebookPaths';
-import {
-    invalidateForeignDataDscrCache,
-    scheduleForeignDataDscrPrebuild,
-} from './dataDscrExport';
+import { invalidateForeignDataDscrCache } from './dataDscrExport';
 
 const TIMING_LOGS = false; // process.env.MP_TIMING_LOGS === '1' || process.env.NODE_ENV === 'development';
 const ENABLE_FOREIGN_DATADSCR_PREBUILD = process.env.MP_ENABLE_FOREIGN_DATADSCR_PREBUILD === '1';
@@ -155,6 +144,19 @@ export const createCodebookActions = (deps: CodebookActionsDeps) => {
         exportDdiXmlToPath,
     });
 
+    const loadActions = createCodebookLoadActions({
+        getWindow,
+        dropTempDir: deps.dropTempDir,
+        loadCodebook,
+        reconnectBackend: runtimeActions.reconnectBackend,
+        runOrRecoverLoadedDataset: runtimeActions.runOrRecoverLoadedDataset,
+        scheduleXmlIndex: backgroundVarIndex.schedule,
+        broadcastMonolang,
+        enableForeignDataDscrPrebuild: ENABLE_FOREIGN_DATADSCR_PREBUILD,
+        timingLog,
+        now: tnow,
+    });
+
     const dumpLoadedCodebook = async (label = 'loaded-codebook'): Promise<string | null> => {
         const current = getLoadedCodebook();
         try {
@@ -171,130 +173,6 @@ export const createCodebookActions = (deps: CodebookActionsDeps) => {
             try { console.error('[codebookActions] failed to dump loaded codebook', err); } catch {}
             return null;
         }
-    };
-
-    const loadCodebookFile = async (hostFilePath: string) => {
-        const totalStart = tnow();
-        timingLog('loadCodebookFile:start', { hostFilePath });
-        if (!utils.isSupportedFile(hostFilePath, SUPPORTED_CODEBOOK_EXTENSIONS)) {
-            hostDialogs.showErrorBox(
-                i18n.t('messages.load.failed'),
-                i18n.t('messages.load.unsupported')
-            );
-            timingLog('loadCodebookFile:unsupported', { ms: tnow() - totalStart });
-            return;
-        }
-
-        const backend = getBackend();
-        const win = getWindow();
-        const ext = path.extname(hostFilePath || '').toLowerCase();
-        const isXmlInput = ext === '.xml';
-        if (win) {
-            try {
-                const fname = path.basename(hostFilePath || '');
-                const msg = isXmlInput
-                    ? (fname ? `${i18n.t('page.main.loader')} ${fname}` : i18n.t('page.main.loader'))
-                    : (fname ? `${i18n.t('page.main.loader')} ${fname}` : i18n.t('page.main.loader'));
-                hostView.sendCover(win, msg);
-            } catch {
-                hostView.sendCover(win, i18n.t('page.main.loader'));
-            }
-        }
-
-        try {
-            // If the caller might delete the file (ex. drop temp dir), create a durable copy and treat it as source.
-            let stableSourcePath = hostFilePath;
-            try {
-                const copyStart = tnow();
-                const stableImport = await createStableImportSource({
-                    hostFilePath,
-                    dropTempDir: deps.dropTempDir,
-                    userDataDir: appEnvironment.getHostUserDataDir(),
-                });
-                stableSourcePath = stableImport.stableSourcePath;
-                if (stableImport.copied) {
-                    timingLog('loadCodebookFile:stable-copy', { ms: tnow() - copyStart });
-                }
-            } catch {
-                stableSourcePath = hostFilePath;
-            }
-
-            const effectiveLoadPath = stableSourcePath;
-
-            const loadOnce = async () => loadCodebook(backend, effectiveLoadPath, {
-                onStage: (stage) => {
-                    if (!win || win.isDestroyed()) return;
-                    try {
-                        const fname = path.basename(effectiveLoadPath || '');
-                        const msg = fname ? `${i18n.t('page.main.loader')} ${fname}` : i18n.t('page.main.loader');
-                        hostView.sendCover(win, msg);
-                    } catch {}
-                },
-            });
-            const codebook = await loadWithReconnectRetry({
-                loadOnce,
-                reconnect: () => runtimeActions.reconnectBackend(backend),
-                onReconnect: () => hostView.sendCover(win, i18n.t('messages.native.reconnecting')),
-                timingLog,
-                now: tnow,
-            });
-            if (!codebook) {
-                hostDialogs.showErrorBox(i18n.t('messages.load.failed'), i18n.t('messages.native.connectionLost'));
-                timingLog('loadCodebookFile:no-codebook', { ms: tnow() - totalStart });
-                return;
-            }
-            const shadowStart = tnow();
-            await commitLoadedCodebookSession({
-                codebook,
-                effectiveLoadPath,
-                stableSourcePath,
-                isXmlInput,
-                userDataDir: appEnvironment.getHostUserDataDir(),
-                setLoadedCodebook,
-                setLoadedCodebookSourcePath,
-                setLoadedCodebookExportHintPath,
-                setLoadedCodebookSavePath,
-                setCodebookDirty,
-                setDataDscrTouched,
-                invalidateForeignDataDscrCache,
-                clearVarXmlOverrides,
-                clearVarXmlFragments,
-                clearVarFragmentStore,
-                setShadowXmlPath,
-                setVarFragmentStoreDir,
-                setVarFragmentOrder,
-            });
-            timingLog('loadCodebookFile:shadow-copy', { ms: tnow() - shadowStart });
-            schedulePostLoadMetadataWork({
-                backend,
-                effectiveLoadPath,
-                isXmlInput,
-                enableForeignDataDscrPrebuild: ENABLE_FOREIGN_DATADSCR_PREBUILD,
-                scheduleXmlIndex: backgroundVarIndex.schedule,
-                scheduleForeignDataDscrPrebuild,
-                runOrRecoverLoadedDataset: runtimeActions.runOrRecoverLoadedDataset,
-                isUserActive,
-            });
-            broadcastMonolang();
-            hostView.broadcastLoadedCodebook(getLoadedCodebook());
-            timingLog('loadCodebookFile:done', { ms: tnow() - totalStart });
-        } finally {
-            hostView.removeCover(win);
-        }
-    };
-
-    const promptLoadCodebook = async (): Promise<void> => {
-        const win = getWindow();
-        if (!win) return;
-        const filePath = await hostDialogs.promptOpenCodebookFile(win, {
-            title: i18n.t('menu.file.loadtitle'),
-            filterName: i18n.t('menu.file.loadfilter'),
-            extensions: SUPPORTED_CODEBOOK_EXTENSIONS,
-        });
-        if (!filePath) return;
-        // Remember load source so export default directory can follow UX expectations.
-        try { setLoadedCodebookImportSource('menu'); } catch {}
-        await loadCodebookFile(filePath);
     };
 
     const newCodebook = async (): Promise<void> => {
@@ -331,11 +209,11 @@ export const createCodebookActions = (deps: CodebookActionsDeps) => {
         broadcastMonolang,
         dumpLoadedCodebook,
         invalidateForeignDataDscrCache,
-        loadCodebookFile,
+        loadCodebookFile: loadActions.loadCodebookFile,
         newCodebook,
         persistVarFragmentShadowVoid,
         setVarFragmentOrderAndPersistVoid,
-        promptLoadCodebook,
+        promptLoadCodebook: loadActions.promptLoadCodebook,
         promptSaveDDIXml: saveActions.promptSaveDDIXml,
         promptSaveAsDDIXml: saveActions.promptSaveAsDDIXml,
         // backward-compatible alias (to be removed)
