@@ -4,10 +4,18 @@ export type StoredTextFile = {
     handle?: unknown;
 };
 
+export type StoredReadableFile = {
+    name: string;
+    stream: ReadableStream<Uint8Array>;
+    handle?: unknown;
+};
+
 export type OpenTextFileOptions = {
     description?: string;
     accept?: Record<string, string[]>;
 };
+
+export type OpenReadableFileOptions = OpenTextFileOptions;
 
 export type SaveTextFileOptions = {
     suggestedName: string;
@@ -18,12 +26,18 @@ export type SaveTextFileOptions = {
     handle?: unknown;
 };
 
+export type SaveStreamFileOptions = Omit<SaveTextFileOptions, 'text'> & {
+    stream: ReadableStream<BlobPart>;
+};
+
 export type FileStorageResult<T = void> =
     | ({ ok: true } & T)
     | { ok: false; canceled?: boolean; error: string };
 
 export type FileStorage = {
     kind: 'browser';
+    openReadableFile(opts?: OpenReadableFileOptions): Promise<FileStorageResult<StoredReadableFile>>;
     openTextFile(opts?: OpenTextFileOptions): Promise<FileStorageResult<StoredTextFile>>;
+    saveStreamFile(opts: SaveStreamFileOptions): Promise<FileStorageResult<{ handle?: unknown }>>;
     saveTextFile(opts: SaveTextFileOptions): Promise<FileStorageResult<{ handle?: unknown }>>;
 };

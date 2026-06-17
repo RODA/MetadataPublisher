@@ -184,12 +184,12 @@ or a reduced capability mode. Domain code should not care which adapter is
 active.
 
 The first browser adapter can move ordinary save/export flows through text or
-Blob-based `FileStorage`, but large-codebook readiness needs a streaming phase
-before the web portal is considered complete. The storage plan should add
-readable and writable stream operations, use browser file-system writable
-streams where available, and provide a server/workspace-blob fallback for
-portal deployments. Text/Blob save is acceptable for modest files; very large
-codebooks should avoid building avoidable duplicate full XML strings in memory.
+Blob-based `FileStorage`, and the storage contract also exposes readable and
+writable stream operations for larger files. Full large-codebook readiness still
+requires export/import code to write and read through those streams directly,
+rather than building avoidable duplicate full XML strings in memory. Portal
+deployments should also provide a server/workspace-blob fallback when browser
+file-system writable streams are unavailable.
 
 ### 3. Runtime Session Instead Of Local R Process
 
