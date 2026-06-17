@@ -1,8 +1,9 @@
-export type BackendMode = 'nativer';
+export type BackendMode = 'nativer' | 'web';
 export type BackendInitStatus = 'ready' | 'refused';
 
 export type BackendCapabilities = {
     supportsHostMounts: boolean;
+    supportsLocalFilesystem: boolean;
 };
 
 export type BackendRunResult = {

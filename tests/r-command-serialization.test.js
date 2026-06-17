@@ -22,7 +22,7 @@ const makeBackend = () => {
         calls,
         backend: {
             mode: 'nativer',
-            capabilities: { supportsHostMounts: false },
+            capabilities: { supportsHostMounts: false, supportsLocalFilesystem: true },
             ensureReady: async () => 'ready',
             run: async (cmd, opts) => {
                 calls.push({ cmd, opts });

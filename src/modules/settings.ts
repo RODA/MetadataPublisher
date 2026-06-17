@@ -1,6 +1,7 @@
 import * as fs from 'fs';
 import * as path from 'path';
 import { getHostUserDataDir } from '../host/electron/appEnvironment';
+import type { BackendMode } from './backend/types';
 
 function storePath(): string {
   return path.join(getHostUserDataDir(), 'settings.json');
@@ -40,7 +41,7 @@ export const settings = {
   },
 };
 
-export const getBackendMode = (): 'nativer' => {
+export const getBackendMode = (): BackendMode => {
   return 'nativer';
 };
 

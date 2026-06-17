@@ -1,0 +1,66 @@
+const assert = require('node:assert/strict');
+const test = require('node:test');
+
+const {
+    createWebBackend,
+    webBackend,
+} = require('../dist/modules/backend/webBackend');
+
+test('web backend refuses when no command runner is configured', async () => {
+    assert.equal(webBackend.mode, 'web');
+    assert.deepEqual(webBackend.capabilities, {
+        supportsHostMounts: false,
+        supportsLocalFilesystem: false,
+    });
+    assert.equal(await webBackend.ensureReady(), 'refused');
+
+    assert.deepEqual(
+        await webBackend.run('variable_names()'),
+        {
+            ok: false,
+            error: 'Web backend command runner is not configured',
+        }
+    );
+});
+
+test('web backend delegates commands to an injected runner', async () => {
+    const calls = [];
+    const backend = createWebBackend({
+        runCommand: async (cmd, opts) => {
+            calls.push({ cmd, opts });
+            return { ok: true, result: ['name'] };
+        },
+    });
+
+    assert.equal(await backend.ensureReady(), 'ready');
+    assert.deepEqual(
+        await backend.run('variable_names()', { returnValue: true }),
+        { ok: true, result: ['name'] }
+    );
+    assert.deepEqual(calls, [
+        {
+            cmd: 'variable_names()',
+            opts: { returnValue: true },
+        },
+    ]);
+});
+
+test('web backend normalizes plain runner values and caught failures', async () => {
+    const valueBackend = createWebBackend({
+        runCommand: async () => 42,
+    });
+    assert.deepEqual(await valueBackend.run('answer()'), {
+        ok: true,
+        result: 42,
+    });
+
+    const errorBackend = createWebBackend({
+        runCommand: async () => {
+            throw new Error('remote unavailable');
+        },
+    });
+    assert.deepEqual(await errorBackend.run('answer()'), {
+        ok: false,
+        error: 'remote unavailable',
+    });
+});
