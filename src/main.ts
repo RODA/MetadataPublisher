@@ -13,28 +13,11 @@ import {
     createStartupFailureReporter,
     registerMainProcessDiagnostics,
 } from './host/electron/mainProcessStartup';
-import { registerAboutInfoIpc } from './host/electron/aboutInfoIpc';
 import { createAuxiliaryWindowManager } from './host/electron/mainProcessAuxiliaryWindows';
 import { createBackendBootController } from './host/electron/backendBootController';
 import { createMainProcessMainWindow } from './host/electron/mainProcessMainWindow';
-import { registerLayoutSettingsIpc } from './host/electron/layoutSettingsIpc';
-import { registerFontScaleIpc } from './host/electron/fontScaleIpc';
-import { registerDroppedFileIpc } from './host/electron/droppedFileIpc';
-import { registerDdiLookupIpc } from './host/electron/ddiLookupIpc';
-import { registerDdiInsertElementIpc } from './host/electron/ddiInsertElementIpc';
-import { registerSendToRouterIpc } from './host/electron/sendToRouterIpc';
-import { createApplyCodebookMutation, registerCodebookCoreIpc } from './host/electron/codebookCoreIpc';
-import { registerVariableMetadataIpc } from './host/electron/variableMetadataIpc';
-import { registerVariableFragmentReadIpc } from './host/electron/variableFragmentReadIpc';
-import { registerVariableUpdateIpc } from './host/electron/variableUpdateIpc';
-import { registerVariableXmlCommandIpc } from './host/electron/variableXmlCommandIpc';
-import {
-    ensureVarFragmentFromBackend,
-    fetchVarFragmentsFromBackendBatch,
-    readVarMetaFromFragment,
-    readVarXmlFragmentFast,
-} from './host/electron/variableFragmentAccess';
 import { buildMainMenuTemplate, ensureDefaultTreeLabelMode } from './host/electron/mainProcessMenu';
+import { registerMainProcessIpc } from './host/electron/mainProcessIpc';
 
 app.setName('MetadataPublisher');
 
@@ -128,12 +111,16 @@ function createMainWindow() {
 }
 
 function setupIPC() {
-    registerSendToRouterIpc({
+    registerMainProcessIpc({
+        app,
         auxiliaryWindows,
         backendBoot,
         codebookActions,
         dialog,
+        dropTempDir: DROP_TEMP_DIR,
+        getBackend,
         getMainWindow: () => (mainWindow && !mainWindow.isDestroyed() ? mainWindow : null),
+        hostDirname: __dirname,
         ipcMain,
         rebuildApplicationMenu,
         safeSend,
@@ -142,59 +129,6 @@ function setupIPC() {
         t: (key, vars) => i18n.t(key, vars),
         windowIds: windowid,
     });
-
-    // Provide fetch endpoint for late windows to retrieve current loaded codebook
-    try {
-        registerAboutInfoIpc({ app, ipcMain, mainDirname: __dirname });
-        registerLayoutSettingsIpc({ ipcMain, settings });
-        registerFontScaleIpc({ ipcMain, settings });
-        registerDdiLookupIpc({ ipcMain });
-        registerDroppedFileIpc({
-            ipcMain,
-            backendBoot,
-            codebookActions,
-            dropTempDir: DROP_TEMP_DIR,
-            getMainWindow: () => (mainWindow && !mainWindow.isDestroyed() ? mainWindow : null),
-            safeSend,
-            t: (key) => i18n.t(key),
-        });
-
-        const applyCodebookMutation = createApplyCodebookMutation();
-        registerCodebookCoreIpc({
-            ipcMain,
-            applyCodebookMutation,
-        });
-        registerDdiInsertElementIpc({
-            ipcMain,
-            applyCodebookMutation,
-            getMainWindow: () => (mainWindow && !mainWindow.isDestroyed() ? mainWindow : null),
-            safeSend,
-        });
-        registerVariableMetadataIpc({
-            getBackend,
-            ipcMain,
-            readVarMetaFromFragment,
-            readVarXmlFragmentFast,
-        });
-        registerVariableFragmentReadIpc({
-            fetchVarFragmentsFromBackendBatch,
-            getBackend,
-            ipcMain,
-            readVarXmlFragmentFast,
-        });
-        registerVariableUpdateIpc({
-            ensureVarFragmentFromBackend,
-            getBackend,
-            ipcMain,
-            readVarXmlFragmentFast,
-        });
-        registerVariableXmlCommandIpc({
-            ensureVarFragmentFromBackend,
-            getBackend,
-            ipcMain,
-            readVarXmlFragmentFast,
-        });
-    } catch { /* noop: handler may already be registered in some hot-reload flows */ }
 }
 
 app.whenReady().then(async () => {

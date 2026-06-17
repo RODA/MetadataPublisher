@@ -1,0 +1,123 @@
+import type { App, BrowserWindow, Dialog, IpcMain } from 'electron';
+import type { Backend } from '../../modules/backend';
+import { registerAboutInfoIpc } from './aboutInfoIpc';
+import { createApplyCodebookMutation, registerCodebookCoreIpc } from './codebookCoreIpc';
+import { registerDdiInsertElementIpc } from './ddiInsertElementIpc';
+import { registerDdiLookupIpc } from './ddiLookupIpc';
+import { registerDroppedFileIpc } from './droppedFileIpc';
+import { registerFontScaleIpc } from './fontScaleIpc';
+import { registerLayoutSettingsIpc } from './layoutSettingsIpc';
+import { registerSendToRouterIpc } from './sendToRouterIpc';
+import type { AuxiliaryWindowManager } from './mainProcessAuxiliaryWindows';
+import type { BackendBootController } from './backendBootController';
+import {
+    ensureVarFragmentFromBackend,
+    fetchVarFragmentsFromBackendBatch,
+    readVarMetaFromFragment,
+    readVarXmlFragmentFast,
+} from './variableFragmentAccess';
+import { registerVariableFragmentReadIpc } from './variableFragmentReadIpc';
+import { registerVariableMetadataIpc } from './variableMetadataIpc';
+import { registerVariableUpdateIpc } from './variableUpdateIpc';
+import { registerVariableXmlCommandIpc } from './variableXmlCommandIpc';
+
+type SafeSend = (win: BrowserWindow | null, channel: string, ...args: any[]) => void;
+
+type SettingsStore = {
+    get: (key: string) => unknown;
+    set: (key: string, value: unknown) => void;
+};
+
+type CodebookActions = {
+    loadCodebookFile: (filePath: string) => Promise<unknown>;
+    promptLoadCodebook: () => Promise<unknown> | unknown;
+    broadcastMonolang: () => void;
+};
+
+type RegisterMainProcessIpcOptions = {
+    app: App;
+    auxiliaryWindows: AuxiliaryWindowManager;
+    backendBoot: BackendBootController;
+    codebookActions: CodebookActions;
+    dialog: Dialog;
+    dropTempDir: string;
+    getBackend: () => Backend;
+    getMainWindow: () => BrowserWindow | null;
+    hostDirname: string;
+    ipcMain: IpcMain;
+    rebuildApplicationMenu: () => void;
+    safeSend: SafeSend;
+    setLocale: (lang: string) => void;
+    settings: SettingsStore;
+    t: (key: string, vars?: Record<string, string>) => string;
+    windowIds: { [key: string]: number };
+};
+
+export const registerMainProcessIpc = (options: RegisterMainProcessIpcOptions): void => {
+    registerSendToRouterIpc({
+        auxiliaryWindows: options.auxiliaryWindows,
+        backendBoot: options.backendBoot,
+        codebookActions: options.codebookActions,
+        dialog: options.dialog,
+        getMainWindow: options.getMainWindow,
+        ipcMain: options.ipcMain,
+        rebuildApplicationMenu: options.rebuildApplicationMenu,
+        safeSend: options.safeSend,
+        setLocale: options.setLocale,
+        settings: options.settings,
+        t: options.t,
+        windowIds: options.windowIds,
+    });
+
+    try {
+        registerAboutInfoIpc({ app: options.app, ipcMain: options.ipcMain, mainDirname: options.hostDirname });
+        registerLayoutSettingsIpc({ ipcMain: options.ipcMain, settings: options.settings });
+        registerFontScaleIpc({ ipcMain: options.ipcMain, settings: options.settings });
+        registerDdiLookupIpc({ ipcMain: options.ipcMain });
+        registerDroppedFileIpc({
+            ipcMain: options.ipcMain,
+            backendBoot: options.backendBoot,
+            codebookActions: options.codebookActions,
+            dropTempDir: options.dropTempDir,
+            getMainWindow: options.getMainWindow,
+            safeSend: options.safeSend,
+            t: (key) => options.t(key),
+        });
+
+        const applyCodebookMutation = createApplyCodebookMutation();
+        registerCodebookCoreIpc({
+            ipcMain: options.ipcMain,
+            applyCodebookMutation,
+        });
+        registerDdiInsertElementIpc({
+            ipcMain: options.ipcMain,
+            applyCodebookMutation,
+            getMainWindow: options.getMainWindow,
+            safeSend: options.safeSend,
+        });
+        registerVariableMetadataIpc({
+            getBackend: options.getBackend,
+            ipcMain: options.ipcMain,
+            readVarMetaFromFragment,
+            readVarXmlFragmentFast,
+        });
+        registerVariableFragmentReadIpc({
+            fetchVarFragmentsFromBackendBatch,
+            getBackend: options.getBackend,
+            ipcMain: options.ipcMain,
+            readVarXmlFragmentFast,
+        });
+        registerVariableUpdateIpc({
+            ensureVarFragmentFromBackend,
+            getBackend: options.getBackend,
+            ipcMain: options.ipcMain,
+            readVarXmlFragmentFast,
+        });
+        registerVariableXmlCommandIpc({
+            ensureVarFragmentFromBackend,
+            getBackend: options.getBackend,
+            ipcMain: options.ipcMain,
+            readVarXmlFragmentFast,
+        });
+    } catch { /* noop: handler may already be registered in some hot-reload flows */ }
+};
