@@ -1,34 +1,34 @@
-type RendererState = {
+type DatasetSelectionState = {
   datasetMissing: boolean;
   datasetSelectionKind: RendererDatasetSelectionKind;
   datasetSelectedVariable: string | null;
   lastDatasetSelectedVariable: string | null;
 };
 
-type RendererStateListener = (state: Readonly<RendererState>) => void;
+type DatasetSelectionStateListener = (state: Readonly<DatasetSelectionState>) => void;
 export type RendererDatasetSelectionKind = 'editor' | 'variable' | null;
 
-const createInitialState = (): RendererState => ({
+const createInitialState = (): DatasetSelectionState => ({
   datasetMissing: false,
   datasetSelectionKind: null,
   datasetSelectedVariable: null,
   lastDatasetSelectedVariable: null,
 });
 
-class RendererStore {
+class DatasetSelectionStore {
   private state = createInitialState();
-  private listeners = new Set<RendererStateListener>();
+  private listeners = new Set<DatasetSelectionStateListener>();
 
-  getState(): Readonly<RendererState> {
+  getState(): Readonly<DatasetSelectionState> {
     return this.state;
   }
 
-  update(patch: Partial<RendererState>): void {
+  update(patch: Partial<DatasetSelectionState>): void {
     this.state = { ...this.state, ...patch };
     this.listeners.forEach((listener) => listener(this.state));
   }
 
-  subscribe(listener: RendererStateListener): () => void {
+  subscribe(listener: DatasetSelectionStateListener): () => void {
     this.listeners.add(listener);
     return () => {
       this.listeners.delete(listener);
@@ -36,47 +36,47 @@ class RendererStore {
   }
 }
 
-export const rendererStore = new RendererStore();
+export const datasetSelectionStore = new DatasetSelectionStore();
 
-export const isRendererDatasetMissing = (): boolean => rendererStore.getState().datasetMissing;
+export const isRendererDatasetMissing = (): boolean => datasetSelectionStore.getState().datasetMissing;
 
 export const setRendererDatasetMissing = (datasetMissing: boolean): void => {
-  rendererStore.update({ datasetMissing });
+  datasetSelectionStore.update({ datasetMissing });
 };
 
 export const getRendererDatasetSelectionKind = (): RendererDatasetSelectionKind => {
-  return rendererStore.getState().datasetSelectionKind;
+  return datasetSelectionStore.getState().datasetSelectionKind;
 };
 
 export const setRendererDatasetSelectionKind = (datasetSelectionKind: RendererDatasetSelectionKind): void => {
-  rendererStore.update({ datasetSelectionKind });
+  datasetSelectionStore.update({ datasetSelectionKind });
 };
 
 export const getRendererDatasetSelectedVariable = (): string | null => {
-  return rendererStore.getState().datasetSelectedVariable;
+  return datasetSelectionStore.getState().datasetSelectedVariable;
 };
 
 export const setRendererDatasetSelectedVariable = (datasetSelectedVariable: string | null): void => {
-  rendererStore.update({ datasetSelectedVariable });
+  datasetSelectionStore.update({ datasetSelectedVariable });
 };
 
 export const getLastRendererDatasetSelectedVariable = (): string | null => {
-  return rendererStore.getState().lastDatasetSelectedVariable;
+  return datasetSelectionStore.getState().lastDatasetSelectedVariable;
 };
 
 export const setLastRendererDatasetSelectedVariable = (lastDatasetSelectedVariable: string | null): void => {
-  rendererStore.update({ lastDatasetSelectedVariable });
+  datasetSelectionStore.update({ lastDatasetSelectedVariable });
 };
 
 export const setRendererDatasetSelection = (
   datasetSelectionKind: RendererDatasetSelectionKind,
   datasetSelectedVariable: string | null
 ): void => {
-  rendererStore.update({ datasetSelectionKind, datasetSelectedVariable });
+  datasetSelectionStore.update({ datasetSelectionKind, datasetSelectedVariable });
 };
 
 export const resetRendererDatasetSelection = (): void => {
-  rendererStore.update({
+  datasetSelectionStore.update({
     datasetSelectionKind: null,
     datasetSelectedVariable: null,
     lastDatasetSelectedVariable: null,

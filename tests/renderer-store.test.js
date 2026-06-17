@@ -8,12 +8,12 @@ const {
     getRendererDatasetSelectedVariable,
     getRendererDatasetSelectionKind,
     isRendererDatasetMissing,
-    rendererStore,
+    datasetSelectionStore,
     resetRendererDatasetSelection,
     setLastRendererDatasetSelectedVariable,
     setRendererDatasetMissing,
     setRendererDatasetSelection,
-} = require('../dist/library/renderer/rendererStore');
+} = require('../dist/library/renderer/datasetSelectionState');
 
 const {
     isEnterCommitListenerInstalled,
@@ -64,7 +64,7 @@ test('tracks renderer font scale separately from shared renderer store', () => {
 
 test('tracks renderer dataset selection state and subscriptions', () => {
     const seen = [];
-    const unsubscribe = rendererStore.subscribe((state) => {
+    const unsubscribe = datasetSelectionStore.subscribe((state) => {
         seen.push({
             datasetMissing: state.datasetMissing,
             datasetSelectedVariable: state.datasetSelectedVariable,

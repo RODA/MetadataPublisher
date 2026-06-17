@@ -26,7 +26,7 @@ import {
   setRendererDatasetSelectedVariable,
   setRendererDatasetSelectionKind,
   setRendererDatasetMissing,
-} from '../rendererStore';
+} from '../datasetSelectionState';
 import {
   isEnterCommitListenerInstalled,
   markEnterCommitListenerInstalled,

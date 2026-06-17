@@ -1,5 +1,5 @@
 import { getCurrentDocTreeRoot, getDocLocationByPath, getDocSelectedElementName, getDocSelectedPath, hasDocAllowedChildren, isDocTabActive, isRepeatable } from '../docTree';
-import { getRendererDatasetSelectedVariable, getRendererDatasetSelectionKind } from '../rendererStore';
+import { getRendererDatasetSelectedVariable, getRendererDatasetSelectionKind } from '../datasetSelectionState';
 import { normalizeName } from '../shared';
 
 export const updateDocAddButtons = () => {
