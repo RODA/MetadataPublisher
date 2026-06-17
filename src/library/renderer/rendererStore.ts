@@ -1,11 +1,8 @@
-import { FONT_SCALE_DEFAULT } from './constants';
-
 type RendererState = {
   datasetMissing: boolean;
   datasetSelectionKind: RendererDatasetSelectionKind;
   datasetSelectedVariable: string | null;
   enterCommitListenerInstalled: boolean;
-  fontScale: number;
   lastDatasetSelectedVariable: string | null;
   suppressCommitUntil: number;
   variableListLoading: boolean;
@@ -30,7 +27,6 @@ const createInitialState = (): RendererState => ({
   datasetSelectionKind: null,
   datasetSelectedVariable: null,
   enterCommitListenerInstalled: false,
-  fontScale: FONT_SCALE_DEFAULT,
   lastDatasetSelectedVariable: null,
   suppressCommitUntil: 0,
   variableListLoading: false,
@@ -62,12 +58,6 @@ class RendererStore {
 }
 
 export const rendererStore = new RendererStore();
-
-export const getRendererFontScale = (): number => rendererStore.getState().fontScale;
-
-export const setRendererFontScale = (fontScale: number): void => {
-  rendererStore.update({ fontScale });
-};
 
 export const isRendererDatasetMissing = (): boolean => rendererStore.getState().datasetMissing;
 
