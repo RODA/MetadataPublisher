@@ -4,8 +4,8 @@ import { i18n } from '../../i18n';
 import type * as DL from './docLayout.types';
 import { FONT_SCALE_DEFAULT, FONT_SCALE_KEY, FONT_SCALE_MAX, FONT_SCALE_MIN } from './constants';
 import { renderDocTree } from './docTree';
+import { getRendererFontScale, setRendererFontScale } from './fontScaleState';
 import { initDocSplitter } from './splitters';
-import { getRendererFontScale, setRendererFontScale } from './rendererStore';
 
 let docLayoutInitialized = false;
 let refreshTreeLabelsForLocaleHandler: (() => void) | null = null;
