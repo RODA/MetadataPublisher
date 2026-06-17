@@ -7,7 +7,6 @@ const {
     getLastRendererDatasetSelectedVariable,
     getRendererDatasetSelectedVariable,
     getRendererDatasetSelectionKind,
-    getRendererWeightVariableName,
     isRendererDatasetMissing,
     isEnterCommitListenerInstalled,
     markEnterCommitListenerInstalled,
@@ -16,7 +15,6 @@ const {
     setLastRendererDatasetSelectedVariable,
     setRendererDatasetMissing,
     setRendererDatasetSelection,
-    setRendererWeightVariableName,
     shouldSuppressCommit,
     suppressCommitFor,
 } = require('../dist/library/renderer/rendererStore');
@@ -38,6 +36,11 @@ const {
     setRendererVariableNamesCache,
     setRendererVariablePrefetchPromise,
 } = require('../dist/library/renderer/variableCacheState');
+
+const {
+    getRendererWeightVariableName,
+    setRendererWeightVariableName,
+} = require('../dist/library/renderer/weightVariableState');
 
 test('tracks renderer font scale separately from shared renderer store', () => {
     const seen = [];
@@ -66,7 +69,6 @@ test('tracks renderer store state, cache copies, and subscriptions', () => {
             enterCommitListenerInstalled: state.enterCommitListenerInstalled,
             lastDatasetSelectedVariable: state.lastDatasetSelectedVariable,
             suppressCommitUntil: state.suppressCommitUntil,
-            weightVariableName: state.weightVariableName,
         });
     });
 
@@ -75,7 +77,6 @@ test('tracks renderer store state, cache copies, and subscriptions', () => {
     assert.equal(getRendererDatasetSelectedVariable(), null);
     assert.equal(getLastRendererDatasetSelectedVariable(), null);
     assert.equal(isEnterCommitListenerInstalled(), false);
-    assert.equal(getRendererWeightVariableName(), null);
     assert.equal(shouldSuppressCommit(), false);
     setRendererDatasetMissing(true);
     assert.equal(isRendererDatasetMissing(), true);
@@ -89,10 +90,10 @@ test('tracks renderer store state, cache copies, and subscriptions', () => {
     suppressCommitFor(1000);
     assert.equal(shouldSuppressCommit(), true);
     assert.deepEqual(seen.slice(0, 4), [
-        { datasetMissing: true, datasetSelectedVariable: null, datasetSelectionKind: null, enterCommitListenerInstalled: false, lastDatasetSelectedVariable: null, suppressCommitUntil: 0, weightVariableName: null },
-        { datasetMissing: true, datasetSelectedVariable: 'age', datasetSelectionKind: 'variable', enterCommitListenerInstalled: false, lastDatasetSelectedVariable: null, suppressCommitUntil: 0, weightVariableName: null },
-        { datasetMissing: true, datasetSelectedVariable: 'age', datasetSelectionKind: 'variable', enterCommitListenerInstalled: false, lastDatasetSelectedVariable: 'age', suppressCommitUntil: 0, weightVariableName: null },
-        { datasetMissing: true, datasetSelectedVariable: 'age', datasetSelectionKind: 'variable', enterCommitListenerInstalled: true, lastDatasetSelectedVariable: 'age', suppressCommitUntil: 0, weightVariableName: null },
+        { datasetMissing: true, datasetSelectedVariable: null, datasetSelectionKind: null, enterCommitListenerInstalled: false, lastDatasetSelectedVariable: null, suppressCommitUntil: 0 },
+        { datasetMissing: true, datasetSelectedVariable: 'age', datasetSelectionKind: 'variable', enterCommitListenerInstalled: false, lastDatasetSelectedVariable: null, suppressCommitUntil: 0 },
+        { datasetMissing: true, datasetSelectedVariable: 'age', datasetSelectionKind: 'variable', enterCommitListenerInstalled: false, lastDatasetSelectedVariable: 'age', suppressCommitUntil: 0 },
+        { datasetMissing: true, datasetSelectedVariable: 'age', datasetSelectionKind: 'variable', enterCommitListenerInstalled: true, lastDatasetSelectedVariable: 'age', suppressCommitUntil: 0 },
     ]);
     assert.equal(seen.length, 5);
     assert.ok(seen[4].suppressCommitUntil > Date.now());
@@ -105,15 +106,10 @@ test('tracks renderer store state, cache copies, and subscriptions', () => {
             enterCommitListenerInstalled: true,
             lastDatasetSelectedVariable: 'age',
             suppressCommitUntil: seen[4].suppressCommitUntil,
-            weightVariableName: null,
         }
     );
 
     unsubscribe();
-    setRendererWeightVariableName('weight');
-    assert.equal(getRendererWeightVariableName(), 'weight');
-    setRendererWeightVariableName(null);
-    assert.equal(getRendererWeightVariableName(), null);
     setRendererDatasetMissing(false);
     assert.equal(isRendererDatasetMissing(), false);
     resetRendererDatasetSelection();
@@ -144,10 +140,18 @@ test('tracks renderer store state, cache copies, and subscriptions', () => {
     assert.equal(isRendererVariableListLoading(), false);
     assert.equal(getRendererVariablePrefetchPromise(), null);
     assert.deepEqual(seen, [
-        { datasetMissing: true, datasetSelectedVariable: null, datasetSelectionKind: null, enterCommitListenerInstalled: false, lastDatasetSelectedVariable: null, suppressCommitUntil: 0, weightVariableName: null },
-        { datasetMissing: true, datasetSelectedVariable: 'age', datasetSelectionKind: 'variable', enterCommitListenerInstalled: false, lastDatasetSelectedVariable: null, suppressCommitUntil: 0, weightVariableName: null },
-        { datasetMissing: true, datasetSelectedVariable: 'age', datasetSelectionKind: 'variable', enterCommitListenerInstalled: false, lastDatasetSelectedVariable: 'age', suppressCommitUntil: 0, weightVariableName: null },
-        { datasetMissing: true, datasetSelectedVariable: 'age', datasetSelectionKind: 'variable', enterCommitListenerInstalled: true, lastDatasetSelectedVariable: 'age', suppressCommitUntil: 0, weightVariableName: null },
+        { datasetMissing: true, datasetSelectedVariable: null, datasetSelectionKind: null, enterCommitListenerInstalled: false, lastDatasetSelectedVariable: null, suppressCommitUntil: 0 },
+        { datasetMissing: true, datasetSelectedVariable: 'age', datasetSelectionKind: 'variable', enterCommitListenerInstalled: false, lastDatasetSelectedVariable: null, suppressCommitUntil: 0 },
+        { datasetMissing: true, datasetSelectedVariable: 'age', datasetSelectionKind: 'variable', enterCommitListenerInstalled: false, lastDatasetSelectedVariable: 'age', suppressCommitUntil: 0 },
+        { datasetMissing: true, datasetSelectedVariable: 'age', datasetSelectionKind: 'variable', enterCommitListenerInstalled: true, lastDatasetSelectedVariable: 'age', suppressCommitUntil: 0 },
         seen[4],
     ]);
+});
+
+test('tracks renderer weight variable separately from shared renderer store', () => {
+    assert.equal(getRendererWeightVariableName(), null);
+    setRendererWeightVariableName('weight');
+    assert.equal(getRendererWeightVariableName(), 'weight');
+    setRendererWeightVariableName(null);
+    assert.equal(getRendererWeightVariableName(), null);
 });

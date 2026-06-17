@@ -21,7 +21,7 @@ import {
 import * as utils from '../utils';
 import { renderLabelsArea } from './labels';
 import { coms } from '../../modules/coms';
-import { getRendererWeightVariableName } from './rendererStore';
+import { getRendererWeightVariableName } from './weightVariableState';
 import {
   createOptionCheckbox,
   normalizeSummaryDetails,

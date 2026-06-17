@@ -5,7 +5,6 @@ type RendererState = {
   enterCommitListenerInstalled: boolean;
   lastDatasetSelectedVariable: string | null;
   suppressCommitUntil: number;
-  weightVariableName: string | null;
 };
 
 type RendererStateListener = (state: Readonly<RendererState>) => void;
@@ -18,7 +17,6 @@ const createInitialState = (): RendererState => ({
   enterCommitListenerInstalled: false,
   lastDatasetSelectedVariable: null,
   suppressCommitUntil: 0,
-  weightVariableName: null,
 });
 
 class RendererStore {
@@ -87,14 +85,6 @@ export const resetRendererDatasetSelection = (): void => {
     datasetSelectedVariable: null,
     lastDatasetSelectedVariable: null,
   });
-};
-
-export const getRendererWeightVariableName = (): string | null => {
-  return rendererStore.getState().weightVariableName;
-};
-
-export const setRendererWeightVariableName = (weightVariableName: string | null): void => {
-  rendererStore.update({ weightVariableName });
 };
 
 export const isEnterCommitListenerInstalled = (): boolean => {
