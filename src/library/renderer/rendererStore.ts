@@ -2,9 +2,7 @@ type RendererState = {
   datasetMissing: boolean;
   datasetSelectionKind: RendererDatasetSelectionKind;
   datasetSelectedVariable: string | null;
-  enterCommitListenerInstalled: boolean;
   lastDatasetSelectedVariable: string | null;
-  suppressCommitUntil: number;
 };
 
 type RendererStateListener = (state: Readonly<RendererState>) => void;
@@ -14,9 +12,7 @@ const createInitialState = (): RendererState => ({
   datasetMissing: false,
   datasetSelectionKind: null,
   datasetSelectedVariable: null,
-  enterCommitListenerInstalled: false,
   lastDatasetSelectedVariable: null,
-  suppressCommitUntil: 0,
 });
 
 class RendererStore {
@@ -85,21 +81,4 @@ export const resetRendererDatasetSelection = (): void => {
     datasetSelectedVariable: null,
     lastDatasetSelectedVariable: null,
   });
-};
-
-export const isEnterCommitListenerInstalled = (): boolean => {
-  return rendererStore.getState().enterCommitListenerInstalled;
-};
-
-export const markEnterCommitListenerInstalled = (): void => {
-  rendererStore.update({ enterCommitListenerInstalled: true });
-};
-
-export const suppressCommitFor = (durationMs: number): void => {
-  const safeDuration = Number.isFinite(durationMs) ? Math.max(0, durationMs) : 0;
-  rendererStore.update({ suppressCommitUntil: Date.now() + safeDuration });
-};
-
-export const shouldSuppressCommit = (): boolean => {
-  return Date.now() < rendererStore.getState().suppressCommitUntil;
 };

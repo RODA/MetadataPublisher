@@ -25,8 +25,8 @@ import { isLabelsCurrentVariable, renderLabelsArea } from './labels';
 import { extractVariableCategoriesFromVarXml } from './varXml';
 import {
   isRendererDatasetMissing,
-  shouldSuppressCommit,
 } from './rendererStore';
+import { shouldSuppressCommit } from './commitControlState';
 import {
   getRendererVariableMetadataCache,
   setRendererVariableMetadataCache,
