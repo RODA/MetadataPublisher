@@ -10,8 +10,7 @@ import * as utils from './library/utils';
 import * as cdbact from './modules/metadata/codebookActions';
 import { settings } from './modules/settings';
 import { getBackend } from './modules/backend';
-import type { JsonValue } from './modules/metadata/dditree.types';
-import { IpcEvent, IpcInvoke, IpcSend } from './transport/ipcRoutes';
+import { IpcEvent, IpcInvoke } from './transport/ipcRoutes';
 import * as cdb from './modules/metadata/codebook';
 import { readFragment, varFragFileName } from './modules/metadata/varFragmentStore';
 import { prefixXmlFragment } from './modules/metadata/shadowXml';
@@ -30,6 +29,7 @@ import { registerFontScaleIpc } from './host/electron/fontScaleIpc';
 import { registerDroppedFileIpc } from './host/electron/droppedFileIpc';
 import { registerDdiLookupIpc } from './host/electron/ddiLookupIpc';
 import { registerDdiInsertElementIpc } from './host/electron/ddiInsertElementIpc';
+import { registerSendToRouterIpc } from './host/electron/sendToRouterIpc';
 
 app.setName('MetadataPublisher');
 
@@ -214,139 +214,19 @@ function createMainWindow() {
 }
 
 function setupIPC() {
-    ipcMain.on(IpcSend.sendTo, async (_event, window, channel, ...args) => {
-        if (window === 'main') {
-            if (channel === 'setLanguage') {
-                const lang = (args[0] || 'en') as string;
-                i18n.setLocale(lang);
-
-                try { settings.set('language', lang); } catch {}
-
-                // Rebuild menus and update window titles
-                rebuildApplicationMenu();
-
-                // Notify all renderer processes
-                BrowserWindow.getAllWindows().forEach((win) => {
-                    if (!win.isDestroyed()) {
-                        safeSend(win, IpcEvent.i18nLanguageChanged, lang);
-                    }
-                });
-                return;
-            }
-
-            if (channel === 'loadFile') {
-                const filePath = String(args[0] ?? '');
-                if (filePath) {
-                    if (backendBoot.isBooting()) {
-                        try {
-                            safeSend(mainWindow, 'addCover', i18n.t('messages.app.initializing'));
-                        } catch {}
-                        try { await backendBoot.ensureBoot(); } catch { return; }
-                    }
-                    try { cdb.setLoadedCodebookImportSource('dragdrop'); } catch {}
-                    await codebookActions.loadCodebookFile(filePath);
-                }
-                return;
-            }
-            if (channel === 'openPicker') {
-                auxiliaryWindows.openPickerWindow(args[0] || { mode: 'elements' });
-                return;
-            }
-            if (channel === 'closePicker') {
-                auxiliaryWindows.closePickerWindow();
-                return;
-            }
-            if (channel === 'openLoadDialog') {
-                if (backendBoot.isBooting()) {
-                    try {
-                        safeSend(mainWindow, 'addCover', i18n.t('messages.app.initializing'));
-                    } catch {}
-                    try { await backendBoot.ensureBoot(); } catch { return; }
-                }
-                void codebookActions.promptLoadCodebook();
-                return;
-            }
-            if (channel === 'updateCodebook') {
-                const payload = args[0];
-                if (payload && typeof payload === 'object') {
-                    const nextCodebook = payload as JsonValue;
-                    const prevMonolang = cdb.getMonolang();
-                    const nextMonolang = cdb.detectMonolangFromCodebook(nextCodebook);
-
-                    // If we are switching from multi-language to monolingual and there are
-                    // xml:lang attributes on children, warn the user before stripping them.
-                    if (!prevMonolang && nextMonolang && cdb.hasChildXmlLang(nextCodebook)) {
-                        const message = i18n.t(
-                            'messages.monolang.switch',
-                            undefined
-                        ) || 'This attribute will change the document to mono language. All elements will lose their language attribute.';
-                        const result = dialog.showMessageBoxSync(mainWindow ?? undefined, {
-                            type: 'warning',
-                            buttons: ['Cancel', 'Continue'],
-                            defaultId: 1,
-                            cancelId: 0,
-                            message,
-                            normalizeAccessKeys: true,
-                        });
-                        if (result === 0) {
-                            // User cancelled – revert renderer back to previous codebook
-                            try {
-                                if (mainWindow && !mainWindow.isDestroyed()) {
-                                    // Treat revert as an incremental update so dataset view state is preserved.
-                                    mainWindow.webContents.send('xmlcodebook', { book: cdb.getLoadedCodebook() });
-                                }
-                            } catch {}
-                            return;
-                        }
-                        // User accepted – strip child xml:lang attributes
-                        cdb.stripChildXmlLang(nextCodebook);
-                    }
-
-                    cdb.setLoadedCodebook(nextCodebook);
-                    try { cdb.setCodebookDirty(true); } catch {}
-                    codebookActions.broadcastMonolang();
-                    // Push the normalized codebook back to the renderer so local state matches.
-                    // Wrap in { book } so the renderer can treat this as an incremental update.
-                    try {
-                        if (mainWindow && !mainWindow.isDestroyed()) {
-                            mainWindow.webContents.send('xmlcodebook', { book: cdb.getLoadedCodebook() });
-                        }
-                    } catch {}
-                }
-                return;
-            }
-            if (channel == "showErrorBox") {
-                dialog.showErrorBox(i18n.t(String(args[0] || '')), String(args[1] || ''));
-                return;
-            }
-            if (channel == "showMessageBox") {
-                dialog.showMessageBox(mainWindow ?? undefined, {
-                    type: args[0],
-                    // title: args[1],
-                    // message: args[2]
-                    // On macOS, 'title' isn't shown for sheet dialogs; use 'message' for the visible header
-                    message: String(args[1] ?? ''),
-                    detail: String(args[2] ?? ''),
-                    // Keep 'title' as a fallback for platforms that display it
-                    title: String(args[1] ?? '')
-                });
-                return;
-            }
-
-            return; // just in case
-        }
-
-        if (window === 'all') {
-            BrowserWindow.getAllWindows().forEach((win) => {
-                win.webContents.send(`message-from-main-${channel}`, ...args);
-            });
-            return;
-        }
-
-        const win = BrowserWindow.fromId(windowid[window]);
-        if (win && !win.isDestroyed() && !win.webContents.isDestroyed()) {
-            win.webContents.send(`message-from-main-${channel}`, ...args);
-        }
+    registerSendToRouterIpc({
+        auxiliaryWindows,
+        backendBoot,
+        codebookActions,
+        dialog,
+        getMainWindow: () => (mainWindow && !mainWindow.isDestroyed() ? mainWindow : null),
+        ipcMain,
+        rebuildApplicationMenu,
+        safeSend,
+        setLocale: (lang) => i18n.setLocale(lang),
+        settings,
+        t: (key, vars) => i18n.t(key, vars),
+        windowIds: windowid,
     });
 
     // Provide fetch endpoint for late windows to retrieve current loaded codebook
