@@ -10,8 +10,4 @@ export const renderState = {
   docTreesByVariable: {} as Record<string, DocTreeTypes.DocTreeNode>,
   FULL_PATH_RENDERING: false,
   AVOID_DATA_DSCR: true,
-  pendingMetaLeafScroll: null as number | null,
-  // When Documentation refreshes the current variable (e.g. after an edit),
-  // preserve scroll positions across re-render so the UI doesn't jump to top.
-  pendingDocScrollRestore: null as null | { top: number; desc: number; right: number; tree: number },
 };
