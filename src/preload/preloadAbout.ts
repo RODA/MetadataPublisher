@@ -1,3 +1,4 @@
+import '../transport/electron/installRendererIpcTransport';
 import { invokeTypedMain, onMain } from '../transport/appClient';
 import { IpcEvent, IpcInvoke } from '../transport/ipcRoutes';
 import i18n from '../i18n';

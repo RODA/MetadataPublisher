@@ -28,7 +28,7 @@ type RegisterDroppedFileIpcOptions = {
 };
 
 export const registerDroppedFileIpc = (options: RegisterDroppedFileIpcOptions): void => {
-    options.ipcMain.handle(IpcInvoke.loadDroppedFile, async (_event, name: string, data: Buffer) => {
+    options.ipcMain.handle(IpcInvoke.loadDroppedFile, async (_event, name: string, data: Uint8Array) => {
         const mainWindow = options.getMainWindow();
         if (options.backendBoot.isBooting()) {
             try {

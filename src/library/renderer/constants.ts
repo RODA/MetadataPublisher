@@ -1,6 +1,4 @@
-import * as path from 'path';
-
-export const I18N_BASE = path.resolve(__dirname);
+export const I18N_BASE = typeof __dirname === 'string' ? __dirname : '';
 export const FONT_SCALE_KEY = 'mp-font-scale';
 export const FONT_SCALE_DEFAULT = 1;
 export const FONT_SCALE_MIN = 0.7;
