@@ -81,7 +81,6 @@ import {
   setLastDocVar,
 } from '../docRenderState';
 import { isLabelsCurrentVariable, renderLabelsArea, setLabelsArea } from '../labels';
-import { renderState } from '../state';
 import {
   clearDocUiState,
   deleteDocMetaAttributes,
