@@ -3,7 +3,6 @@ const development = process.env.NODE_ENV === 'development';
 import { app, BrowserWindow, dialog, ipcMain, Menu } from 'electron';
 import type { MenuItemConstructorOptions } from 'electron';
 import * as path from 'path';
-import * as fs from "fs";
 import * as os from "os";
 import { i18n } from './i18n';
 import * as utils from './library/utils';
@@ -12,8 +11,6 @@ import { settings } from './modules/settings';
 import { getBackend } from './modules/backend';
 import { IpcEvent } from './transport/ipcRoutes';
 import * as cdb from './modules/metadata/codebook';
-import { readFragment, varFragFileName } from './modules/metadata/varFragmentStore';
-import { deriveVarSignalsFromVarXmlJs } from './modules/metadata/codebookMutations';
 import {
     configureLinuxRendering,
     createStartupFailureReporter,
@@ -34,6 +31,12 @@ import { registerVariableMetadataIpc } from './host/electron/variableMetadataIpc
 import { registerVariableFragmentReadIpc } from './host/electron/variableFragmentReadIpc';
 import { registerVariableUpdateIpc } from './host/electron/variableUpdateIpc';
 import { registerVariableXmlCommandIpc } from './host/electron/variableXmlCommandIpc';
+import {
+    ensureVarFragmentFromBackend,
+    fetchVarFragmentsFromBackendBatch,
+    readVarMetaFromFragment,
+    readVarXmlFragmentFast,
+} from './host/electron/variableFragmentAccess';
 
 app.setName('MetadataPublisher');
 
@@ -59,107 +62,6 @@ const shutdownBackend = () => {
     if (backendShutdownStarted) return;
     backendShutdownStarted = true;
     try { getBackend().shutdown?.(); } catch {}
-};
-
-const readVarXmlFragmentFast = async (
-    varName: string
-): Promise<{ xml: string; prefix: string; xmlns: string } | null> => {
-    const name = String(varName || '').trim();
-    if (!name) return null;
-    const index = cdb.getVarXmlIndex();
-    const sourcePath = cdb.getLoadedCodebookSourcePath();
-    const entry = index?.vars.get(name) ?? null;
-    const xmlns = index?.xmlns || '';
-
-    const mem = cdb.getVarXmlFragment(name);
-    if (mem?.xml) return { xml: mem.xml, prefix: mem.prefix || entry?.prefix || '', xmlns };
-
-    const ov = cdb.getVarXmlOverride(name);
-    if (ov?.xml) {
-        try { cdb.setVarXmlFragment(name, ov.xml, ov.prefix || entry?.prefix || ''); } catch {}
-        return { xml: ov.xml, prefix: ov.prefix || entry?.prefix || '', xmlns };
-    }
-
-    const storeDir = cdb.getVarFragmentStoreDir();
-    if (storeDir) {
-        const fp = path.join(storeDir, varFragFileName(name));
-        try {
-            const xml = await fs.promises.readFile(fp, 'utf8');
-            if (xml) {
-                try { cdb.setVarXmlFragment(name, xml, entry?.prefix || ''); } catch {}
-                return { xml, prefix: entry?.prefix || '', xmlns };
-            }
-        } catch {}
-    }
-
-    if (index && sourcePath && entry) {
-        const xml = await readFragment(sourcePath, entry.start, entry.end);
-        try { cdb.setVarXmlFragment(name, xml, entry.prefix || ''); } catch {}
-        void cdbact.persistVarFragmentShadowVoid(name, xml);
-        return { xml, prefix: entry.prefix || '', xmlns };
-    }
-
-    return null;
-};
-
-const readVarMetaFromFragment = (varName: string, xml: string) => {
-    const signals = deriveVarSignalsFromVarXmlJs(xml);
-    if (!signals) return null;
-    const mNature = /\bnature\s*=\s*"([^"]*)"/i.exec(xml);
-    const rawMeasure = String(mNature?.[1] ?? '').trim().toLowerCase();
-    const measure = (['nominal', 'ordinal', 'interval', 'ratio', 'percent', 'other'] as const).includes(rawMeasure as any)
-        ? rawMeasure
-        : '';
-
-    let type = '';
-    const mFmtType = /<\s*(?:[A-Za-z0-9_.-]+:)?varFormat\b[^>]*\btype\s*=\s*"([^"]*)"/i.exec(xml);
-    const rawType = String(mFmtType?.[1] ?? '').trim().toLowerCase();
-    if (rawType === 'numeric') type = 'numeric';
-    else if (rawType === 'character') type = 'string';
-    else if (rawType === 'date') type = 'date';
-
-    return {
-        name: String(varName || ''),
-        label: signals.label ?? '',
-        type,
-        width: signals.width,
-        decimals: signals.decimals,
-        measure,
-        has_more_doc: signals.has_more_doc,
-        possible_weight: true,
-    };
-};
-
-const fetchVarFragmentsFromBackendBatch = async (
-    backend: any,
-    variableNames: string[]
-): Promise<Map<string, string>> => {
-    const out = new Map<string, string>();
-    const names = Array.isArray(variableNames)
-        ? variableNames.map((x) => String(x ?? '').trim()).filter(Boolean)
-        : [];
-    if (!names.length) return out;
-    const rows = await (cdbact as any).getVariableMetadataBatch?.(backend, names);
-    if (!Array.isArray(rows)) return out;
-    for (const row of rows) {
-        if (!row || typeof row !== 'object') continue;
-        const nm = String((row as any).name ?? '').trim();
-        const xml = String((row as any).var_xml ?? '');
-        if (!nm || !xml.trim()) continue;
-        out.set(nm, xml);
-    }
-    return out;
-};
-
-const ensureVarFragmentFromBackend = async (backend: any, varName: string): Promise<string | null> => {
-    const map = await fetchVarFragmentsFromBackendBatch(backend, [varName]);
-    const xml = map.get(varName) ?? '';
-    if (!xml) return null;
-    try {
-        cdb.setVarXmlFragment(varName, xml, '');
-        await cdbact.persistVarFragmentShadowVoid(varName, xml);
-    } catch {}
-    return xml;
 };
 
 // temp dir for (copying) dropped files
