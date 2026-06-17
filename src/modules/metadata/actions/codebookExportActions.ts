@@ -19,7 +19,10 @@ import {
     setVarFragmentOrderAndPersistVoid,
     varFragFileName,
 } from './codebookFragmentActions';
-import { exportDdiXmlToPathWithDeps } from '../io/codebookExport';
+import {
+    buildDdiXmlForExportWithDeps,
+    exportDdiXmlToPathWithDeps,
+} from '../io/codebookExport';
 import * as metadataRBackend from '../runtime/rBackend';
 
 type CodebookExportActionsDeps = {
@@ -33,32 +36,39 @@ type CodebookExportActionsDeps = {
 };
 
 export const createCodebookExportActions = (deps: CodebookExportActionsDeps) => {
+    const makeExportDeps = () => ({
+        appVersion: appEnvironment.getHostAppVersion(),
+        getDdiElement: getDDIElement,
+        getLoadedCodebook,
+        getSourcePath: getLoadedCodebookSourcePath,
+        getShadowPath: getShadowXmlPath,
+        getIndex: getVarXmlIndex,
+        getOverrides: getAllVarXmlOverrides,
+        getPreferredVarOrder: getVarFragmentOrder,
+        getFragmentCache: getAllVarXmlFragments,
+        getFragmentStoreDir: getVarFragmentStoreDir,
+        isCodebookDirty,
+        isDataDscrTouched,
+        varFragFileName,
+        setVarXmlFragment,
+        persistVarFragmentAndOrder,
+        setVarFragmentOrderAndPersist: setVarFragmentOrderAndPersistVoid,
+        listVariableNames: deps.listVariableNames,
+        getVariableMetadataBatch: deps.getVariableMetadataBatch,
+        runOrRecoverLoadedDataset: deps.runOrRecoverLoadedDataset,
+        runCommand: metadataRBackend.runOrThrowNoUi,
+    });
+
+    const exportDdiXmlText = async (backend: Backend) => {
+        return buildDdiXmlForExportWithDeps(backend, makeExportDeps());
+    };
+
     const exportDdiXmlToPath = async (backend: Backend, outPath: string) => {
-        return exportDdiXmlToPathWithDeps(backend, outPath, {
-            appVersion: appEnvironment.getHostAppVersion(),
-            getDdiElement: getDDIElement,
-            getLoadedCodebook,
-            getSourcePath: getLoadedCodebookSourcePath,
-            getShadowPath: getShadowXmlPath,
-            getIndex: getVarXmlIndex,
-            getOverrides: getAllVarXmlOverrides,
-            getPreferredVarOrder: getVarFragmentOrder,
-            getFragmentCache: getAllVarXmlFragments,
-            getFragmentStoreDir: getVarFragmentStoreDir,
-            isCodebookDirty,
-            isDataDscrTouched,
-            varFragFileName,
-            setVarXmlFragment,
-            persistVarFragmentAndOrder,
-            setVarFragmentOrderAndPersist: setVarFragmentOrderAndPersistVoid,
-            listVariableNames: deps.listVariableNames,
-            getVariableMetadataBatch: deps.getVariableMetadataBatch,
-            runOrRecoverLoadedDataset: deps.runOrRecoverLoadedDataset,
-            runCommand: metadataRBackend.runOrThrowNoUi,
-        });
+        return exportDdiXmlToPathWithDeps(backend, outPath, makeExportDeps());
     };
 
     return {
+        exportDdiXmlText,
         exportDdiXmlToPath,
     };
 };
