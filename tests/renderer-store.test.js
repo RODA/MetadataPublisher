@@ -7,24 +7,15 @@ const {
     getLastRendererDatasetSelectedVariable,
     getRendererDatasetSelectedVariable,
     getRendererDatasetSelectionKind,
-    getRendererVariableMetadataCache,
-    getRendererVariableNamesCache,
-    getRendererVariablePrefetchPromise,
     getRendererWeightVariableName,
     isRendererDatasetMissing,
     isEnterCommitListenerInstalled,
-    isRendererVariableListLoading,
     markEnterCommitListenerInstalled,
     rendererStore,
     resetRendererDatasetSelection,
-    resetRendererVariableCache,
     setLastRendererDatasetSelectedVariable,
     setRendererDatasetMissing,
     setRendererDatasetSelection,
-    setRendererVariableListLoading,
-    setRendererVariableMetadataCache,
-    setRendererVariableNamesCache,
-    setRendererVariablePrefetchPromise,
     setRendererWeightVariableName,
     shouldSuppressCommit,
     suppressCommitFor,
@@ -35,6 +26,18 @@ const {
     setRendererFontScale,
     subscribeRendererFontScale,
 } = require('../dist/library/renderer/fontScaleState');
+
+const {
+    getRendererVariableMetadataCache,
+    getRendererVariableNamesCache,
+    getRendererVariablePrefetchPromise,
+    isRendererVariableListLoading,
+    resetRendererVariableCache,
+    setRendererVariableListLoading,
+    setRendererVariableMetadataCache,
+    setRendererVariableNamesCache,
+    setRendererVariablePrefetchPromise,
+} = require('../dist/library/renderer/variableCacheState');
 
 test('tracks renderer font scale separately from shared renderer store', () => {
     const seen = [];

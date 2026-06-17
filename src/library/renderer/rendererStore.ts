@@ -5,22 +5,11 @@ type RendererState = {
   enterCommitListenerInstalled: boolean;
   lastDatasetSelectedVariable: string | null;
   suppressCommitUntil: number;
-  variableListLoading: boolean;
-  variableMetadataCache: unknown[] | null;
-  variableNamesCache: string[] | null;
-  variablePrefetchPromise: Promise<void> | null;
   weightVariableName: string | null;
 };
 
 type RendererStateListener = (state: Readonly<RendererState>) => void;
 export type RendererDatasetSelectionKind = 'editor' | 'variable' | null;
-
-const copyCacheRow = <T = unknown>(row: T): T => {
-  if (row && typeof row === 'object' && !Array.isArray(row)) {
-    return { ...(row as Record<string, unknown>) } as T;
-  }
-  return row;
-};
 
 const createInitialState = (): RendererState => ({
   datasetMissing: false,
@@ -29,10 +18,6 @@ const createInitialState = (): RendererState => ({
   enterCommitListenerInstalled: false,
   lastDatasetSelectedVariable: null,
   suppressCommitUntil: 0,
-  variableListLoading: false,
-  variableMetadataCache: null,
-  variableNamesCache: null,
-  variablePrefetchPromise: null,
   weightVariableName: null,
 });
 
@@ -102,55 +87,6 @@ export const resetRendererDatasetSelection = (): void => {
     datasetSelectedVariable: null,
     lastDatasetSelectedVariable: null,
   });
-};
-
-export const getRendererVariableNamesCache = (): string[] | null => {
-  const names = rendererStore.getState().variableNamesCache;
-  return names ? [...names] : null;
-};
-
-export const setRendererVariableNamesCache = (variableNamesCache: string[] | null): void => {
-  rendererStore.update({
-    variableNamesCache: Array.isArray(variableNamesCache) ? [...variableNamesCache] : null,
-  });
-};
-
-export const getRendererVariableMetadataCache = <T = unknown>(): T[] | null => {
-  const rows = rendererStore.getState().variableMetadataCache;
-  return rows ? rows.map((row) => copyCacheRow(row)) as T[] : null;
-};
-
-export const setRendererVariableMetadataCache = (variableMetadataCache: unknown[] | null): void => {
-  rendererStore.update({
-    variableMetadataCache: Array.isArray(variableMetadataCache)
-      ? variableMetadataCache.map((row) => copyCacheRow(row))
-      : null,
-  });
-};
-
-export const resetRendererVariableCache = (): void => {
-  rendererStore.update({
-    variableListLoading: false,
-    variableMetadataCache: null,
-    variableNamesCache: null,
-    variablePrefetchPromise: null,
-  });
-};
-
-export const isRendererVariableListLoading = (): boolean => {
-  return rendererStore.getState().variableListLoading;
-};
-
-export const setRendererVariableListLoading = (variableListLoading: boolean): void => {
-  rendererStore.update({ variableListLoading });
-};
-
-export const getRendererVariablePrefetchPromise = (): Promise<void> | null => {
-  return rendererStore.getState().variablePrefetchPromise;
-};
-
-export const setRendererVariablePrefetchPromise = (variablePrefetchPromise: Promise<void> | null): void => {
-  rendererStore.update({ variablePrefetchPromise });
 };
 
 export const getRendererWeightVariableName = (): string | null => {

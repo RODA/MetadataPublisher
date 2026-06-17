@@ -22,19 +22,21 @@ import {
 import {
   getRendererDatasetSelectedVariable,
   getRendererDatasetSelectionKind,
-  getRendererVariableMetadataCache,
-  getRendererVariablePrefetchPromise,
   isEnterCommitListenerInstalled,
   markEnterCommitListenerInstalled,
-  resetRendererVariableCache,
   setLastRendererDatasetSelectedVariable,
   setRendererDatasetSelectedVariable,
   setRendererDatasetSelectionKind,
   setRendererDatasetMissing,
-  setRendererVariableMetadataCache,
-  setRendererVariablePrefetchPromise,
   suppressCommitFor,
 } from '../rendererStore';
+import {
+  getRendererVariableMetadataCache,
+  getRendererVariablePrefetchPromise,
+  resetRendererVariableCache,
+  setRendererVariableMetadataCache,
+  setRendererVariablePrefetchPromise,
+} from '../variableCacheState';
 import {
   applyFontScale,
   ensureDocLayout,
