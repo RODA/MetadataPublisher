@@ -9,6 +9,7 @@ import type * as DocTreeTypes from '../docTree.types';
 import * as utils from '../../utils';
 import { I18N_BASE } from '../constants';
 import { applyDatasetToolbarState, hideDatasetView } from '../dataset';
+import { setRendererDatasetMissing } from '../rendererStore';
 import {
   applyFontScale,
   ensureDocLayout,
@@ -1518,8 +1519,7 @@ export const initTree: InitTree = () => {
       const flag = (treeRoot as any)?.dataset_missing;
       state.datasetMissing = flag === true;
     } catch { state.datasetMissing = false; }
-    // Expose globally so Documentation can adjust read-only behavior.
-    try { (renderState as any).datasetMissingGlobal = !!state.datasetMissing; } catch {}
+    setRendererDatasetMissing(!!state.datasetMissing);
     // For full loads (initial or new codebook), reset dataset/variable state.
     // For incremental codebook updates (e.g., inserting elements), preserve it.
     if (!incrementalUpdate) {
@@ -1802,7 +1802,7 @@ export const initTree: InitTree = () => {
       state.selectedId = 'root';
       state.selectedPath = [];
       state.datasetMissing = false;
-      try { (renderState as any).datasetMissingGlobal = false; } catch {}
+      setRendererDatasetMissing(false);
       if (renderState.metaContent) renderState.metaContent.innerHTML = '';
       const variableAreaEl = document.getElementById('variableArea') as HTMLElement | null;
       if (variableAreaEl) variableAreaEl.innerHTML = '';

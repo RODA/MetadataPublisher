@@ -67,9 +67,6 @@ export const renderState = {
   datasetSelectionKindGlobal: null as 'editor' | 'variable' | null,
   datasetSelectedVariableGlobal: null as string | null,
   lastDatasetSelectedVariableGlobal: null as string | null,
-  // True when the codebook has no embedded/connected dataset.
-  // Used to relax "computed from dataset" read-only rules in Documentation.
-  datasetMissingGlobal: false,
   varsLoading: false,
   varsPrefetchPromise: null as Promise<void> | null,
   pendingMetaLeafScroll: null as number | null,

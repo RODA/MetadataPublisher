@@ -14,6 +14,7 @@ import { docIdxPathToRelXpath, formatDocTreeNodeLabel, getCurrentDocTreeRoot, ge
 import { coms } from '../../modules/coms';
 import { renderLabelsArea } from './labels';
 import { extractVariableCategoriesFromVarXml } from './varXml';
+import { isRendererDatasetMissing } from './rendererStore';
 
 export const renderDocMeta: RenderDocMeta = (elementName) => {
   if (!renderState.docMetaContext) return;
@@ -45,7 +46,7 @@ export const renderDocMeta: RenderDocMeta = (elementName) => {
   const parentNormElementName = normalizeName(locForSelection?.parent?.name || '').toLowerCase();
   // Some elements are computed from the dataset: their text content is read-only,
   // but their attributes (e.g. global ID) can still be edited.
-  const hasDataset = !renderState.datasetMissingGlobal;
+  const hasDataset = !isRendererDatasetMissing();
   const isValrngRange = normElementName === 'range' && parentNormElementName === 'valrng';
   const isElementFullyReadOnly = hasDataset && (normElementName === 'sumstat' || isValrngRange);
   const isComputedContentReadOnly = hasDataset && (normElementName === 'catstat' || isElementFullyReadOnly);

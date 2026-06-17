@@ -1,12 +1,14 @@
 import { FONT_SCALE_DEFAULT } from './constants';
 
 type RendererState = {
+  datasetMissing: boolean;
   fontScale: number;
 };
 
 type RendererStateListener = (state: Readonly<RendererState>) => void;
 
 const createInitialState = (): RendererState => ({
+  datasetMissing: false,
   fontScale: FONT_SCALE_DEFAULT,
 });
 
@@ -37,4 +39,10 @@ export const getRendererFontScale = (): number => rendererStore.getState().fontS
 
 export const setRendererFontScale = (fontScale: number): void => {
   rendererStore.update({ fontScale });
+};
+
+export const isRendererDatasetMissing = (): boolean => rendererStore.getState().datasetMissing;
+
+export const setRendererDatasetMissing = (datasetMissing: boolean): void => {
+  rendererStore.update({ datasetMissing });
 };
