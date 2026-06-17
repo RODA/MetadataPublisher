@@ -5,6 +5,30 @@ const {
     saveDdiXmlDocumentToStorage,
 } = require('../dist/modules/metadata/io/codebookSave');
 
+const readBlobPartStreamText = async (stream) => {
+    const reader = stream.getReader();
+    const chunks = [];
+    try {
+        while (true) {
+            const next = await reader.read();
+            if (next.done) break;
+            const value = next.value;
+            if (typeof value === 'string') {
+                chunks.push(value);
+            } else if (value instanceof Uint8Array) {
+                chunks.push(new TextDecoder().decode(value));
+            } else if (value instanceof Blob) {
+                chunks.push(await value.text());
+            } else {
+                assert.fail(`unexpected stream chunk: ${String(value)}`);
+            }
+        }
+    } finally {
+        reader.releaseLock();
+    }
+    return chunks.join('');
+};
+
 test('saveDdiXmlDocumentToStorage writes exported XML through FileStorage', async () => {
     const saves = [];
     const dirty = [];
@@ -35,6 +59,61 @@ test('saveDdiXmlDocumentToStorage writes exported XML through FileStorage', asyn
     assert.deepEqual(saves[0], {
         suggestedName: 'codeBook.xml',
         text: '<codeBook/>',
+        mimeType: 'text/xml;charset=utf-8',
+        description: 'DDI XML',
+        accept: {
+            'text/xml': ['.xml'],
+            'application/xml': ['.xml'],
+        },
+        handle: undefined,
+    });
+});
+
+test('saveDdiXmlDocumentToStorage prefers stream export when available', async () => {
+    const saves = [];
+    const dirty = [];
+    const storage = {
+        kind: 'browser',
+        openTextFile: async () => assert.fail('open should not be used during save'),
+        saveTextFile: async () => assert.fail('text save should not be used when stream export is available'),
+        saveStreamFile: async (opts) => {
+            saves.push({
+                ...opts,
+                streamText: await readBlobPartStreamText(opts.stream),
+            });
+            return { ok: true, handle: 'stream-handle' };
+        },
+    };
+
+    const res = await saveDdiXmlDocumentToStorage({
+        suggestedName: 'codeBook.xml',
+        storage,
+        getLoadedCodebook: () => ({}),
+        getSourcePath: () => null,
+        hasXmlIndex: () => false,
+        ensureVarFragmentStoreComplete: async () => assert.fail('fragments should not be loaded'),
+        exportDdiXmlText: async () => assert.fail('text export should not be used when stream export is available'),
+        exportDdiXmlStream: async () => ({
+            ok: true,
+            stream: new ReadableStream({
+                start(controller) {
+                    controller.enqueue('<code');
+                    controller.enqueue('Book/>');
+                    controller.close();
+                },
+            }),
+        }),
+        setCodebookDirty: (value) => dirty.push(value),
+        noCodebookMessage: 'No codebook loaded.',
+    });
+
+    assert.deepEqual(res, { ok: true, handle: 'stream-handle' });
+    assert.deepEqual(dirty, [false]);
+    assert.equal(saves.length, 1);
+    assert.deepEqual(saves[0], {
+        suggestedName: 'codeBook.xml',
+        stream: saves[0].stream,
+        streamText: '<codeBook/>',
         mimeType: 'text/xml;charset=utf-8',
         description: 'DDI XML',
         accept: {

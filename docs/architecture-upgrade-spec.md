@@ -185,11 +185,13 @@ active.
 
 The first browser adapter can move ordinary save/export flows through text or
 Blob-based `FileStorage`, and the storage contract also exposes readable and
-writable stream operations for larger files. Full large-codebook readiness still
-requires export/import code to write and read through those streams directly,
-rather than building avoidable duplicate full XML strings in memory. Portal
-deployments should also provide a server/workspace-blob fallback when browser
-file-system writable streams are unavailable.
+writable stream operations for larger files. DDI XML import/export now has
+stream-aware entry points for browser/web callers, so file handles can flow
+through readable and writable streams at the storage boundary. Full
+large-codebook readiness still requires the XML parser and serializer internals
+to become incremental, rather than building avoidable duplicate full XML strings
+in memory. Portal deployments should also provide a server/workspace-blob
+fallback when browser file-system writable streams are unavailable.
 
 ### 3. Runtime Session Instead Of Local R Process
 

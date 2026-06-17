@@ -122,21 +122,66 @@ const parseXmlToTree = (xml: string): NodeLike | null => {
   return root;
 };
 
-export const parseCodebookXmlJs = async (xmlPath: string): Promise<{ tree: JsonValue | null; embeddedB64: string | null }> => {
+const parseCodebookXmlText = (xmlText: string): { tree: JsonValue | null; embeddedB64: string | null } => {
+  let xml = xmlText;
+  if (xml.charCodeAt(0) === 0xfeff) xml = xml.slice(1);
+  const strippedRaw = extractEmbeddedDatasetAndStrip(xml);
+  const stripped = stripDataDscr(strippedRaw.xml);
+  const root = parseXmlToTree(stripped);
+  if (!root) return { tree: null, embeddedB64: strippedRaw.b64 };
+  const tree: NodeLike = root;
+  // Keep the same normalized-root contract as normalize_codebook().
+  tree.name = 'codeBook';
+  tree.dataset_missing = !strippedRaw.b64;
+  return { tree: tree as unknown as JsonValue, embeddedB64: strippedRaw.b64 };
+};
+
+export const readTextFromStream = async (stream: ReadableStream<Uint8Array | string>): Promise<string> => {
+  const reader = stream.getReader();
+  const decoder = new TextDecoder();
+  const chunks: string[] = [];
+
   try {
-    let xml = await fs.promises.readFile(xmlPath, 'utf8');
-    if (xml.charCodeAt(0) === 0xfeff) xml = xml.slice(1);
-    const strippedRaw = extractEmbeddedDatasetAndStrip(xml);
-    const stripped = stripDataDscr(strippedRaw.xml);
-    const root = parseXmlToTree(stripped);
-    if (!root) return { tree: null, embeddedB64: strippedRaw.b64 };
-    const tree: NodeLike = root;
-    // Keep the same normalized-root contract as normalize_codebook().
-    tree.name = 'codeBook';
-    tree.dataset_missing = !strippedRaw.b64;
-    return { tree: tree as unknown as JsonValue, embeddedB64: strippedRaw.b64 };
+    while (true) {
+      const next = await reader.read();
+      if (next.done) break;
+      const value = next.value;
+      chunks.push(typeof value === 'string'
+        ? value
+        : decoder.decode(value, { stream: true }));
+    }
+    const tail = decoder.decode();
+    if (tail) chunks.push(tail);
+    return chunks.join('');
+  } finally {
+    reader.releaseLock();
+  }
+};
+
+export const parseCodebookXmlJsFromText = async (
+  xmlText: string
+): Promise<{ tree: JsonValue | null; embeddedB64: string | null }> => {
+  try {
+    return parseCodebookXmlText(xmlText);
   } catch {
     return { tree: null, embeddedB64: null };
   }
 };
 
+export const parseCodebookXmlJsFromStream = async (
+  stream: ReadableStream<Uint8Array | string>
+): Promise<{ tree: JsonValue | null; embeddedB64: string | null }> => {
+  try {
+    return parseCodebookXmlText(await readTextFromStream(stream));
+  } catch {
+    return { tree: null, embeddedB64: null };
+  }
+};
+
+export const parseCodebookXmlJs = async (xmlPath: string): Promise<{ tree: JsonValue | null; embeddedB64: string | null }> => {
+  try {
+    return parseCodebookXmlText(await fs.promises.readFile(xmlPath, 'utf8'));
+  } catch {
+    return { tree: null, embeddedB64: null };
+  }
+};

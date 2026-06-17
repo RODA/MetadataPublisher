@@ -13,7 +13,7 @@ import {
     setDatasetOriginCommand,
 } from '../runtime/rCommands';
 import { createLogger } from '../../../library/logger';
-import { parseCodebookXmlJs } from './xmlLoad';
+import { parseCodebookXmlJs, parseCodebookXmlJsFromStream } from './xmlLoad';
 import { readEmbeddedDatasetBase64FromXmlFile } from './embeddedDatasetXml';
 import {
     createMinimalCodebookRoot,
@@ -232,6 +232,73 @@ export const loadCodebookWithDeps = async (
         return normalized as JsonValue;
     } catch (err) {
         logTiming(deps, 'loadCodebook:failed', {
+            ms: tnow() - totalStart,
+            error: err instanceof Error ? err.message : String(err),
+        });
+        return null;
+    }
+};
+
+export const loadCodebookXmlStreamWithDeps = async (
+    backend: Backend,
+    xmlStream: ReadableStream<Uint8Array | string>,
+    deps: CodebookLoadDeps,
+    opts?: Parameters<Types.LoadCodebook>[2]
+): Promise<JsonValue | null> => {
+    const totalStart = tnow();
+    logTiming(deps, 'loadCodebookXmlStream:start', { backend: backend.mode });
+    const readyStart = tnow();
+    const ready = await metadataRBackend.ensureBackendReadyNoUi(backend);
+    logTiming(deps, 'loadCodebookXmlStream:ensureBackendReady', { ms: tnow() - readyStart, ready });
+    if (!ready) {
+        logTiming(deps, 'loadCodebookXmlStream:not-ready', { ms: tnow() - totalStart });
+        return null;
+    }
+
+    try {
+        opts?.onStage?.('loading-file');
+        try {
+            await metadataRBackend.runOrThrowNoUi(
+                backend,
+                setDatasetOriginCommand('xml'),
+                { returnValue: false }
+            );
+        } catch (error) {
+            log.warn('failed to set dataset origin in backend', {
+                origin: 'xml',
+                error,
+            });
+        }
+
+        const jsParseStart = tnow();
+        const parsed = await parseCodebookXmlJsFromStream(xmlStream);
+        const parsedFromJs = parsed.tree;
+        logTiming(deps, 'loadCodebookXmlStream:parseCodebookXmlJs', {
+            ms: tnow() - jsParseStart,
+            ok: !!parsedFromJs,
+        });
+        if (!parsedFromJs) return null;
+
+        const datasetStart = tnow();
+        if (parsed.embeddedB64 && parsed.embeddedB64.length) {
+            await sendEmbeddedDatasetB64ToR(backend, parsed.embeddedB64, deps.timingLog);
+        } else {
+            await metadataRBackend.runOrThrowNoUi(
+                backend,
+                loadEmbeddedDatasetB64Command(''),
+                { returnValue: false }
+            );
+        }
+        logTiming(deps, 'loadCodebookXmlStream:load_embedded_dataset_b64', {
+            ms: tnow() - datasetStart,
+            found: !!parsed.embeddedB64,
+            b64_len: parsed.embeddedB64 ? parsed.embeddedB64.length : 0,
+        });
+
+        logTiming(deps, 'loadCodebookXmlStream:done', { ms: tnow() - totalStart });
+        return parsedFromJs as JsonValue;
+    } catch (err) {
+        logTiming(deps, 'loadCodebookXmlStream:failed', {
             ms: tnow() - totalStart,
             error: err instanceof Error ? err.message : String(err),
         });
