@@ -95,6 +95,65 @@ test('rebuilds shadow XML with overridden fragments while preserving the surroun
     }
 });
 
+test('rebuildShadowXml preserves source bytes when there are no overrides', async () => {
+    const tmp = await makeTempDir();
+    const sourcePath = path.join(tmp, 'source.xml');
+    const outPath = path.join(tmp, 'shadow', 'source.shadow.xml');
+    const sourceXml = [
+        '<codeBook>',
+        '  <dataDscr>',
+        '    <var name="v1"><labl>Original one</labl></var>',
+        '    <var name="v2"><labl>Original two</labl></var>',
+        '  </dataDscr>',
+        '</codeBook>',
+        '',
+    ].join('\n');
+
+    await fs.promises.writeFile(sourcePath, sourceXml, 'utf8');
+    const index = {
+        filePath: sourcePath,
+        xmlns: '',
+        vars: new Map([
+            [
+                'v1',
+                {
+                    start: sourceXml.indexOf('<var name="v1"'),
+                    end: sourceXml.indexOf('</var>') + '</var>'.length,
+                    prefix: '',
+                },
+            ],
+            [
+                'v2',
+                {
+                    start: sourceXml.indexOf('<var name="v2"'),
+                    end: sourceXml.lastIndexOf('</var>') + '</var>'.length,
+                    prefix: '',
+                },
+            ],
+        ]),
+        ready: true,
+        stop: () => {},
+    };
+
+    try {
+        await rebuildShadowXml({
+            sourcePath,
+            outPath,
+            index,
+            overrides: new Map(),
+            shouldPause: () => false,
+        });
+
+        assert.equal(await fs.promises.readFile(outPath, 'utf8'), sourceXml);
+        await assert.rejects(
+            () => fs.promises.stat(`${outPath}.tmp`),
+            { code: 'ENOENT' }
+        );
+    } finally {
+        await fs.promises.rm(tmp, { recursive: true, force: true });
+    }
+});
+
 test('shadow rebuild controller reports missing state and rebuilds from supplied state', async () => {
     const tmp = await makeTempDir();
     const sourcePath = path.join(tmp, 'source.xml');

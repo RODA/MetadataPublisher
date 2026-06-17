@@ -6,6 +6,12 @@ const {
     describeVariableStats,
 } = require('../dist/modules/metadata/runtime/rBackend');
 const {
+    describeVariableCommand,
+    describeVariableStatsCommand,
+    getVariableMetadataBatchCommand,
+    updateVariableCategoriesCommand,
+    updateVariableDocStateCommand,
+    updateVariableMetaCommand,
     serializeMetadataRCommand,
 } = require('../dist/modules/metadata/runtime/rCommands');
 const {
@@ -255,4 +261,69 @@ test('serializes typed metadata R command protocol requests', () => {
         }),
         'get_embedded_dataset_b64()'
     );
+});
+
+test('typed R command helper functions delegate to the protocol serializer', () => {
+    assert.equal(
+        describeVariableCommand('age"score\\raw', 'weight"main\\raw'),
+        serializeMetadataRCommand({
+            kind: 'describe-variable',
+            variableName: 'age"score\\raw',
+            weightVariableName: 'weight"main\\raw',
+        })
+    );
+    assert.equal(
+        describeVariableStatsCommand('income', null),
+        serializeMetadataRCommand({
+            kind: 'describe-variable-stats',
+            variableName: 'income',
+            weightVariableName: null,
+        })
+    );
+    assert.equal(
+        getVariableMetadataBatchCommand(['age', 'income']),
+        serializeMetadataRCommand({
+            kind: 'get-variable-metadata-batch',
+            variableNames: ['age', 'income'],
+        })
+    );
+    assert.equal(
+        updateVariableMetaCommand('age', { label: 'Age' }),
+        serializeMetadataRCommand({
+            kind: 'update-variable-meta',
+            variableName: 'age',
+            patch: { label: 'Age' },
+        })
+    );
+    assert.equal(
+        updateVariableCategoriesCommand('income', { categories: [] }),
+        serializeMetadataRCommand({
+            kind: 'update-variable-categories',
+            variableName: 'income',
+            payload: { categories: [] },
+        })
+    );
+    assert.equal(
+        updateVariableDocStateCommand('income', { selectedPath: [0, 1] }),
+        serializeMetadataRCommand({
+            kind: 'update-variable-doc-state',
+            variableName: 'income',
+            docState: { selectedPath: [0, 1] },
+        })
+    );
+});
+
+test('background R signal updates swallow backend failures', async () => {
+    const backend = {
+        mode: 'nativer',
+        capabilities: { supportsHostMounts: false, supportsLocalFilesystem: true },
+        ensureReady: async () => 'ready',
+        run: async () => {
+            throw new Error('R is busy');
+        },
+    };
+
+    await assert.doesNotReject(() => updateDatasetVarSignalsBatchVoid(backend, [
+        { name: 'income', signal: { label: 'Income' } },
+    ]));
 });

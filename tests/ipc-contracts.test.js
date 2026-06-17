@@ -2,6 +2,13 @@ const assert = require('node:assert/strict');
 const test = require('node:test');
 
 const { IpcEvent, IpcInvoke, IpcSend } = require('../dist/transport/ipcRoutes');
+const {
+    installAppClientTransport,
+    invokeMain,
+    invokeTypedMain,
+    onMain,
+    sendMain,
+} = require('../dist/transport/appClient');
 
 const sortedValues = (routes) => Object.values(routes).slice().sort();
 
@@ -65,4 +72,62 @@ test('keeps IPC channel names unique', () => {
     ];
 
     assert.equal(new Set(channels).size, channels.length);
+});
+
+test('app client reports missing transport before installation', () => {
+    assert.throws(
+        () => invokeTypedMain(IpcInvoke.getAboutInfo),
+        /Application client transport has not been installed/
+    );
+    assert.throws(
+        () => sendMain(IpcSend.sendTo, 'main'),
+        /Application client transport has not been installed/
+    );
+});
+
+test('app client delegates typed invokes, raw invokes, sends, and event subscriptions', async () => {
+    const calls = [];
+    const unsubscribe = () => calls.push({ kind: 'unsubscribe' });
+
+    installAppClientTransport({
+        invokeMain: async (route, ...args) => {
+            calls.push({ kind: 'invokeMain', route, args });
+            return { raw: true };
+        },
+        invokeTypedMain: async (route, ...args) => {
+            calls.push({ kind: 'invokeTypedMain', route, args });
+            return { version: '1.0.0', authorName: 'Tester', authorUrl: 'https://example.test' };
+        },
+        sendMain: (route, ...args) => {
+            calls.push({ kind: 'sendMain', route, args });
+        },
+        onMain: (route, listener) => {
+            calls.push({ kind: 'onMain', route });
+            listener({ sender: 'main' }, 'payload');
+            return unsubscribe;
+        },
+    });
+
+    assert.deepEqual(await invokeTypedMain(IpcInvoke.getAboutInfo), {
+        version: '1.0.0',
+        authorName: 'Tester',
+        authorUrl: 'https://example.test',
+    });
+    assert.deepEqual(await invokeMain(IpcInvoke.getXmlCodebook, 'unused'), { raw: true });
+    sendMain(IpcSend.sendTo, 'metadata');
+
+    const eventPayloads = [];
+    const off = onMain(IpcEvent.monolangChanged, (_event, payload) => {
+        eventPayloads.push(payload);
+    });
+    off();
+
+    assert.deepEqual(eventPayloads, ['payload']);
+    assert.deepEqual(calls, [
+        { kind: 'invokeTypedMain', route: IpcInvoke.getAboutInfo, args: [] },
+        { kind: 'invokeMain', route: IpcInvoke.getXmlCodebook, args: ['unused'] },
+        { kind: 'sendMain', route: IpcSend.sendTo, args: ['metadata'] },
+        { kind: 'onMain', route: IpcEvent.monolangChanged },
+        { kind: 'unsubscribe' },
+    ]);
 });

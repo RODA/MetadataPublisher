@@ -112,3 +112,36 @@ test('background variable indexing persists fragments and pauses after eager wor
         await fs.promises.rm(tmp, { recursive: true, force: true });
     }
 });
+
+test('background variable indexing abort cancels a delayed schedule', async () => {
+    const tmp = await makeTempDir();
+    const filePath = path.join(tmp, 'codebook.xml');
+    await writeCodebook(filePath, 1);
+
+    let indexSet = false;
+    const backend = {
+        mode: 'nativer',
+        capabilities: { supportsHostMounts: false, supportsLocalFilesystem: true },
+        ensureReady: async () => 'ready',
+        run: async () => ({ ok: true }),
+    };
+
+    const controller = createBackgroundVarIndexController({
+        getBackend: () => backend,
+        setVarXmlIndex: () => { indexSet = true; },
+        readFragment,
+        setVarXmlFragment: () => assert.fail('fragment cache should not be touched after abort'),
+        persistVarFragmentAndOrder: async () => assert.fail('fragment persistence should not run after abort'),
+        isUserActive: () => false,
+    });
+
+    try {
+        controller.schedule(filePath, 75);
+        controller.abort();
+        await new Promise((resolve) => setTimeout(resolve, 150));
+        assert.equal(indexSet, false);
+    } finally {
+        controller.abort();
+        await fs.promises.rm(tmp, { recursive: true, force: true });
+    }
+});
