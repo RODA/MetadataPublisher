@@ -97,6 +97,10 @@ export const saveDdiXmlDocumentToStorage = async (opts: {
     }) => Promise<{ ok: boolean; error?: string }>;
     onFragmentProgress?: (done: number, total: number) => void;
     exportDdiXmlText: () => Promise<{ ok: true; xml: string } | { ok: false; error?: string }>;
+    exportDdiXmlStream?: () => Promise<{
+        ok: true;
+        stream: ReadableStream<BlobPart>;
+    } | { ok: false; error?: string }>;
     setCodebookDirty: (dirty: boolean) => void;
     noCodebookMessage: string;
 }): Promise<{ ok: true; handle?: unknown } | { ok: false; canceled?: boolean; error: string }> => {
@@ -126,7 +130,9 @@ export const saveDdiXmlDocumentToStorage = async (opts: {
         };
     }
 
-    const exported = await opts.exportDdiXmlText();
+    const exported = opts.exportDdiXmlStream
+        ? await opts.exportDdiXmlStream()
+        : await opts.exportDdiXmlText();
 
     if (!exported.ok) {
         return {
@@ -135,9 +141,8 @@ export const saveDdiXmlDocumentToStorage = async (opts: {
         };
     }
 
-    const saved = await opts.storage.saveTextFile({
+    const saveOptions = {
         suggestedName: opts.suggestedName,
-        text: exported.xml,
         mimeType: 'text/xml;charset=utf-8',
         description: 'DDI XML',
         accept: {
@@ -145,7 +150,17 @@ export const saveDdiXmlDocumentToStorage = async (opts: {
             'application/xml': ['.xml'],
         },
         handle: opts.storageHandle,
-    });
+    };
+
+    const saved = 'stream' in exported
+        ? await opts.storage.saveStreamFile({
+            ...saveOptions,
+            stream: exported.stream,
+        })
+        : await opts.storage.saveTextFile({
+            ...saveOptions,
+            text: exported.xml,
+        });
 
     if (!saved.ok) {
         return saved;

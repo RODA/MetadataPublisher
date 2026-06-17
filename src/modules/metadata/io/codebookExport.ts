@@ -54,6 +54,18 @@ type ExportDeps = {
     ) => Promise<unknown>;
 };
 
+export const xmlTextToReadableStream = (xml: string): ReadableStream<BlobPart> => {
+    const chunkSize = 64 * 1024;
+    return new ReadableStream<BlobPart>({
+        start(controller) {
+            for (let offset = 0; offset < xml.length; offset += chunkSize) {
+                controller.enqueue(xml.slice(offset, offset + chunkSize));
+            }
+            controller.close();
+        },
+    });
+};
+
 export const buildDdiXmlForExportWithDeps = async (
     backend: Backend,
     deps: ExportDeps
@@ -178,6 +190,19 @@ export const buildDdiXmlForExportWithDeps = async (
     if (!clean.ok) return { ok: false as const, error: clean.error };
 
     return { ok: true as const, xml: clean.xml };
+};
+
+export const buildDdiXmlStreamForExportWithDeps = async (
+    backend: Backend,
+    deps: ExportDeps
+) => {
+    const built = await buildDdiXmlForExportWithDeps(backend, deps);
+    if (!built.ok) return built;
+
+    return {
+        ok: true as const,
+        stream: xmlTextToReadableStream(built.xml),
+    };
 };
 
 export const exportDdiXmlToPathWithDeps = async (

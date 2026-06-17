@@ -21,6 +21,7 @@ import {
 } from './codebookFragmentActions';
 import {
     buildDdiXmlForExportWithDeps,
+    buildDdiXmlStreamForExportWithDeps,
     exportDdiXmlToPathWithDeps,
 } from '../io/codebookExport';
 import * as metadataRBackend from '../runtime/rBackend';
@@ -63,11 +64,16 @@ export const createCodebookExportActions = (deps: CodebookExportActionsDeps) => 
         return buildDdiXmlForExportWithDeps(backend, makeExportDeps());
     };
 
+    const exportDdiXmlStream = async (backend: Backend) => {
+        return buildDdiXmlStreamForExportWithDeps(backend, makeExportDeps());
+    };
+
     const exportDdiXmlToPath = async (backend: Backend, outPath: string) => {
         return exportDdiXmlToPathWithDeps(backend, outPath, makeExportDeps());
     };
 
     return {
+        exportDdiXmlStream,
         exportDdiXmlText,
         exportDdiXmlToPath,
     };

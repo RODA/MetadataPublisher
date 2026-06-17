@@ -24,7 +24,7 @@ import {
     readFragment,
     setVarFragmentOrderAndPersistVoid,
 } from './actions/codebookFragmentActions';
-import { loadCodebookWithDeps } from './io/codebookLoad';
+import { loadCodebookWithDeps, loadCodebookXmlStreamWithDeps } from './io/codebookLoad';
 import * as appEnvironment from '../../host/electron/appEnvironment';
 import * as hostView from '../../host/electron/codebookHostView';
 import { createShadowRebuildController } from './fragments/shadowXml';
@@ -43,6 +43,23 @@ export const loadCodebook: Types.LoadCodebook = (backend, hostFilePath, opts) =>
     return loadCodebookWithDeps(
         backend,
         hostFilePath,
+        {
+            appVersion: appEnvironment.getHostAppVersion(),
+            getDdiElement: getDDIElement,
+            timingLog,
+        },
+        opts
+    );
+};
+
+export const loadCodebookXmlStream = (
+    backend: Backend,
+    xmlStream: ReadableStream<Uint8Array | string>,
+    opts?: Parameters<Types.LoadCodebook>[2]
+) => {
+    return loadCodebookXmlStreamWithDeps(
+        backend,
+        xmlStream,
         {
             appVersion: appEnvironment.getHostAppVersion(),
             getDdiElement: getDDIElement,
@@ -112,6 +129,10 @@ export const exportDdiXmlToPath = async (backend: Backend, outPath: string) => {
 
 export const exportDdiXmlText = async (backend: Backend) => {
     return exportActions.exportDdiXmlText(backend);
+};
+
+export const exportDdiXmlStream = async (backend: Backend) => {
+    return exportActions.exportDdiXmlStream(backend);
 };
 
 export const scheduleShadowRebuild = () => {
