@@ -13,8 +13,7 @@ import { getBackend } from './modules/backend';
 import { IpcEvent, IpcInvoke } from './transport/ipcRoutes';
 import * as cdb from './modules/metadata/codebook';
 import { readFragment, varFragFileName } from './modules/metadata/varFragmentStore';
-import { prefixXmlFragment } from './modules/metadata/shadowXml';
-import { applyCodebookCommandJs, applyCommandToVarXmlJs, deriveVarSignalsFromVarXmlJs } from './modules/metadata/codebookMutations';
+import { applyCodebookCommandJs, deriveVarSignalsFromVarXmlJs } from './modules/metadata/codebookMutations';
 import {
     configureLinuxRendering,
     createStartupFailureReporter,
@@ -33,6 +32,7 @@ import { registerSendToRouterIpc } from './host/electron/sendToRouterIpc';
 import { registerVariableMetadataIpc } from './host/electron/variableMetadataIpc';
 import { registerVariableFragmentReadIpc } from './host/electron/variableFragmentReadIpc';
 import { registerVariableUpdateIpc } from './host/electron/variableUpdateIpc';
+import { registerVariableXmlCommandIpc } from './host/electron/variableXmlCommandIpc';
 
 app.setName('MetadataPublisher');
 
@@ -295,6 +295,12 @@ function setupIPC() {
             ipcMain,
             readVarXmlFragmentFast,
         });
+        registerVariableXmlCommandIpc({
+            ensureVarFragmentFromBackend,
+            getBackend,
+            ipcMain,
+            readVarXmlFragmentFast,
+        });
 
         ipcMain.handle(IpcInvoke.getXmlCodebook, () => cdb.getLoadedCodebook());
         ipcMain.handle(IpcInvoke.monolangGet, () => cdb.getMonolang());
@@ -307,88 +313,6 @@ function setupIPC() {
             } catch (e) {
                 try { console.error('[codebook] apply command failed', { error: e, payload }); } catch {}
                 return { ok: false, reason: 'apply-failed', error: String((e as any)?.message ?? e) };
-            }
-        });
-        ipcMain.handle(IpcInvoke.applyVariableDocCommand, async (_event, variableName: unknown, cmdJson: unknown) => {
-            try { cdb.markUserAction(); } catch {}
-            const name = typeof variableName === 'string' ? variableName : '';
-            const payload = typeof cmdJson === 'string' ? cmdJson : '';
-            if (!name || !payload) return { ok: false, reason: 'invalid-command' };
-            try {
-                const backend = getBackend();
-                const index = cdb.getVarXmlIndex();
-                const sourcePath = cdb.getLoadedCodebookSourcePath();
-                const shadowPath = cdb.getShadowXmlPath();
-                const entry = index?.vars.get(name) ?? null;
-                if (!shadowPath) {
-                    return { ok: false, reason: 'shadow-not-ready' };
-                }
-
-                // Read current <var> XML from overrides or from source, apply the command in JS,
-                // then store the updated fragment as an override and rebuild the shadow file in background.
-                const existingOverride = cdb.getVarXmlOverride(name);
-                let currentXml = existingOverride?.xml || '';
-                if (!currentXml) {
-                    const fast = await readVarXmlFragmentFast(name);
-                    if (fast?.xml) currentXml = fast.xml;
-                }
-                if (!currentXml) {
-                    // Foreign source: create on demand from dataset metadata.
-                    const built = await ensureVarFragmentFromBackend(backend, name);
-                    if (built) currentXml = built;
-                }
-                if (!currentXml) {
-                    return { ok: false, reason: 'shadow-not-ready' };
-                }
-                const finalRes = applyCommandToVarXmlJs(currentXml, payload);
-                if (!finalRes.ok || typeof finalRes.xml !== 'string') {
-                    try {
-                        console.error('[doc-fragment] applyCommandToVarXmlJs failed', {
-                            variable: name,
-                            error: finalRes.error,
-                            cmd: payload,
-                        });
-                    } catch {}
-                    return { ok: false, reason: 'apply-failed', error: finalRes.error };
-                }
-
-                const outXml = finalRes.xml;
-                const prefix = (existingOverride?.prefix ?? entry?.prefix ?? '') || '';
-                const outPrefixed = prefixXmlFragment(outXml, prefix);
-                cdb.setVarXmlOverride(name, outPrefixed, prefix);
-                cdb.setVarXmlFragment(name, outPrefixed, prefix);
-                void cdbact.persistVarFragmentShadowVoid(name, outPrefixed);
-                try { cdb.setDataDscrTouched(true); } catch {}
-                try { cdb.setCodebookDirty(true); } catch {}
-
-                // If Documentation edits touched labels/missing values, keep the dataset metadata in sync.
-                // This is best-effort and must not block UI.
-                try {
-                    const signal = deriveVarSignalsFromVarXmlJs(outPrefixed);
-                    if (!signal) throw new Error('no-signal');
-                    void cdbact.updateDatasetVarSignalsBatchVoid(
-                        backend,
-                        [{ name, signal }]
-                    );
-                } catch {}
-
-                cdbact.scheduleShadowRebuild();
-                try { (cdbact as any).invalidateForeignDataDscrCache?.(cdb.getLoadedCodebookSourcePath()); } catch {}
-                return { ok: true, xml: outPrefixed };
-            } catch (e) {
-                try { console.error('[codebook] apply variable doc command failed', e); } catch {}
-                return { ok: false, reason: 'apply-failed', error: String((e as any)?.message ?? e) };
-            }
-        });
-        ipcMain.handle(IpcInvoke.variableXmlFragment, async (_event, variableName: unknown) => {
-            const name = typeof variableName === 'string' ? variableName : '';
-            if (!name) return { ok: false, reason: 'invalid-name' };
-            try {
-                const out = await readVarXmlFragmentFast(name);
-                if (out?.xml) return { ok: true, xml: out.xml, xmlns: out.xmlns || '', prefix: out.prefix || '' };
-                return { ok: false, reason: 'not-found' };
-            } catch (e) {
-                return { ok: false, reason: 'read-failed', error: String((e as any)?.message ?? e) };
             }
         });
     } catch { /* noop: handler may already be registered in some hot-reload flows */ }
