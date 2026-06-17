@@ -183,6 +183,14 @@ uploaded files, browser file handles, IndexedDB, server-backed workspace blobs,
 or a reduced capability mode. Domain code should not care which adapter is
 active.
 
+The first browser adapter can move ordinary save/export flows through text or
+Blob-based `FileStorage`, but large-codebook readiness needs a streaming phase
+before the web portal is considered complete. The storage plan should add
+readable and writable stream operations, use browser file-system writable
+streams where available, and provide a server/workspace-blob fallback for
+portal deployments. Text/Blob save is acceptable for modest files; very large
+codebooks should avoid building avoidable duplicate full XML strings in memory.
+
 ### 3. Runtime Session Instead Of Local R Process
 
 The desktop app can keep using a local R process. A web portal probably needs

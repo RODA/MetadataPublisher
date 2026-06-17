@@ -110,6 +110,10 @@ export const exportDdiXmlToPath = async (backend: Backend, outPath: string) => {
     return exportActions.exportDdiXmlToPath(backend, outPath);
 };
 
+export const exportDdiXmlText = async (backend: Backend) => {
+    return exportActions.exportDdiXmlText(backend);
+};
+
 export const scheduleShadowRebuild = () => {
     shadowRebuild.schedule();
 };

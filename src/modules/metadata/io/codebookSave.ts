@@ -1,4 +1,5 @@
 import * as path from 'path';
+import type { FileStorage } from '../../storage/fileStorage.types';
 
 export const prepareXmlFragmentsForExport = async (opts: {
     sourcePath: string | null;
@@ -82,4 +83,78 @@ export const saveDdiXmlDocument = async (opts: {
     opts.setCodebookDirty(false);
 
     return { ok: true };
+};
+
+export const saveDdiXmlDocumentToStorage = async (opts: {
+    suggestedName: string;
+    storage: FileStorage;
+    storageHandle?: unknown;
+    getLoadedCodebook: () => unknown;
+    getSourcePath: () => string | null;
+    hasXmlIndex: () => boolean;
+    ensureVarFragmentStoreComplete: (opts?: {
+        onProgress?: (done: number, total: number) => void;
+    }) => Promise<{ ok: boolean; error?: string }>;
+    onFragmentProgress?: (done: number, total: number) => void;
+    exportDdiXmlText: () => Promise<{ ok: true; xml: string } | { ok: false; error?: string }>;
+    setCodebookDirty: (dirty: boolean) => void;
+    noCodebookMessage: string;
+}): Promise<{ ok: true; handle?: unknown } | { ok: false; canceled?: boolean; error: string }> => {
+    if (!opts.getLoadedCodebook()) {
+        return {
+            ok: false,
+            error: opts.noCodebookMessage,
+        };
+    }
+
+    try {
+        const prep = await prepareXmlFragmentsForExport({
+            sourcePath: opts.getSourcePath(),
+            hasXmlIndex: opts.hasXmlIndex(),
+            ensureVarFragmentStoreComplete: opts.ensureVarFragmentStoreComplete,
+            onProgress: opts.onFragmentProgress,
+        });
+
+        if (!prep.ok) {
+            return prep;
+        }
+    } catch (err) {
+        const msg = err instanceof Error ? err.message : String(err);
+        return {
+            ok: false,
+            error: `fragment-hydration-failed: ${msg}`,
+        };
+    }
+
+    const exported = await opts.exportDdiXmlText();
+
+    if (!exported.ok) {
+        return {
+            ok: false,
+            error: typeof exported.error === 'string' ? exported.error : 'export-failed',
+        };
+    }
+
+    const saved = await opts.storage.saveTextFile({
+        suggestedName: opts.suggestedName,
+        text: exported.xml,
+        mimeType: 'text/xml;charset=utf-8',
+        description: 'DDI XML',
+        accept: {
+            'text/xml': ['.xml'],
+            'application/xml': ['.xml'],
+        },
+        handle: opts.storageHandle,
+    });
+
+    if (!saved.ok) {
+        return saved;
+    }
+
+    opts.setCodebookDirty(false);
+
+    return {
+        ok: true,
+        handle: saved.handle,
+    };
 };

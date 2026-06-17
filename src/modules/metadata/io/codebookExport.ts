@@ -54,16 +54,14 @@ type ExportDeps = {
     ) => Promise<unknown>;
 };
 
-export const exportDdiXmlToPathWithDeps = async (
+export const buildDdiXmlForExportWithDeps = async (
     backend: Backend,
-    outPath: string,
     deps: ExportDeps
 ) => {
     const sourcePath = deps.getSourcePath();
     const shadowPath = deps.getShadowPath();
     const index = deps.getIndex();
     const overrides = deps.getOverrides();
-    if (!outPath) return { ok: false as const, error: 'no-target' };
 
     const sourceExt = path.extname(sourcePath || '').toLowerCase();
     const isForeignSource = !!sourcePath && sourceExt !== '.xml';
@@ -179,6 +177,19 @@ export const exportDdiXmlToPathWithDeps = async (
     const clean = sanitizeExportXml(xml);
     if (!clean.ok) return { ok: false as const, error: clean.error };
 
-    await fs.promises.writeFile(outPath, clean.xml, 'utf8');
+    return { ok: true as const, xml: clean.xml };
+};
+
+export const exportDdiXmlToPathWithDeps = async (
+    backend: Backend,
+    outPath: string,
+    deps: ExportDeps
+) => {
+    if (!outPath) return { ok: false as const, error: 'no-target' };
+
+    const built = await buildDdiXmlForExportWithDeps(backend, deps);
+    if (!built.ok) return built;
+
+    await fs.promises.writeFile(outPath, built.xml, 'utf8');
     return { ok: true as const };
 };
