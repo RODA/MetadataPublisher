@@ -1,8 +1,17 @@
 import type * as DT from './docTree.types';
+import type * as DocMetaTypes from './docMeta.types';
 import { getPendingDocScrollRestore } from './docRenderState';
-import { renderState } from './state';
 import { normalizeName } from './shared';
 import { renderDocMeta } from './docMeta';
+
+const docTreeState = {
+  docMetaContext: null as DocMetaTypes.DocMetaContext | null,
+  docTreeContext: null as DT.DocTreeContext | null,
+  selectedElementName: null as string | null,
+  selectedPath: null as number[] | null,
+  repeatableElements: undefined as Record<string, unknown> | undefined,
+  treesByVariable: {} as Record<string, DT.DocTreeNode>,
+};
 
 const createDefaultDocTree = (): DT.DocTreeNode => ({
   name: 'var',
@@ -41,7 +50,7 @@ const clonePlaceholderNode = (node: DT.DocTreeNode): DT.DocTreeNode => {
 };
 
 const allowedChildrenOrderFor = (parentName: string): string[] => {
-  const metaMap = renderState.docRepeatableElements as any;
+  const metaMap = docTreeState.repeatableElements as any;
   if (!metaMap || !parentName) return [];
   const normParent = normalizeName(String(parentName || ''));
   const meta = metaMap[normParent] ?? metaMap[parentName];
@@ -284,7 +293,7 @@ export const buildDocTreeFromVarXml = (varXml: string, xmlns: string = ''): DT.D
 
 export const setDocTreeForVariable = (variableKey: string, root: DT.DocTreeNode) => {
   const key = variableKey ? String(variableKey) : '__default__';
-  renderState.docTreesByVariable[key] = root;
+  docTreeState.treesByVariable[key] = root;
 };
 
 export const docIdxPathToRelXpath = (root: DT.DocTreeNode, idxPath: number[] | null): string | null => {
@@ -316,42 +325,42 @@ export const docIdxPathToRelXpath = (root: DT.DocTreeNode, idxPath: number[] | n
 };
 
 export const setDocMetaContext: DT.SetDocMetaContext = (context) => {
-  renderState.docMetaContext = context;
+  docTreeState.docMetaContext = context;
 };
 
-export const getDocMetaContext: DT.GetDocMetaContext = () => renderState.docMetaContext;
+export const getDocMetaContext: DT.GetDocMetaContext = () => docTreeState.docMetaContext;
 
 export const setDocTreeContext: DT.SetDocTreeContext = (context) => {
-  renderState.docTreeContext = context;
+  docTreeState.docTreeContext = context;
 };
 
-export const getDocTreeContext: DT.GetDocTreeContext = () => renderState.docTreeContext;
+export const getDocTreeContext: DT.GetDocTreeContext = () => docTreeState.docTreeContext;
 
 export const getDocTreeElementFormatter: DT.GetDocTreeElementFormatter = () => {
-  return renderState.docTreeContext?.formatElementLabel ?? ((name: string) => String(name));
+  return docTreeState.docTreeContext?.formatElementLabel ?? ((name: string) => String(name));
 };
 
-export const getDocSelectedElementName: DT.GetDocSelectedElementName = () => renderState.docSelectedElementName;
+export const getDocSelectedElementName: DT.GetDocSelectedElementName = () => docTreeState.selectedElementName;
 
 export const setDocSelectedElementName: DT.SetDocSelectedElementName = (name) => {
-  renderState.docSelectedElementName = name;
+  docTreeState.selectedElementName = name;
 };
 
 export const getDocSelectedPath: DT.GetDocSelectedPath = () => {
-  return Array.isArray(renderState.docSelectedPath) ? [...renderState.docSelectedPath] : null;
+  return Array.isArray(docTreeState.selectedPath) ? [...docTreeState.selectedPath] : null;
 };
 
 export const setDocSelectedPath: DT.SetDocSelectedPath = (path) => {
-  renderState.docSelectedPath = Array.isArray(path) ? [...path] : null;
+  docTreeState.selectedPath = Array.isArray(path) ? [...path] : null;
 };
 
 export const setDocRepeatableElements: DT.SetDocRepeatableElements = (elements) => {
-  renderState.docRepeatableElements = elements;
+  docTreeState.repeatableElements = elements;
 };
 
 export const isRepeatable: DT.IsRepeatable = (base) => {
-  const e = renderState.docRepeatableElements
-    ? (renderState.docRepeatableElements[base] || renderState.docRepeatableElements[base + ''] || undefined)
+  const e = docTreeState.repeatableElements
+    ? (docTreeState.repeatableElements[base] || docTreeState.repeatableElements[base + ''] || undefined)
     : undefined;
   if (!e) return false;
   // Heuristics: consider common fields that denote multiplicity
@@ -369,10 +378,10 @@ export const isRepeatable: DT.IsRepeatable = (base) => {
 };
 
 export const hasDocAllowedChildren: DT.HasDocAllowedChildren = (name) => {
-  if (!name || !renderState.docRepeatableElements) return false;
+  if (!name || !docTreeState.repeatableElements) return false;
   const norm = normalizeName(name);
-  const meta = (renderState.docRepeatableElements as Record<string, unknown>)[norm]
-    ?? (renderState.docRepeatableElements as Record<string, unknown>)[name];
+  const meta = (docTreeState.repeatableElements as Record<string, unknown>)[norm]
+    ?? (docTreeState.repeatableElements as Record<string, unknown>)[name];
   if (!meta || typeof meta !== 'object') return false;
   const rawChildren = (meta as any).children ?? (meta as any).subelements ?? (meta as any).elements;
   if (!rawChildren) return false;
@@ -389,15 +398,15 @@ export const hasDocAllowedChildren: DT.HasDocAllowedChildren = (name) => {
 };
 
 export const getCurrentDocTreeRoot: DT.GetCurrentDocTreeRoot = () => {
-  const datasetSelectionKind = renderState.docMetaContext?.getDatasetSelectionKind() ?? null;
-  const datasetSelectedVariable = renderState.docMetaContext?.getDatasetSelectedVariable() ?? null;
+  const datasetSelectionKind = docTreeState.docMetaContext?.getDatasetSelectionKind() ?? null;
+  const datasetSelectedVariable = docTreeState.docMetaContext?.getDatasetSelectedVariable() ?? null;
   const key = datasetSelectionKind === 'variable' && datasetSelectedVariable
     ? String(datasetSelectedVariable)
     : '__default__';
-  if (!renderState.docTreesByVariable[key]) {
-    renderState.docTreesByVariable[key] = createDefaultDocTree();
+  if (!docTreeState.treesByVariable[key]) {
+    docTreeState.treesByVariable[key] = createDefaultDocTree();
   }
-  return renderState.docTreesByVariable[key];
+  return docTreeState.treesByVariable[key];
 };
 
 export const insertIntoDocTree: DT.InsertIntoDocTree = (root, parentName, childName) => {
@@ -494,11 +503,11 @@ export const formatDocTreeNodeLabel = (
 };
 
 export const renderDocTree: DT.RenderDocTree = (root) => {
-  if (!renderState.docTreeContext || !root) return;
+  if (!docTreeState.docTreeContext || !root) return;
   const {
     updateDocAddButtons,
     formatElementLabel,
-  } = renderState.docTreeContext;
+  } = docTreeState.docTreeContext;
 
   root.innerHTML = '';
   const tree = document.createElement('ul');
