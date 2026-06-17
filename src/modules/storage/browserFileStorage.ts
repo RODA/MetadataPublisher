@@ -1,8 +1,11 @@
 import type {
     FileStorage,
     FileStorageResult,
+    OpenReadableFileOptions,
     OpenTextFileOptions,
+    SaveStreamFileOptions,
     SaveTextFileOptions,
+    StoredReadableFile,
     StoredTextFile,
 } from './fileStorage.types';
 
@@ -12,7 +15,7 @@ type FilePickerAccept = {
 };
 
 type WritableFileStreamLike = {
-    write(data: Blob | string): Promise<void>;
+    write(data: BlobPart): Promise<void>;
     close(): Promise<void>;
 };
 
@@ -59,7 +62,9 @@ const defaultDeps = (): BrowserFileStorageDeps => {
     };
 };
 
-const pickerTypes = (opts?: OpenTextFileOptions | SaveTextFileOptions): FilePickerAccept[] | undefined => {
+const pickerTypes = (
+    opts?: OpenTextFileOptions | OpenReadableFileOptions | SaveTextFileOptions | SaveStreamFileOptions
+): FilePickerAccept[] | undefined => {
     if (!opts?.accept) return undefined;
     return [
         {
@@ -120,59 +125,143 @@ const saveViaAnchorDownload = (
     }
 };
 
+const openFileHandle = async (
+    deps: BrowserFileStorageDeps,
+    opts: OpenTextFileOptions | OpenReadableFileOptions
+): Promise<FileStorageResult<{ handle: FileSystemFileHandleLike; file: File }>> => {
+    if (!deps.showOpenFilePicker) {
+        return {
+            ok: false,
+            error: 'Browser file open picker is not available',
+        };
+    }
+
+    try {
+        const handles = await deps.showOpenFilePicker({
+            multiple: false,
+            types: pickerTypes(opts),
+        });
+        const handle = handles[0];
+        if (!handle) {
+            return {
+                ok: false,
+                canceled: true,
+                error: 'canceled',
+            };
+        }
+
+        return {
+            ok: true,
+            handle,
+            file: await handle.getFile(),
+        };
+    } catch (error) {
+        return toErrorResult(error) as FileStorageResult<{ handle: FileSystemFileHandleLike; file: File }>;
+    }
+};
+
+const getWritableHandle = async (
+    deps: BrowserFileStorageDeps,
+    opts: SaveTextFileOptions | SaveStreamFileOptions
+): Promise<FileStorageResult<{ handle: FileSystemFileHandleLike }>> => {
+    try {
+        const existingHandle = opts.handle as FileSystemFileHandleLike | undefined;
+        const handle = existingHandle ?? (deps.showSaveFilePicker
+            ? await deps.showSaveFilePicker({
+                suggestedName: opts.suggestedName,
+                types: pickerTypes(opts),
+            })
+            : null);
+
+        if (!handle) {
+            return {
+                ok: false,
+                error: 'Browser file save picker is not available',
+            };
+        }
+
+        return {
+            ok: true,
+            handle,
+        };
+    } catch (error) {
+        return toErrorResult(error) as FileStorageResult<{ handle: FileSystemFileHandleLike }>;
+    }
+};
+
+const closeQuietly = async (writable: WritableFileStreamLike): Promise<void> => {
+    try {
+        await writable.close();
+    } catch {}
+};
+
 export const createBrowserFileStorage = (deps: BrowserFileStorageDeps = defaultDeps()): FileStorage => {
     return {
         kind: 'browser',
 
+        async openReadableFile(opts: OpenReadableFileOptions = {}): Promise<FileStorageResult<StoredReadableFile>> {
+            const opened = await openFileHandle(deps, opts);
+            if (!opened.ok) return opened;
+
+            return {
+                ok: true,
+                name: opened.file.name || opened.handle.name || 'untitled',
+                stream: opened.file.stream(),
+                handle: opened.handle,
+            };
+        },
+
         async openTextFile(opts: OpenTextFileOptions = {}): Promise<FileStorageResult<StoredTextFile>> {
-            if (!deps.showOpenFilePicker) {
-                return {
-                    ok: false,
-                    error: 'Browser file open picker is not available',
-                };
-            }
+            const opened = await openFileHandle(deps, opts);
+            if (!opened.ok) return opened;
 
+            return {
+                ok: true,
+                name: opened.file.name || opened.handle.name || 'untitled',
+                text: await opened.file.text(),
+                handle: opened.handle,
+            };
+        },
+
+        async saveStreamFile(opts: SaveStreamFileOptions): Promise<FileStorageResult<{ handle?: unknown }>> {
+            const picked = await getWritableHandle(deps, opts);
+            if (!picked.ok) return picked;
+
+            let writable: WritableFileStreamLike | null = null;
+            const reader = opts.stream.getReader();
             try {
-                const handles = await deps.showOpenFilePicker({
-                    multiple: false,
-                    types: pickerTypes(opts),
-                });
-                const handle = handles[0];
-                if (!handle) {
-                    return {
-                        ok: false,
-                        canceled: true,
-                        error: 'canceled',
-                    };
+                writable = await picked.handle.createWritable();
+                while (true) {
+                    const next = await reader.read();
+                    if (next.done) break;
+                    await writable.write(next.value);
                 }
-                const file = await handle.getFile();
-
+                await writable.close();
                 return {
                     ok: true,
-                    name: file.name || handle.name || 'untitled',
-                    text: await file.text(),
-                    handle,
+                    handle: picked.handle,
                 };
             } catch (error) {
-                return toErrorResult(error) as FileStorageResult<StoredTextFile>;
+                if (writable) {
+                    await closeQuietly(writable);
+                }
+                return toErrorResult(error);
+            } finally {
+                reader.releaseLock();
             }
         },
 
         async saveTextFile(opts: SaveTextFileOptions): Promise<FileStorageResult<{ handle?: unknown }>> {
             try {
-                const existingHandle = opts.handle as FileSystemFileHandleLike | undefined;
-                const handle = existingHandle ?? (deps.showSaveFilePicker
-                    ? await deps.showSaveFilePicker({
-                        suggestedName: opts.suggestedName,
-                        types: pickerTypes(opts),
-                    })
-                    : null);
-
-                if (!handle) {
+                const picked = await getWritableHandle(deps, opts);
+                if (!picked.ok) {
+                    if (picked.canceled || picked.error !== 'Browser file save picker is not available') {
+                        return picked;
+                    }
                     return saveViaAnchorDownload(deps, opts);
                 }
 
-                const writable = await handle.createWritable();
+                const writable = await picked.handle.createWritable();
                 await writable.write(new Blob([opts.text], {
                     type: opts.mimeType || 'text/plain;charset=utf-8',
                 }));
@@ -180,7 +269,7 @@ export const createBrowserFileStorage = (deps: BrowserFileStorageDeps = defaultD
 
                 return {
                     ok: true,
-                    handle,
+                    handle: picked.handle,
                 };
             } catch (error) {
                 return toErrorResult(error);
