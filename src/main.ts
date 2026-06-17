@@ -2,7 +2,6 @@ const development = process.env.NODE_ENV === 'development';
 
 import { app, BrowserWindow, dialog, ipcMain, Menu } from 'electron';
 import type { MenuItemConstructorOptions } from 'electron';
-import { shell } from 'electron';
 import * as path from 'path';
 import * as fs from "fs";
 import * as os from "os";
@@ -25,6 +24,7 @@ import {
     registerMainProcessDiagnostics,
 } from './host/electron/mainProcessStartup';
 import { registerAboutInfoIpc } from './host/electron/aboutInfoIpc';
+import { createAuxiliaryWindowManager } from './host/electron/mainProcessAuxiliaryWindows';
 
 app.setName('MetadataPublisher');
 
@@ -36,9 +36,6 @@ registerMainProcessDiagnostics(app, reportStartupFailure);
 
 
 let mainWindow: BrowserWindow;
-let pickerWindow: BrowserWindow | null = null;
-let aboutWindow: BrowserWindow | null = null;
-let pendingPickerOptions: any = null;
 
 let uiReady = false;
 let booting = true; // Block UI until R is ready and initial data loaded
@@ -171,6 +168,16 @@ const windowid: { [key: string]: number } = {
     aboutWindow: 2, // until the windows are created
     pickerWindow: 3
 };
+
+const auxiliaryWindows = createAuxiliaryWindowManager({
+    development,
+    hostDirname: __dirname,
+    windowIds: windowid,
+    getMainWindow: () => (mainWindow && !mainWindow.isDestroyed() ? mainWindow : null),
+    getLocale: () => i18n.getLocale(),
+    getAboutTitle: () => i18n.t('menu.help.about'),
+    safeSend,
+});
 
 const codebookActions = cdbact.createCodebookActions({
     getMainWindow: () => (mainWindow && !mainWindow.isDestroyed() ? mainWindow : null),
@@ -326,145 +333,6 @@ function createMainWindow() {
     windowid.mainWindow = mainWindow.id;
 }
 
-function createPickerWindow() {
-    if (pickerWindow && !pickerWindow.isDestroyed()) {
-        try {
-            if (mainWindow && !mainWindow.isDestroyed()) {
-                safeSend(mainWindow, 'addCover');
-            }
-        } catch {}
-
-        if (pendingPickerOptions) {
-            try { pickerWindow.webContents.send(IpcEvent.pickerOptions, pendingPickerOptions); } catch {}
-            pendingPickerOptions = null;
-        }
-
-        pickerWindow.focus();
-        return;
-    }
-
-    pickerWindow = new BrowserWindow({
-        width: 1000,
-        height: 750,
-        minWidth: 720,
-        minHeight: 640,
-        center: true,
-        parent: mainWindow,
-        modal: false,
-        webPreferences: {
-            contextIsolation: true,
-            nodeIntegration: false,
-            preload: path.join(__dirname, 'preload/preloadPicker.js'),
-            sandbox: false,
-        },
-    });
-    try {
-        pickerWindow.removeMenu();
-        pickerWindow.setMenuBarVisibility(false);
-    } catch {}
-
-    pickerWindow.on('closed', () => {
-        safeSend(mainWindow, 'removeCover');
-        pickerWindow = null;
-    });
-
-    if (mainWindow && !mainWindow.isDestroyed()) {
-        safeSend(mainWindow, 'addCover');
-    }
-
-    pickerWindow.loadFile(path.join(__dirname, '../src/pages/picker.html'));
-    pickerWindow.webContents.once('did-finish-load', () => {
-
-        // Ensure picker starts in the same language as the main window
-        safeSend(pickerWindow, IpcEvent.i18nLanguageChanged, i18n.getLocale());
-
-        if (pendingPickerOptions) {
-            safeSend(pickerWindow, IpcEvent.pickerOptions, pendingPickerOptions);
-            pendingPickerOptions = null;
-        }
-
-        // After content is ready, focus the picker window
-        setTimeout(() => {
-            try {
-                if (pickerWindow && !pickerWindow.isDestroyed()) {
-                    pickerWindow.focus();
-                }
-            } catch {}
-        }, 200);
-
-    });
-
-    if (development) {
-        pickerWindow.webContents.openDevTools({ mode: 'detach' });
-
-        // Ensure focus returns to the picker after DevTools opens
-        setTimeout(() => {
-            try {
-                if (pickerWindow && !pickerWindow.isDestroyed()) {
-                    pickerWindow.focus();
-                }
-            } catch {}
-        }, 400);
-    }
-
-    windowid.pickerWindow = pickerWindow.id;
-}
-
-function createAboutWindow() {
-    if (aboutWindow && !aboutWindow.isDestroyed()) {
-        aboutWindow.focus();
-        return;
-    }
-
-    aboutWindow = new BrowserWindow({
-        width: 610,
-        height: 400,
-        resizable: false,
-        minimizable: false,
-        maximizable: false,
-        title: i18n.t('menu.help.about'),
-        parent: mainWindow,
-        modal: false,
-        center: true,
-        webPreferences: {
-            contextIsolation: true,
-            nodeIntegration: false,
-            preload: path.join(__dirname, 'preload/preloadAbout.js'),
-            sandbox: false,
-        },
-    });
-
-    if (process.platform === 'win32') {
-        try {
-            aboutWindow.removeMenu();
-            aboutWindow.setMenuBarVisibility(false);
-        } catch {}
-    }
-
-    aboutWindow.on('closed', () => {
-        aboutWindow = null;
-    });
-
-    try {
-        aboutWindow.webContents.setWindowOpenHandler(({ url }) => {
-            try { void shell.openExternal(url); } catch {}
-            return { action: 'deny' };
-        });
-        aboutWindow.webContents.on('will-navigate', (event, url) => {
-            if (typeof url === 'string' && url.startsWith('file:')) return;
-            try { event.preventDefault(); } catch {}
-            try { void shell.openExternal(url); } catch {}
-        });
-    } catch {}
-
-    aboutWindow.loadFile(path.join(__dirname, '../src/pages/about.html'));
-    aboutWindow.webContents.once('did-finish-load', () => {
-        safeSend(aboutWindow, IpcEvent.i18nLanguageChanged, i18n.getLocale());
-    });
-
-    windowid.aboutWindow = aboutWindow.id;
-}
-
 function setupIPC() {
     ipcMain.on(IpcSend.sendTo, async (_event, window, channel, ...args) => {
         if (window === 'main') {
@@ -502,14 +370,11 @@ function setupIPC() {
                 return;
             }
             if (channel === 'openPicker') {
-                pendingPickerOptions = args[0] || { mode: 'elements' };
-                createPickerWindow();
+                auxiliaryWindows.openPickerWindow(args[0] || { mode: 'elements' });
                 return;
             }
             if (channel === 'closePicker') {
-                if (pickerWindow && !pickerWindow.isDestroyed()) {
-                    pickerWindow.close();
-                }
+                auxiliaryWindows.closePickerWindow();
                 return;
             }
             if (channel === 'openLoadDialog') {
@@ -1359,7 +1224,7 @@ function buildMainMenuTemplate(): MenuItemConstructorOptions[] {
     //         label: 'Add DDI element…',
     //         accelerator: 'CommandOrControl+Shift+A',
     //         enabled: !booting,
-    //         click: () => createPickerWindow(),
+    //         click: () => auxiliaryWindows.openPickerWindow({ mode: 'elements' }),
     //     },
     // ];
     // template.push({ label: 'DDI', submenu: toolsSubmenu, enabled: !booting });
@@ -1440,7 +1305,7 @@ function buildMainMenuTemplate(): MenuItemConstructorOptions[] {
     const helpSubmenu: MenuItemConstructorOptions[] = [
         {
             label: i18n.t('menu.help.about'),
-            click: () => createAboutWindow()
+            click: () => auxiliaryWindows.createAboutWindow()
         },
     ];
 
