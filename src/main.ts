@@ -11,7 +11,6 @@ import * as cdbact from './modules/metadata/codebookActions';
 import { settings } from './modules/settings';
 import { getBackend } from './modules/backend';
 import type { JsonValue } from './modules/metadata/dditree.types';
-import type { SearchOptions } from './modules/metadata/codebook.types';
 import { IpcEvent, IpcInvoke, IpcSend } from './transport/ipcRoutes';
 import * as cdb from './modules/metadata/codebook';
 import { readFragment, varFragFileName } from './modules/metadata/varFragmentStore';
@@ -29,6 +28,7 @@ import { createMainProcessMainWindow } from './host/electron/mainProcessMainWind
 import { registerLayoutSettingsIpc } from './host/electron/layoutSettingsIpc';
 import { registerFontScaleIpc } from './host/electron/fontScaleIpc';
 import { registerDroppedFileIpc } from './host/electron/droppedFileIpc';
+import { registerDdiLookupIpc } from './host/electron/ddiLookupIpc';
 
 app.setName('MetadataPublisher');
 
@@ -353,6 +353,7 @@ function setupIPC() {
         registerAboutInfoIpc({ app, ipcMain, mainDirname: __dirname });
         registerLayoutSettingsIpc({ ipcMain, settings });
         registerFontScaleIpc({ ipcMain, settings });
+        registerDdiLookupIpc({ ipcMain });
         registerDroppedFileIpc({
             ipcMain,
             backendBoot,
@@ -391,9 +392,6 @@ function setupIPC() {
 
         ipcMain.handle(IpcInvoke.getXmlCodebook, () => cdb.getLoadedCodebook());
         ipcMain.handle(IpcInvoke.monolangGet, () => cdb.getMonolang());
-        ipcMain.handle(IpcInvoke.ddiElements, () => cdb.getDDIElements());
-        ipcMain.handle(IpcInvoke.ddiTree, () => cdb.getDDITree());
-        ipcMain.handle(IpcInvoke.ddiGlobalAttributes, () => cdb.getDDIGlobalAttributes());
         ipcMain.handle(IpcInvoke.applyCodebookCommand, async (_event, cmdJson: unknown) => {
             try { cdb.markUserAction(); } catch {}
             const payload = typeof cmdJson === 'string' ? cmdJson : '';
@@ -486,16 +484,6 @@ function setupIPC() {
             } catch (e) {
                 return { ok: false, reason: 'read-failed', error: String((e as any)?.message ?? e) };
             }
-        });
-        ipcMain.handle(IpcInvoke.ddiSearchElements, (_event, query: unknown, opts: unknown) => {
-            const q = typeof query === 'string' ? query : '';
-            const options = (opts && typeof opts === 'object') ? opts as SearchOptions : undefined;
-            return cdb.searchDDIElements(q, options);
-        });
-        ipcMain.handle(IpcInvoke.ddiGetElement, (_event, name: unknown) => {
-            const key = typeof name === 'string' ? name : '';
-            if (!key) return null;
-            return cdb.getDDIElement(key);
         });
         ipcMain.handle(IpcInvoke.ddiInsertElement, async (_event, name: unknown, attrs: unknown, includeValue: unknown, allowExisting: unknown, explicitPath: unknown) => {
             const targetName = typeof name === 'string' ? name : '';
