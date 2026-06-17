@@ -80,7 +80,7 @@ export type IpcInvokeArgs = {
     [IpcInvoke.getAboutInfo]: [];
     [IpcInvoke.getTreeLabelMode]: [];
     [IpcInvoke.getXmlCodebook]: [];
-    [IpcInvoke.loadDroppedFile]: [name: string, data: Buffer];
+    [IpcInvoke.loadDroppedFile]: [name: string, data: Uint8Array];
     [IpcInvoke.monolangGet]: [];
     [IpcInvoke.primeVariableFragmentsBatch]: [variableNames: string[]];
     [IpcInvoke.splitDatasetGet]: [];

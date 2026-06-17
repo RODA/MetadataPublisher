@@ -46,6 +46,6 @@ export type SanitizeFilename = (name: string) => string;
 export type GetExtension = (filePath: string) => string;
 export type IsSupportedFile = (filePath: string, extensions: string[]) => boolean;
 export type EnsureDropDir = (dir: string) => VoidPromise;
-export type WriteDroppedFile = (dir: string, filename: string, data: Buffer) => Promise<string>;
+export type WriteDroppedFile = (dir: string, filename: string, data: Uint8Array) => Promise<string>;
 export type WriteDiagnosticFile = (dir: string, filename: string, text: string) => Promise<string>;
 export type WindowBounds = () => { width: number; height: number; } | null;

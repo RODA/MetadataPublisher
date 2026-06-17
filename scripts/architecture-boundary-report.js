@@ -6,6 +6,7 @@ const root = path.resolve(__dirname, '..');
 const srcDir = path.join(root, 'src');
 
 const electronImport = /from\s+['"]electron['"]|require\(\s*['"]electron['"]\s*\)/;
+const nodeBuiltinImport = /from\s+['"](node:)?(fs|path|os|child_process|events)['"]|require\(\s*['"](node:)?(fs|path|os|child_process|events)['"]\s*\)/;
 
 const allowedElectronPaths = [
     'main.ts',
@@ -13,6 +14,11 @@ const allowedElectronPaths = [
     'host/electron/',
     'ipc/',
     'transport/electron/'
+];
+
+const browserPortablePaths = [
+    'library/renderer/',
+    'transport/appClient.ts'
 ];
 
 const ignoredDirs = new Set([
@@ -29,6 +35,12 @@ const toRepoPath = function(filePath) {
 const isAllowedElectronPath = function(repoPath) {
     return allowedElectronPaths.some((allowed) => {
         return repoPath === allowed || repoPath.startsWith(allowed);
+    });
+};
+
+const isBrowserPortablePath = function(repoPath) {
+    return browserPortablePaths.some((portablePath) => {
+        return repoPath === portablePath || repoPath.startsWith(portablePath);
     });
 };
 
@@ -64,33 +76,44 @@ const main = function() {
     }
 
     const violations = [];
+    const browserPortabilityViolations = [];
 
     listTypeScriptFiles(srcDir).forEach((filePath) => {
         const repoPath = toRepoPath(filePath);
         const text = fs.readFileSync(filePath, 'utf8');
 
-        if (!electronImport.test(text)) {
-            return;
+        if (electronImport.test(text) && !isAllowedElectronPath(repoPath)) {
+            violations.push(repoPath);
         }
 
-        if (isAllowedElectronPath(repoPath)) {
-            return;
+        if (isBrowserPortablePath(repoPath) && nodeBuiltinImport.test(text)) {
+            browserPortabilityViolations.push(repoPath);
         }
-
-        violations.push(repoPath);
     });
 
     if (!violations.length) {
         console.log('[architecture] No Electron imports outside approved host/bridge paths.');
-        return;
+    } else {
+        console.log('[architecture] Electron imports outside approved host/bridge paths:');
+        violations.sort().forEach((filePath) => {
+            console.log(`  - src/${filePath}`);
+        });
+        console.log(`\n[architecture] Electron baseline count: ${violations.length}`);
     }
 
-    console.log('[architecture] Electron imports outside approved host/bridge paths:');
-    violations.sort().forEach((filePath) => {
-        console.log(`  - src/${filePath}`);
-    });
-    console.log(`\n[architecture] Baseline count: ${violations.length}`);
-    console.log('[architecture] This report is informational until the boundary cleanup slices remove the baseline.');
+    if (!browserPortabilityViolations.length) {
+        console.log('[architecture] No Node builtin imports in browser-portable renderer/client paths.');
+    } else {
+        console.log('[architecture] Node builtin imports in browser-portable renderer/client paths:');
+        browserPortabilityViolations.sort().forEach((filePath) => {
+            console.log(`  - src/${filePath}`);
+        });
+        console.log(`\n[architecture] Browser-portability baseline count: ${browserPortabilityViolations.length}`);
+    }
+
+    if (violations.length || browserPortabilityViolations.length) {
+        process.exit(1);
+    }
 };
 
 main();

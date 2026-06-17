@@ -1,38 +1,58 @@
 import type { IpcInvokeArgs, IpcInvokeResult, TypedIpcInvokeRoute } from './ipcContracts';
 import type { IpcEventRoute, IpcInvokeRoute, IpcSendRoute } from './ipcRoutes';
-import {
-    invokeMain as invokeElectronMain,
-    invokeTypedMain as invokeTypedElectronMain,
-    onMain as onElectronMain,
-    sendMain as sendElectronMain,
-} from './electron/rendererIpc';
 
 type AppEvent = unknown;
+
+export type AppClientTransport = {
+    invokeMain: <T = unknown>(route: IpcInvokeRoute, ...args: unknown[]) => Promise<T>;
+    invokeTypedMain: <R extends TypedIpcInvokeRoute>(
+        route: R,
+        ...args: IpcInvokeArgs[R]
+    ) => Promise<IpcInvokeResult[R]>;
+    sendMain: (route: IpcSendRoute, ...args: unknown[]) => void;
+    onMain: (
+        route: IpcEventRoute | string,
+        listener: (event: AppEvent, ...args: unknown[]) => void
+    ) => () => void;
+};
+
+let transport: AppClientTransport | null = null;
+
+const getTransport = (): AppClientTransport => {
+    if (!transport) {
+        throw new Error('Application client transport has not been installed');
+    }
+    return transport;
+};
+
+export const installAppClientTransport = (nextTransport: AppClientTransport): void => {
+    transport = nextTransport;
+};
 
 export const invokeMain = <T = unknown>(
     route: IpcInvokeRoute,
     ...args: unknown[]
 ): Promise<T> => {
-    return invokeElectronMain(route, ...args);
+    return getTransport().invokeMain(route, ...args);
 };
 
 export const invokeTypedMain = <R extends TypedIpcInvokeRoute>(
     route: R,
     ...args: IpcInvokeArgs[R]
 ): Promise<IpcInvokeResult[R]> => {
-    return invokeTypedElectronMain(route, ...args);
+    return getTransport().invokeTypedMain(route, ...args);
 };
 
 export const sendMain = (
     route: IpcSendRoute,
     ...args: unknown[]
 ) => {
-    sendElectronMain(route, ...args);
+    getTransport().sendMain(route, ...args);
 };
 
 export const onMain = (
     route: IpcEventRoute | string,
     listener: (event: AppEvent, ...args: unknown[]) => void
 ) => {
-    return onElectronMain(route, listener as any);
+    return getTransport().onMain(route, listener);
 };

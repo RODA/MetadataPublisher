@@ -1,4 +1,5 @@
 // Minimal preload for the Main window: wire cover overlay listeners
+import '../transport/electron/installRendererIpcTransport';
 import { coms } from '../modules/coms';
 import { cover } from '../modules/cover';
 import { contextBridge } from 'electron';

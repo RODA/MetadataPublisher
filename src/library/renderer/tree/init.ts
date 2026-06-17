@@ -1,4 +1,3 @@
-import * as path from 'path';
 import { invokeTypedMain, onMain } from '../../../transport/appClient';
 import { IpcEvent, IpcInvoke } from '../../../transport/ipcRoutes';
 import { i18n } from '../../../i18n';
@@ -1390,9 +1389,10 @@ export const initTree: InitTree = () => {
     if (!first) return null;
     try {
       const uri = new URL(first);
-      if (process.platform === 'win32') {
+      const isWindowsPath = /^\/[a-z]:\//i.test(uri.pathname);
+      if (isWindowsPath) {
         const pathname = uri.pathname?.replace(/^\//, '') ?? '';
-        return decodeURI(pathname.replace(/\//g, path.sep));
+        return decodeURI(pathname.replace(/\//g, '\\'));
       }
       return decodeURI(uri.pathname);
     } catch {
@@ -1402,8 +1402,8 @@ export const initTree: InitTree = () => {
 
   const sendFileToMain = async (file: File) => {
     try {
-      const buffer = Buffer.from(await file.arrayBuffer());
-      await invokeTypedMain(IpcInvoke.loadDroppedFile, file.name, buffer);
+      const bytes = new Uint8Array(await file.arrayBuffer());
+      await invokeTypedMain(IpcInvoke.loadDroppedFile, file.name, bytes);
     } catch (error) {
       dropLogger.error('failed to send dropped file to main process', { error, fileName: file.name });
     }
