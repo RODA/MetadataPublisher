@@ -24,11 +24,13 @@ import { coms } from '../../modules/coms';
 import { isLabelsCurrentVariable, renderLabelsArea } from './labels';
 import { extractVariableCategoriesFromVarXml } from './varXml';
 import {
-  getRendererVariableMetadataCache,
   isRendererDatasetMissing,
-  setRendererVariableMetadataCache,
   shouldSuppressCommit,
 } from './rendererStore';
+import {
+  getRendererVariableMetadataCache,
+  setRendererVariableMetadataCache,
+} from './variableCacheState';
 
 export const renderDocMeta: RenderDocMeta = (elementName) => {
   const docMetaContext = getDocMetaContext();

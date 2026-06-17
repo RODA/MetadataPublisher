@@ -18,20 +18,22 @@ import {
   getLastRendererDatasetSelectedVariable,
   getRendererDatasetSelectedVariable,
   getRendererDatasetSelectionKind,
-  getRendererVariableMetadataCache,
-  getRendererVariableNamesCache,
-  getRendererVariablePrefetchPromise,
   getRendererWeightVariableName,
   setLastRendererDatasetSelectedVariable,
   setRendererDatasetSelectedVariable,
   setRendererDatasetSelectionKind,
+  setRendererWeightVariableName,
+  shouldSuppressCommit,
+} from '../rendererStore';
+import {
+  getRendererVariableMetadataCache,
+  getRendererVariableNamesCache,
+  getRendererVariablePrefetchPromise,
   setRendererVariableListLoading,
   setRendererVariableMetadataCache,
   setRendererVariableNamesCache,
   setRendererVariablePrefetchPromise,
-  setRendererWeightVariableName,
-  shouldSuppressCommit,
-} from '../rendererStore';
+} from '../variableCacheState';
 import { loadVariableDetails } from '../stats';
 import { updateDocAddButtons } from './toolbar';
 import type { DatasetTreeUiState, TreeNode, TreeUiSnapshot, VariableMeta } from './tree.types';
