@@ -5,6 +5,7 @@ import {
 } from './docMeta.types';
 import { I18N_BASE } from './constants';
 import { renderState } from './state';
+import { refreshVariableList } from './variableListRefresh';
 import { normalizeName, prettyXmlExample } from './shared';
 import * as utils from '../utils';
 import { invokeTypedMain } from '../../transport/appClient';
@@ -941,10 +942,7 @@ export const renderDocMeta: RenderDocMeta = (elementName) => {
             }
             const nextName = typeof (res as any).name === 'string' ? String((res as any).name) : v;
             // Refresh variables list + selection and rebuild Documentation from the new name.
-            try {
-              const fn = (renderState as any).refreshVariableListFn as undefined | ((name?: string) => Promise<void>);
-              if (fn) await fn(nextName);
-            } catch {}
+            try { await refreshVariableList(nextName); } catch {}
             try { coms.send('docVarChanged'); } catch {}
           } catch {
             try { coms.sendTo('main', 'showMessageBox', 'error', 'Update Failed', 'apply failed'); } catch {}

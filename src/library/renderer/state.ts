@@ -16,7 +16,6 @@ export const renderState = {
   docArea: null as HTMLElement | null,
   metaArea: null as HTMLElement | null,
   metaContent: null as HTMLElement | null,
-  setDatasetLoading: ((visible: boolean) => {}) as (visible: boolean) => void,
   docMetaStateByVariable: {} as Record<string, Record<string, DocMetaTypes.DocMetaState>>,
   metaUiStateByPath: {} as Record<string, MetaUiState>,
   pendingMetaLeafScroll: null as number | null,

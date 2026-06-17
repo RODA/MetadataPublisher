@@ -10,6 +10,7 @@ import { createLogger } from '../../logger';
 import * as utils from '../../utils';
 import { I18N_BASE } from '../constants';
 import { applyDatasetToolbarState, hideDatasetView } from '../dataset';
+import { setDatasetLoadingHandler } from '../datasetLoading';
 import {
   getRendererDatasetSelectedVariable,
   getRendererDatasetSelectionKind,
@@ -181,10 +182,10 @@ export const initTree: InitTree = () => {
   const contentArea = document.querySelector('.content') as HTMLElement | null;
   renderState.metaContent = document.querySelector('.meta-content') as HTMLElement | null;
   let lastTreeData: TreeNode | null = null;
-  renderState.setDatasetLoading = (visible: boolean) => {
+  setDatasetLoadingHandler((visible: boolean) => {
     if (visible) cover.addCover(i18n.t('page.metadata.reading'));
     else cover.removeCover();
-  };
+  });
   setLabelsArea(document.getElementById('labelsArea') as HTMLElement | null);
   setStatsArea(document.getElementById('statsArea') as HTMLElement | null);
   renderState.docArea = document.getElementById('docArea') as HTMLElement | null;

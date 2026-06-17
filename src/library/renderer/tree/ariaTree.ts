@@ -8,11 +8,12 @@ import * as utils from '../../utils';
 import { I18N_BASE } from '../constants';
 import { showDataEditorView, showDatasetView } from '../dataset';
 import { ensureDocLayout } from '../docLayout';
+import { setDatasetLoading } from '../datasetLoading';
 import { getDocSelectedElementName, isDocTabActive } from '../docTree';
 import { renderDocMeta } from '../docMeta';
 import { renderLabelsArea } from '../labels';
-import { renderState } from '../state';
 import { getCurrentStatsVariable } from '../stats';
+import { setRefreshVariableListHandler } from '../variableListRefresh';
 import {
   getLastRendererDatasetSelectedVariable,
   getRendererDatasetSelectedVariable,
@@ -348,7 +349,7 @@ export function mountAriaTree(
       };
 
       // Allow other panes (e.g. Documentation edits) to refresh the variables list.
-      (renderState as any).refreshVariableListFn = refreshVariableList;
+      setRefreshVariableListHandler(refreshVariableList);
 
       vars.forEach((v) => {
         const row = document.createElement('div');
@@ -1053,8 +1054,8 @@ export function mountAriaTree(
       const prefetchPromise = getRendererVariablePrefetchPromise();
       if (prefetchPromise) {
         if (withCover) {
-          renderState.setDatasetLoading(true);
-          try { await prefetchPromise; } finally { renderState.setDatasetLoading(false); }
+          setDatasetLoading(true);
+          try { await prefetchPromise; } finally { setDatasetLoading(false); }
         } else {
           await prefetchPromise;
         }
@@ -1082,7 +1083,7 @@ export function mountAriaTree(
       }
       setRendererVariableListLoading(true);
       const runner = (async () => {
-        if (withCover) renderState.setDatasetLoading(true);
+        if (withCover) setDatasetLoading(true);
         try {
           const names: unknown = await invokeTypedMain(IpcInvoke.variableNames);
           const arr = Array.isArray(names) ? (names as string[]) : [];
@@ -1094,7 +1095,7 @@ export function mountAriaTree(
           varsHost.textContent = '';
           renderLabelsArea(null, undefined, { error: true });
         } finally {
-          if (withCover) renderState.setDatasetLoading(false);
+          if (withCover) setDatasetLoading(false);
           setRendererVariableListLoading(false);
           setRendererVariablePrefetchPromise(null);
         }
