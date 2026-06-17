@@ -26,6 +26,7 @@ import { registerAboutInfoIpc } from './host/electron/aboutInfoIpc';
 import { createAuxiliaryWindowManager } from './host/electron/mainProcessAuxiliaryWindows';
 import { createBackendBootController } from './host/electron/backendBootController';
 import { createMainProcessMainWindow } from './host/electron/mainProcessMainWindow';
+import { registerLayoutSettingsIpc } from './host/electron/layoutSettingsIpc';
 
 app.setName('MetadataPublisher');
 
@@ -348,6 +349,7 @@ function setupIPC() {
     // Provide fetch endpoint for late windows to retrieve current loaded codebook
     try {
         registerAboutInfoIpc({ app, ipcMain, mainDirname: __dirname });
+        registerLayoutSettingsIpc({ ipcMain, settings });
 
         const broadcastLoadedCodebook = () => {
             try {
@@ -888,85 +890,6 @@ function setupIPC() {
             } catch {
                 return { ok: false, reason: 'apply-failed' };
             }
-        });
-        // Dataset split proportions: left and top as fractions
-        ipcMain.handle(IpcInvoke.splitDatasetGet, () => {
-            let topLeft = 0.5, top = 0.5;
-            try {
-                const v = settings.get('dsSplit') as any;
-                if (v && typeof v === 'object') {
-                    const lfTop = Number((v as any).topLeft ?? (v as any).left);
-                    const tf = Number(v.top);
-                    if (!Number.isNaN(lfTop) && lfTop > 0 && lfTop < 1) topLeft = lfTop;
-                    if (!Number.isNaN(tf) && tf > 0 && tf < 1) top = tf;
-                }
-            } catch {}
-            return { topLeft, top };
-        });
-        ipcMain.on(IpcSend.splitDatasetSet, (_event, topLeftFrac: unknown, topFrac: unknown) => {
-            let topLeft = Number(topLeftFrac);
-            let top = Number(topFrac);
-            if (
-                Number.isFinite(topLeft) && Number.isFinite(top) &&
-                topLeft > 0 && topLeft < 1 && top > 0 && top < 1
-            ) {
-                // round to 3 decimals before persisting
-                const round3 = (v: number) => Math.round(v * 1000) / 1000;
-                topLeft = round3(topLeft); top = round3(top);
-                try { settings.set('dsSplit', { topLeft, top }); } catch {}
-            }
-        });
-        // Metadata split proportions: top and left as fractions
-        ipcMain.handle(IpcInvoke.splitMetaGet, () => {
-            let top = 0.55, left = 0.5;
-            try {
-                const v = settings.get('metaSplit') as any;
-                if (v && typeof v === 'object') {
-                    const t = Number(v.top);
-                    const l = Number(v.left);
-                    if (!Number.isNaN(t) && t > 0 && t < 1) top = t;
-                    if (!Number.isNaN(l) && l > 0 && l < 1) left = l;
-                }
-            } catch {}
-            return { top, left };
-        });
-        ipcMain.on(IpcSend.splitMetaSet, (_event, topFrac: unknown, leftFrac: unknown) => {
-            let top = Number(topFrac);
-            let left = Number(leftFrac);
-            if (
-                Number.isFinite(top) && Number.isFinite(left) &&
-                top > 0 && top < 1 && left > 0 && left < 1
-            ) {
-                const round3 = (v: number) => Math.round(v * 1000) / 1000;
-                top = round3(top); left = round3(left);
-                try { settings.set('metaSplit', { top, left }); } catch {}
-            }
-        });
-        // Documentation splitter (bottom doc tree vs metadata): left as fraction
-        ipcMain.handle(IpcInvoke.splitDocGet, () => {
-            let left = 0.5;
-            try {
-                const v = settings.get('docSplit') as any;
-                if (v && typeof v === 'object') {
-                    const l = Number(v.left);
-                    if (!Number.isNaN(l) && l > 0 && l < 1) left = l;
-                }
-            } catch {}
-            return { left };
-        });
-        ipcMain.on(IpcSend.splitDocSet, (_event, leftFrac: unknown) => {
-            let left = Number(leftFrac);
-            if (Number.isFinite(left) && left > 0 && left < 1) {
-                const round3 = (v: number) => Math.round(v * 1000) / 1000;
-                left = round3(left);
-                try { settings.set('docSplit', { left }); } catch {}
-            }
-        });
-        // Settings fetchers
-        ipcMain.handle(IpcInvoke.getTreeLabelMode, () => {
-            const v = settings.get('treeLabelMode');
-            const mode = (v === 'name' || v === 'title' || v === 'both') ? (v as string) : 'both';
-            return mode;
         });
         ipcMain.handle(IpcInvoke.loadDroppedFile, async (_event, name: string, data: Buffer) => {
             if (backendBoot.isBooting()) {
