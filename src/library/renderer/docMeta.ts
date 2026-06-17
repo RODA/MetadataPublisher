@@ -12,7 +12,7 @@ import { IpcInvoke } from '../../transport/ipcRoutes';
 import { applyVariableDocCommand } from './codebookCommands';
 import { docIdxPathToRelXpath, formatDocTreeNodeLabel, getCurrentDocTreeRoot, getDocLocationByPath } from './docTree';
 import { coms } from '../../modules/coms';
-import { renderLabelsArea } from './labels';
+import { isLabelsCurrentVariable, renderLabelsArea } from './labels';
 import { extractVariableCategoriesFromVarXml } from './varXml';
 import {
   getRendererVariableMetadataCache,
@@ -228,7 +228,7 @@ export const renderDocMeta: RenderDocMeta = (elementName) => {
             }
             if (nextXml) {
               const cats = extractVariableCategoriesFromVarXml(nextXml);
-              if (renderState.labelsState.currentVar === varName) {
+              if (isLabelsCurrentVariable(varName)) {
                 renderLabelsArea(varName, cats);
               }
             }
@@ -452,7 +452,7 @@ export const renderDocMeta: RenderDocMeta = (elementName) => {
             const cv = parent.children.find((c: any) => c && normalizeName(String(c.name || '')).toLowerCase() === 'catvalu') ?? null;
             const valueText = cv?.mp?.text !== undefined ? String(cv.mp.text).trim() : '';
             if (!valueText) return;
-            if (renderState.labelsState.currentVar !== varName) return;
+            if (!isLabelsCurrentVariable(varName)) return;
             const rows = document.querySelectorAll('tr.ds-labels-data-row');
             for (const tr of Array.from(rows)) {
               const valueInput = tr.querySelector('td.ds-labels-table__value input') as HTMLInputElement | null;

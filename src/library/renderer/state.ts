@@ -1,6 +1,5 @@
 import type * as DocMetaTypes from './docMeta.types';
 import type * as DocTreeTypes from './docTree.types';
-import type * as LabelsTypes from './labels.types';
 import type * as StatsTypes from './stats.types';
 
 export type MetaUiFieldState = { height?: number };
@@ -19,7 +18,6 @@ export const renderState = {
   docLayoutInitialized: false,
   FULL_PATH_RENDERING: false,
   AVOID_DATA_DSCR: true,
-  labelsArea: null as HTMLElement | null,
   statsArea: null as HTMLElement | null,
   docArea: null as HTMLElement | null,
   metaArea: null as HTMLElement | null,
@@ -28,11 +26,6 @@ export const renderState = {
   refreshTreeLabelsForLocaleFn: null as (() => void) | null,
   docMetaStateByVariable: {} as Record<string, Record<string, DocMetaTypes.DocMetaState>>,
   metaUiStateByPath: {} as Record<string, MetaUiState>,
-  labelsState: {
-    currentVar: null as string | null,
-    categories: null as LabelsTypes.VariableCategories | null,
-    lastOptions: undefined as { loading?: boolean; error?: boolean; statsAvailable?: boolean } | undefined,
-  },
   statsOptions: {
     weighted: false,
     rOutput: false,

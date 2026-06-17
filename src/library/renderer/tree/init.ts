@@ -58,7 +58,7 @@ import {
   setDocTreeContext,
 } from '../docTree';
 import { renderDocMeta } from '../docMeta';
-import { renderLabelsArea } from '../labels';
+import { isLabelsCurrentVariable, renderLabelsArea, setLabelsArea } from '../labels';
 import { renderState, type MetaUiState } from '../state';
 import { renderStatsArea } from '../stats';
 import { normalizeName, prettyXmlExample } from '../shared';
@@ -184,7 +184,7 @@ export const initTree: InitTree = () => {
     if (visible) cover.addCover(i18n.t('page.metadata.reading'));
     else cover.removeCover();
   };
-  renderState.labelsArea = document.getElementById('labelsArea') as HTMLElement | null;
+  setLabelsArea(document.getElementById('labelsArea') as HTMLElement | null);
   renderState.statsArea = document.getElementById('statsArea') as HTMLElement | null;
   renderState.docArea = document.getElementById('docArea') as HTMLElement | null;
   const statsAreaEl = renderState.statsArea;
@@ -795,7 +795,7 @@ export const initTree: InitTree = () => {
                 try {
                   const varName = String(getRendererDatasetSelectedVariable() || '');
                   const xml = typeof (res as any).xml === 'string' ? String((res as any).xml) : '';
-                  if (varName && xml && renderState.labelsState.currentVar === varName) {
+                  if (varName && xml && isLabelsCurrentVariable(varName)) {
                     const cats = extractVariableCategoriesFromVarXml(xml);
                     renderLabelsArea(varName, cats);
                   }
@@ -2069,7 +2069,7 @@ export const initTree: InitTree = () => {
                 try {
                   const varName = String(getRendererDatasetSelectedVariable() || '');
                   const xml = typeof (res as any).xml === 'string' ? String((res as any).xml) : '';
-                  if (varName && xml && renderState.labelsState.currentVar === varName) {
+                  if (varName && xml && isLabelsCurrentVariable(varName)) {
                     const cats = extractVariableCategoriesFromVarXml(xml);
                     renderLabelsArea(varName, cats);
                   }

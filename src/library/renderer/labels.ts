@@ -10,7 +10,6 @@ import {
 } from './labels.types';
 import * as utils from '../utils';
 import { I18N_BASE } from './constants';
-import { renderState } from './state';
 import { coms } from '../../modules/coms';
 import { shouldSuppressCommit } from './rendererStore';
 import {
@@ -20,23 +19,44 @@ import {
   typeIncludesCharacter,
 } from './shared';
 
+type LabelsRenderOptions = { loading?: boolean; error?: boolean; statsAvailable?: boolean };
+
+let labelsArea: HTMLElement | null = null;
+const labelsState: {
+  currentVar: string | null;
+  categories: VariableCategories | null;
+  lastOptions?: LabelsRenderOptions;
+} = {
+  currentVar: null,
+  categories: null,
+  lastOptions: undefined,
+};
+
+export const setLabelsArea = (element: HTMLElement | null): void => {
+  labelsArea = element;
+};
+
+export const isLabelsCurrentVariable = (varName: string | null | undefined): boolean => {
+  return !!varName && labelsState.currentVar === String(varName);
+};
+
 export const renderLabelsArea: RenderLabelsArea = (
   varName: string | null,
   categories?: VariableCategories | null,
-  opts?: { loading?: boolean; error?: boolean; statsAvailable?: boolean }
+  opts?: LabelsRenderOptions
 ) => {
-  if (!renderState.labelsArea) return;
-  renderState.labelsArea.innerHTML = '';
-  renderState.labelsState.currentVar = varName;
-  renderState.labelsState.categories = categories ?? null;
-  renderState.labelsState.lastOptions = opts ? { ...opts } : undefined;
+  if (!labelsArea) return;
+  labelsArea.innerHTML = '';
+  labelsState.currentVar = varName;
+  labelsState.categories = categories ?? null;
+  labelsState.lastOptions = opts ? { ...opts } : undefined;
 
   if (!varName) {
     const prompt = document.createElement('p');
     prompt.className = 'labels-area__message';
     const key = opts?.error ? 'page.labels.loadError' : 'page.labels.selectVariable';
     prompt.textContent = i18n.t(key, undefined, I18N_BASE);
-    renderState.labelsArea.appendChild(prompt);
+    labelsArea.appendChild(prompt);
     return;
   }
 
@@ -44,7 +64,7 @@ export const renderLabelsArea: RenderLabelsArea = (
     const loading = document.createElement('p');
     loading.className = 'labels-area__message';
     loading.textContent = i18n.t('page.labels.loading');
-    renderState.labelsArea.appendChild(loading);
+    labelsArea.appendChild(loading);
     return;
   }
 
@@ -52,7 +72,7 @@ export const renderLabelsArea: RenderLabelsArea = (
     const msg = document.createElement('p');
     msg.className = 'labels-area__message';
     msg.textContent = i18n.t('page.labels.loadError');
-    renderState.labelsArea.appendChild(msg);
+    labelsArea.appendChild(msg);
     return;
   }
 
@@ -376,7 +396,7 @@ export const renderLabelsArea: RenderLabelsArea = (
     // don't apply yet; wait for user to fill the row
   });
 
-  renderState.labelsArea.appendChild(table);
+  labelsArea.appendChild(table);
 
   const updateRangeUI = () => {
     if (!rangeControls || !rangeCheckbox || !rangeCheckboxWrapper || !rangeInputs || !minInput || !maxInput) return;
@@ -473,8 +493,8 @@ export const renderLabelsArea: RenderLabelsArea = (
 
 export const rerenderLabelsAreaContent: RerenderLabelsAreaContent = () => {
   renderLabelsArea(
-    renderState.labelsState.currentVar,
-    renderState.labelsState.categories ?? undefined,
-    renderState.labelsState.lastOptions,
+    labelsState.currentVar,
+    labelsState.categories ?? undefined,
+    labelsState.lastOptions,
   );
 };
