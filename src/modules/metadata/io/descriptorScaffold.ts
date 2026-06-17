@@ -2,6 +2,7 @@ import * as path from 'path';
 import type { Backend } from '../../backend';
 import type { ElementIndexEntry } from '../codebook.types';
 import type { JsonValue } from '../dditree.types';
+import { readDatasetDimensionsCommand } from '../runtime/rCommands';
 import { spliceTopLevelSection } from './ddiXmlSplice';
 
 type GetDdiElement = (name: string) => ElementIndexEntry | null;
@@ -175,7 +176,7 @@ export const readDatasetDimensions = async (
     try {
         const dims = await deps.runCommand(
             backend,
-            'if (exists("dataset", envir = .GlobalEnv)) list(caseQnty = nrow(dataset), varQnty = ncol(dataset)) else list(caseQnty = NA_integer_, varQnty = NA_integer_)'
+            readDatasetDimensionsCommand()
         );
         if (dims && typeof dims === 'object') {
             const d = dims as Record<string, unknown>;

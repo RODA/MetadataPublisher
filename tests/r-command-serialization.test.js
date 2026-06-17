@@ -108,6 +108,82 @@ test('serializes variable signal batch update as one escaped JSON payload', asyn
 test('serializes typed metadata R command protocol requests', () => {
     assert.equal(
         serializeMetadataRCommand({
+            kind: 'load-ddi-bundle',
+        }),
+        'ddi_tree_elements()'
+    );
+
+    assert.equal(
+        serializeMetadataRCommand({
+            kind: 'set-dataset-origin',
+            origin: 'foreign',
+        }),
+        'set_dataset_origin("foreign")'
+    );
+
+    assert.equal(
+        serializeMetadataRCommand({
+            kind: 'load-embedded-dataset-b64',
+            payload: '',
+        }),
+        'load_embedded_dataset_b64("")'
+    );
+
+    assert.equal(
+        serializeMetadataRCommand({
+            kind: 'load-embedded-dataset-b64-file',
+            filePath: '/tmp/raw"data\\file.b64',
+        }),
+        'load_embedded_dataset_b64_file("/tmp/raw\\"data/file.b64")'
+    );
+
+    assert.equal(
+        serializeMetadataRCommand({
+            kind: 'convert-dataset',
+            filePath: '/tmp/source"data\\file.sav',
+        }),
+        'dataset <- DDIwR::convert("/tmp/source\\"data/file.sav")'
+    );
+
+    assert.equal(
+        serializeMetadataRCommand({
+            kind: 'normalize-codebook',
+        }),
+        'normalize_codebook(codeBook)'
+    );
+
+    assert.equal(
+        serializeMetadataRCommand({
+            kind: 'read-dataset-dimensions',
+        }),
+        'if (exists("dataset", envir = .GlobalEnv)) list(caseQnty = nrow(dataset), varQnty = ncol(dataset)) else list(caseQnty = NA_integer_, varQnty = NA_integer_)'
+    );
+
+    assert.equal(
+        serializeMetadataRCommand({
+            kind: 'list-variable-names',
+        }),
+        'variable_names()'
+    );
+
+    assert.equal(
+        serializeMetadataRCommand({
+            kind: 'get-variable-metadata-batch',
+            variableNames: ['age"score\\raw', 'income'],
+        }),
+        `get_dataDscr_payload_batch("${escapeForRCommand(JSON.stringify(['age"score\\raw', 'income']))}")`
+    );
+
+    assert.equal(
+        serializeMetadataRCommand({
+            kind: 'get-variable-metadata-one',
+            variableName: 'age"score\\raw',
+        }),
+        'get_variable_meta("age\\"score/raw")'
+    );
+
+    assert.equal(
+        serializeMetadataRCommand({
             kind: 'describe-variable',
             variableName: 'age"score\\raw',
             weightVariableName: 'weight"main\\raw',
@@ -122,5 +198,61 @@ test('serializes typed metadata R command protocol requests', () => {
             weightVariableName: null,
         }),
         'describe_variable_stats("income", wt = NULL)'
+    );
+
+    assert.equal(
+        serializeMetadataRCommand({
+            kind: 'update-variable-meta',
+            variableName: 'age"score\\raw',
+            patch: { label: 'Age "raw"', decimals: 2 },
+        }),
+        `update_variable_meta("age\\"score/raw", "${escapeForRCommand(JSON.stringify({ label: 'Age "raw"', decimals: 2 }))}")`
+    );
+
+    assert.equal(
+        serializeMetadataRCommand({
+            kind: 'update-variable-categories',
+            variableName: 'income',
+            payload: { categories: [{ value: '1', label: 'Yes' }] },
+        }),
+        `update_variable_categories("income", "${escapeForRCommand(JSON.stringify({ categories: [{ value: '1', label: 'Yes' }] }))}")`
+    );
+
+    assert.equal(
+        serializeMetadataRCommand({
+            kind: 'update-variable-doc-state',
+            variableName: 'income',
+            docState: { element: 'qstn', text: 'Question "text"' },
+        }),
+        `update_variable_doc_state("income", "${escapeForRCommand(JSON.stringify({ element: 'qstn', text: 'Question "text"' }))}")`
+    );
+
+    assert.equal(
+        serializeMetadataRCommand({
+            kind: 'update-dataset-var-signals-batch',
+            items: [{ name: 'income', signal: { label: 'Income "net"' } }],
+        }),
+        `update_dataset_var_signals_batch("${escapeForRCommand(JSON.stringify({ vars: [{ name: 'income', signal: { label: 'Income "net"' } }] }))}")`
+    );
+
+    assert.equal(
+        serializeMetadataRCommand({
+            kind: 'get-dataDscr-from-convert',
+        }),
+        'get_dataDscr_from_convert()'
+    );
+
+    assert.equal(
+        serializeMetadataRCommand({
+            kind: 'get-dataDscr-payload',
+        }),
+        'get_dataDscr_payload()'
+    );
+
+    assert.equal(
+        serializeMetadataRCommand({
+            kind: 'get-embedded-dataset-b64',
+        }),
+        'get_embedded_dataset_b64()'
     );
 });

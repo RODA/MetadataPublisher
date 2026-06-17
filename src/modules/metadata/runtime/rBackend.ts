@@ -1,9 +1,18 @@
 import type { Backend } from '../../backend';
 import type { BackendRunResult } from '../../backend/types';
-import { escapeForR } from '../../backend/rUtils';
 import type { DDIBundle } from '../dditree.types';
 import * as Types from '../codebook.types';
-import { describeVariableCommand, describeVariableStatsCommand } from './rCommands';
+import {
+    describeVariableCommand,
+    describeVariableStatsCommand,
+    getVariableMetadataBatchCommand,
+    getVariableMetadataOneCommand,
+    listVariableNamesCommand,
+    loadDdiBundleCommand,
+    updateVariableCategoriesCommand,
+    updateVariableDocStateCommand,
+    updateVariableMetaCommand,
+} from './rCommands';
 
 export type LoadedDatasetReloader = (backend: Backend) => Promise<boolean>;
 
@@ -118,7 +127,7 @@ export const loadDDIBundle: Types.LoadDDIBundle = async (backend) => {
     if (!ready) return null;
 
     try {
-        const bundle = await runOrThrowNoUi(backend, 'ddi_tree_elements()');
+        const bundle = await runOrThrowNoUi(backend, loadDdiBundleCommand());
         return decodeDDIBundle(bundle);
     }
     catch {
@@ -136,7 +145,7 @@ export const listVariableNames = async (
     try {
         const result = await runOrRecoverLoadedDataset(
             backend,
-            'variable_names()',
+            listVariableNamesCommand(),
             reloadLoadedDataset
         );
         return decodeStringArray(result);
@@ -156,7 +165,7 @@ export const listVariableMetadata = async (
     try {
         const names = await runOrRecoverLoadedDataset(
             backend,
-            'variable_names()',
+            listVariableNamesCommand(),
             reloadLoadedDataset
         );
         const arr = decodeStringArray(names);
@@ -185,10 +194,9 @@ export const getVariableMetadataBatch = async (
     if (!list.length) return [];
 
     try {
-        const json = escapeForR(JSON.stringify(list));
         const payload = await runOrRecoverLoadedDataset(
             backend,
-            `get_dataDscr_payload_batch("${json}")`,
+            getVariableMetadataBatchCommand(list),
             reloadLoadedDataset
         ) as Record<string, unknown> | null;
         const vars = Array.isArray((payload as any)?.vars) ? ((payload as any).vars as any[]) : [];
@@ -225,7 +233,7 @@ export const getVariableMetadataOne = async (
     try {
         const result = await runOrRecoverLoadedDataset(
             backend,
-            `get_variable_meta("${escapeForR(name)}")`,
+            getVariableMetadataOneCommand(name),
             reloadLoadedDataset
         );
 
@@ -292,11 +300,9 @@ export const updateVariableMeta = async (
     if (!ready) return { ok: false, error: 'backend-not-ready' };
 
     try {
-        const patchJson = escapeForR(JSON.stringify(patch ?? {}));
-        const command = `update_variable_meta("${escapeForR(name)}", "${patchJson}")`;
         const result = await runOrRecoverLoadedDataset(
             backend,
-            command,
+            updateVariableMetaCommand(name, patch ?? {}),
             reloadLoadedDataset
         );
 
@@ -327,11 +333,9 @@ export const updateVariableCategories = async (
     if (!ready) return { ok: false, error: 'backend-not-ready' };
 
     try {
-        const json = escapeForR(JSON.stringify(payload ?? {}));
-        const command = `update_variable_categories("${escapeForR(name)}", "${json}")`;
         const result = await runOrRecoverLoadedDataset(
             backend,
-            command,
+            updateVariableCategoriesCommand(name, payload ?? {}),
             reloadLoadedDataset
         );
 
@@ -357,11 +361,9 @@ export const updateVariableDocState = async (
     if (!ready) return { ok: false, error: 'backend-not-ready' };
 
     try {
-        const json = escapeForR(JSON.stringify(docState ?? {}));
-        const command = `update_variable_doc_state("${escapeForR(name)}", "${json}")`;
         const result = await runOrRecoverLoadedDataset(
             backend,
-            command,
+            updateVariableDocStateCommand(name, docState ?? {}),
             reloadLoadedDataset
         );
 
