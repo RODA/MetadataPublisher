@@ -1,5 +1,5 @@
 import * as path from 'path';
-import { invokeTypedMain, onMain } from '../../../transport/electron/rendererIpc';
+import { invokeTypedMain, onMain } from '../../../transport/appClient';
 import { IpcEvent, IpcInvoke } from '../../../transport/ipcRoutes';
 import { i18n } from '../../../i18n';
 import { coms, showMessage } from '../../../modules/coms';

@@ -1,4 +1,4 @@
-import { invokeTypedMain, onMain, sendMain } from '../../transport/electron/rendererIpc';
+import { invokeTypedMain, onMain, sendMain } from '../../transport/appClient';
 import { IpcEvent, IpcInvoke, IpcSend } from '../../transport/ipcRoutes';
 import type {
     PickerDocInsertPayload,

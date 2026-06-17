@@ -1,6 +1,6 @@
 // encapsulation
 
-import { onMain, sendMain } from '../transport/electron/rendererIpc';
+import { onMain, sendMain } from '../transport/appClient';
 import { IpcSend } from '../transport/ipcRoutes';
 import type { Communications } from './coms.types';
 import { EventEmitter } from 'events';

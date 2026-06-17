@@ -1,4 +1,4 @@
-import { invokeTypedMain } from '../../transport/electron/rendererIpc';
+import { invokeTypedMain } from '../../transport/appClient';
 import type { ApplyCodebookCommandResult } from '../../transport/ipcContracts';
 import { IpcInvoke } from '../../transport/ipcRoutes';
 

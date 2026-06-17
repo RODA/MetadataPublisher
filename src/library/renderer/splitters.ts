@@ -1,4 +1,4 @@
-import { invokeTypedMain, sendMain } from '../../transport/electron/rendererIpc';
+import { invokeTypedMain, sendMain } from '../../transport/appClient';
 import { IpcInvoke, IpcSend } from '../../transport/ipcRoutes';
 import { renderState } from './state';
 

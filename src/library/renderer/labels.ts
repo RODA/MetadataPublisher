@@ -1,5 +1,5 @@
 import Sortable = require('sortablejs');
-import { invokeTypedMain } from '../../transport/electron/rendererIpc';
+import { invokeTypedMain } from '../../transport/appClient';
 import { IpcInvoke } from '../../transport/ipcRoutes';
 import { i18n } from '../../i18n';
 import {

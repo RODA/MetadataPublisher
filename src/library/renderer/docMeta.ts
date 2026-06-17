@@ -7,7 +7,7 @@ import { I18N_BASE } from './constants';
 import { renderState } from './state';
 import { normalizeName, prettyXmlExample } from './shared';
 import * as utils from '../utils';
-import { invokeTypedMain } from '../../transport/electron/rendererIpc';
+import { invokeTypedMain } from '../../transport/appClient';
 import { IpcInvoke } from '../../transport/ipcRoutes';
 import { applyVariableDocCommand } from './codebookCommands';
 import { docIdxPathToRelXpath, formatDocTreeNodeLabel, getCurrentDocTreeRoot, getDocLocationByPath } from './docTree';
