@@ -20,6 +20,7 @@ const browserPortablePaths = [
     'library/renderer/',
     'modules/backend/types.ts',
     'modules/backend/webBackend.ts',
+    'modules/storage/',
     'transport/appClient.ts'
 ];
 
