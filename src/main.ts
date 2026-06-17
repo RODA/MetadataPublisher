@@ -25,6 +25,7 @@ import {
 import { registerAboutInfoIpc } from './host/electron/aboutInfoIpc';
 import { createAuxiliaryWindowManager } from './host/electron/mainProcessAuxiliaryWindows';
 import { createBackendBootController } from './host/electron/backendBootController';
+import { createMainProcessMainWindow } from './host/electron/mainProcessMainWindow';
 
 app.setName('MetadataPublisher');
 
@@ -195,63 +196,17 @@ const codebookActions = cdbact.createCodebookActions({
 });
 
 function createMainWindow() {
-    mainWindow = new BrowserWindow({
-        width: 1200,
-        height: 860,
-        minWidth: 1200,
-        minHeight: 860,
-        center: true,
-        backgroundColor: '#cfe6d9',
-        show: true,
-        webPreferences: {
-        contextIsolation: true,
-        nodeIntegration: true,
-        preload: path.join(__dirname, 'preload/preloadMain.js'),
-        sandbox: false,
-        },
+    mainWindow = createMainProcessMainWindow({
+        development,
+        hostDirname: __dirname,
+        windowIds: windowid,
+        getLocale: () => i18n.getLocale(),
+        getInitializingMessage: () => i18n.t('messages.app.initializing'),
+        safeSend,
+        reportStartupFailure,
+        rebuildApplicationMenu,
+        markBackendReady: () => backendBoot.markMainWindowReady(),
     });
-
-    mainWindow.webContents.on('render-process-gone', (_event, details) => {
-        reportStartupFailure(
-            'The renderer process exited unexpectedly.',
-            new Error(`reason=${details.reason}; exitCode=${details.exitCode}`)
-        );
-    });
-
-    mainWindow.webContents.on('did-fail-load', (_event, errorCode, errorDescription, validatedURL) => {
-        reportStartupFailure(
-            'The main window failed to load.',
-            new Error(`code=${errorCode}; description=${errorDescription}; url=${validatedURL}`)
-        );
-    });
-
-    if (development) setTimeout(() => { mainWindow.focus(); }, 0);
-
-    mainWindow.loadFile(path.join(__dirname, '../src/pages/main.html'));
-
-    rebuildApplicationMenu();
-
-    // Ensure renderer picks up current language on first load
-    try {
-        mainWindow.webContents.on('dom-ready', () => {
-            safeSend(mainWindow, IpcEvent.i18nLanguageChanged, i18n.getLocale());
-            // Always show the startup cover once the DOM is ready to avoid a white flash.
-            safeSend(mainWindow, 'addCover', i18n.t('messages.app.initializing'));
-            backendBoot.markMainWindowReady();
-        });
-    } catch {}
-
-    if (development) {
-        mainWindow.webContents.openDevTools();
-        // Ensure focus returns to the main window after DevTools opens
-        setTimeout(() => {
-            if (mainWindow && !mainWindow.isDestroyed()) {
-                mainWindow.focus();
-            }
-        }, 400);
-    }
-
-    windowid.mainWindow = mainWindow.id;
 }
 
 function setupIPC() {

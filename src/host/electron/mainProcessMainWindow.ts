@@ -1,0 +1,81 @@
+import { BrowserWindow } from 'electron';
+import * as path from 'path';
+import { IpcEvent } from '../../transport/ipcRoutes';
+import type { StartupFailureReporter } from './mainProcessStartup';
+
+type WindowIdMap = { [key: string]: number };
+
+type SafeSend = (win: BrowserWindow | null, channel: string, ...args: any[]) => void;
+
+type CreateMainProcessMainWindowOptions = {
+    development: boolean;
+    hostDirname: string;
+    windowIds: WindowIdMap;
+    getLocale: () => string;
+    getInitializingMessage: () => string;
+    safeSend: SafeSend;
+    reportStartupFailure: StartupFailureReporter;
+    rebuildApplicationMenu: () => void;
+    markBackendReady: () => void;
+};
+
+export const createMainProcessMainWindow = (
+    options: CreateMainProcessMainWindowOptions
+): BrowserWindow => {
+    const mainWindow = new BrowserWindow({
+        width: 1200,
+        height: 860,
+        minWidth: 1200,
+        minHeight: 860,
+        center: true,
+        backgroundColor: '#cfe6d9',
+        show: true,
+        webPreferences: {
+            contextIsolation: true,
+            nodeIntegration: true,
+            preload: path.join(options.hostDirname, 'preload/preloadMain.js'),
+            sandbox: false,
+        },
+    });
+
+    mainWindow.webContents.on('render-process-gone', (_event, details) => {
+        options.reportStartupFailure(
+            'The renderer process exited unexpectedly.',
+            new Error(`reason=${details.reason}; exitCode=${details.exitCode}`)
+        );
+    });
+
+    mainWindow.webContents.on('did-fail-load', (_event, errorCode, errorDescription, validatedURL) => {
+        options.reportStartupFailure(
+            'The main window failed to load.',
+            new Error(`code=${errorCode}; description=${errorDescription}; url=${validatedURL}`)
+        );
+    });
+
+    if (options.development) setTimeout(() => { mainWindow.focus(); }, 0);
+
+    mainWindow.loadFile(path.join(options.hostDirname, '../src/pages/main.html'));
+
+    options.rebuildApplicationMenu();
+
+    try {
+        mainWindow.webContents.on('dom-ready', () => {
+            options.safeSend(mainWindow, IpcEvent.i18nLanguageChanged, options.getLocale());
+            options.safeSend(mainWindow, 'addCover', options.getInitializingMessage());
+            options.markBackendReady();
+        });
+    } catch {}
+
+    if (options.development) {
+        mainWindow.webContents.openDevTools();
+        setTimeout(() => {
+            if (!mainWindow.isDestroyed()) {
+                mainWindow.focus();
+            }
+        }, 400);
+    }
+
+    options.windowIds.mainWindow = mainWindow.id;
+
+    return mainWindow;
+};
