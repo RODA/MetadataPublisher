@@ -783,22 +783,84 @@ the first mechanical boundary is in place, so future work can focus on typed
 transport contracts, storage abstractions, and preload/renderer cleanup without
 first untangling raw Electron imports from domain modules.
 
+## Closeout Checkpoint: 2026-06-17
+
+The follow-up refactor pass reached the maintainability target for the desktop
+composition layer and the codebook mutation surface:
+
+- `src/main.ts` is now a small Electron composition root. It wires the app,
+  startup diagnostics, backend boot, main window, menu, IPC registration, and
+  shutdown hooks, but it no longer owns menu behavior, IPC handler lists, DDI
+  file dialogs, dropped-file handling, DDI lookup/insert routes, variable
+  fragment access, or codebook mutation execution.
+- Main-process Electron behavior is grouped under `src/host/electron/` in
+  focused modules such as `mainProcessMenu.ts`, `mainProcessIpc.ts`,
+  `mainProcessMainWindow.ts`, `backendBootController.ts`, and route-specific
+  IPC files.
+- Renderer communication goes through `src/transport/` wrappers and typed route
+  contracts for the important metadata routes. Renderer modules do not call raw
+  Electron APIs directly.
+- Metadata mutation is split into domain mutation helpers and application
+  orchestration. `src/modules/metadata/codebookMutations.ts` is now a re-export
+  facade over focused mutation modules, keeping existing imports stable while
+  making the implementation easier to inspect.
+- Codebook actions are grouped by responsibility: load, save, export, backend,
+  runtime, session, fragment, and mutation helpers.
+- Renderer-global state that had no reason to live in the legacy `renderState`
+  object has started moving into `rendererStore`, with regression coverage for
+  subscription behavior.
+- The ESS smoke path loads `/Users/dusadrian/_ESS9RO_v2.xml` successfully after
+  each slice.
+
+This is enough to call the architecture upgrade complete for the current
+desktop maintainability goal. It is not a claim that the app is already a web
+portal. A web portal would still need host/storage/runtime implementations for
+browser deployment, but the remaining work would add adapters around the
+current boundaries rather than first extracting domain behavior from Electron
+files.
+
+### Intentional Deferrals
+
+The following areas remain valid future cleanup, but are not blockers for this
+upgrade:
+
+- `src/library/renderer/tree/ariaTree.ts`, `docMeta.ts`, and `stats.ts` are
+  still large renderer files. They should be split only around clear DOM/view
+  responsibilities, not rewritten just to reduce line counts.
+- `renderState` still exists for DOM/session state. It should continue to shrink
+  when a field has an obvious typed owner, but removing it entirely is not a
+  useful goal by itself.
+- A browser/web portal target still needs explicit storage, runtime, and backend
+  adapters. The desktop code now leaves that path open; it does not implement
+  those adapters.
+- ESLint is still not a reliable gate until the project has a compatible config
+  and the broad existing renderer/preload style debt is handled separately.
+
 ## Acceptance Criteria
 
 The architecture upgrade is successful when:
 
-- `src/main.ts` is a composition root rather than a business-logic container;
-- codebook state has a single explicit owner;
-- metadata mutation is understandable as domain behavior plus application
-  orchestration;
-- the R backend is behind a clear app-facing contract;
-- renderer code no longer depends on raw Electron IPC;
-- preload scripts are narrow bridges;
-- file and storage behavior lives behind host/storage services;
-- Electron-specific code is isolated to host, preload, IPC, or shell modules;
-- the current desktop app behavior still works;
-- a future web portal can be designed by adding host/storage/runtime adapters,
-  not by moving domain logic out of Electron-bound files.
+- `src/main.ts` is a composition root rather than a business-logic container.
+  **Status: met.**
+- Codebook state has an explicit application owner and mutation path.
+  **Status: met for the current desktop architecture.**
+- Metadata mutation is understandable as domain behavior plus application
+  orchestration. **Status: met.**
+- The R backend is behind a clear app-facing contract. **Status: met for the
+  desktop backend surface.**
+- Renderer code no longer depends on raw Electron IPC. **Status: met through
+  transport wrappers and preload bridges.**
+- Preload scripts are narrow bridges. **Status: met enough for this pass; keep
+  future additions bridge-only.**
+- File and storage behavior lives behind host/storage services. **Status: met
+  for Electron file paths; browser storage remains a future adapter.**
+- Electron-specific code is isolated to host, preload, IPC, or shell modules.
+  **Status: met and checked by `npm run architecture:report`.**
+- The current desktop app behavior still works. **Status: met by build, tests,
+  architecture checks, i18n checks, and ESS smoke loading.**
+- A future web portal can be designed by adding host/storage/runtime adapters,
+  not by moving domain logic out of Electron-bound files. **Status: met as an
+  architecture foundation, not as a portal implementation.**
 
 ## Verification Checklist
 
@@ -818,10 +880,16 @@ When i18n or UI text changes:
 npm run i18n:check
 ```
 
-When Electron behavior changes, also smoke-test:
+When Electron behavior changes, also smoke-test loading the ESS fixture:
 
 ```bash
 npm run smoke:load-test
+```
+
+Run the roundtrip smoke only when the slice touches mutation, export, save,
+shadow XML, backend write, or other codebook-write paths:
+
+```bash
 ./node_modules/.bin/electron scripts/smoke-roundtrip-codebook.js /Users/dusadrian/_ESS9RO_v2.xml
 ```
 
