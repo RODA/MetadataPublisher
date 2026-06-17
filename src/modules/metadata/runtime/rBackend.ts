@@ -1,7 +1,7 @@
 import type { Backend } from '../../backend';
 import type { BackendRunResult } from '../../backend/types';
 import { escapeForR } from '../../backend/rUtils';
-import type { DDIBundle, JsonValue } from '../dditree.types';
+import type { DDIBundle } from '../dditree.types';
 import * as Types from '../codebook.types';
 
 export type LoadedDatasetReloader = (backend: Backend) => Promise<boolean>;
@@ -378,102 +378,4 @@ export const updateVariableDocState = async (
         const message = err instanceof Error ? err.message : String(err);
         return { ok: false, error: message };
     }
-};
-
-export const applyCodebookCommand: Types.ApplyCodebookCommand = async (backend, cmdJson) => {
-    const ready = await ensureBackendReadyNoUi(backend);
-    if (!ready) return { ok: false, error: 'backend-not-ready', updated: null };
-
-    try {
-        const payload = escapeForR(cmdJson);
-        await runOrThrowNoUi(backend, `apply_cmd("${payload}")`, { returnValue: false });
-        const normalized = await runOrThrowNoUi(backend, 'normalize_codebook(codeBook)');
-
-        return {
-            ok: true,
-            updated: normalized as JsonValue
-        };
-    }
-    catch (err) {
-        const message = err instanceof Error ? err.message : String(err);
-        return { ok: false, error: message, updated: null };
-    }
-};
-
-export const applyVariableDocCommand = async (
-    backend: Backend,
-    name: string,
-    cmdJson: string
-): Promise<{ ok: boolean; error?: string; updated?: JsonValue | null }> => {
-    const ready = await ensureBackendReadyNoUi(backend);
-    if (!ready) return { ok: false, error: 'backend-not-ready', updated: null };
-
-    try {
-        const payload = escapeForR(cmdJson);
-        const v = escapeForR(name);
-        await runOrThrowNoUi(
-            backend,
-            `apply_variable_doc_cmd("${v}", "${payload}")`,
-            { returnValue: false }
-        );
-        const normalized = await runOrThrowNoUi(backend, 'normalize_codebook(codeBook)');
-
-        return {
-            ok: true,
-            updated: normalized as JsonValue
-        };
-    }
-    catch (err) {
-        const message = err instanceof Error ? err.message : String(err);
-        return { ok: false, error: message, updated: null };
-    }
-};
-
-export const applyVariableDocCommandToFragmentB64 = async (
-    backend: Backend,
-    name: string,
-    varB64: string,
-    xmlns: string,
-    cmdJson: string
-): Promise<{ ok: boolean; error?: string; varB64?: string }> => {
-    const ready = await ensureBackendReadyNoUi(backend);
-    if (!ready) return { ok: false, error: 'backend-not-ready' };
-
-    try {
-        const n = escapeForR(name || '');
-        const v = escapeForR(varB64 || '');
-        const ns = escapeForR(xmlns || '');
-        const c = escapeForR(cmdJson || '');
-        const result = await runOrThrowNoUi(
-            backend,
-            `apply_variable_doc_cmd_to_fragment_b64("${n}", "${v}", "${ns}", "${c}")`
-        );
-
-        if (!result || typeof result !== 'object') {
-            return { ok: false, error: 'invalid-response' };
-        }
-
-        const obj = result as any;
-        const out = typeof obj.var_b64 === 'string' ? obj.var_b64 : '';
-
-        if (!out) {
-            return { ok: false, error: 'missing-var' };
-        }
-
-        return {
-            ok: true,
-            varB64: out
-        };
-    }
-    catch (err) {
-        const message = err instanceof Error ? err.message : String(err);
-        return { ok: false, error: message };
-    }
-};
-
-export const persistVarHashesJsonVoid = async (
-    _backend: Backend,
-    _hashesJson: string
-): Promise<{ ok: boolean }> => {
-    return { ok: true };
 };

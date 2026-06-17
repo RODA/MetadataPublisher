@@ -78,10 +78,6 @@ export const describeVariableStats = backendActions.describeVariableStats;
 export const updateVariableMeta = backendActions.updateVariableMeta;
 export const updateVariableCategories = backendActions.updateVariableCategories;
 export const updateVariableDocState = backendActions.updateVariableDocState;
-export const applyCodebookCommand = backendActions.applyCodebookCommand;
-export const applyVariableDocCommand = backendActions.applyVariableDocCommand;
-export const applyVariableDocCommandToFragmentB64 = backendActions.applyVariableDocCommandToFragmentB64;
-export const persistVarHashesJsonVoid = backendActions.persistVarHashesJsonVoid;
 
 const exportActions = createCodebookExportActions({
     listVariableNames,

@@ -1,4 +1,3 @@
-import type { Backend } from '../../backend';
 import * as Types from '../codebook.types';
 import * as metadataRBackend from '../runtime/rBackend';
 
@@ -80,45 +79,7 @@ export const createCodebookBackendActions = (deps: CodebookBackendActionsDeps) =
         );
     };
 
-    const applyCodebookCommand: Types.ApplyCodebookCommand = (backend, cmdJson) => {
-        return metadataRBackend.applyCodebookCommand(backend, cmdJson);
-    };
-
-    const applyVariableDocCommand = (
-        backend: Backend,
-        name: string,
-        cmdJson: string
-    ) => {
-        return metadataRBackend.applyVariableDocCommand(backend, name, cmdJson);
-    };
-
-    const applyVariableDocCommandToFragmentB64 = (
-        backend: Backend,
-        name: string,
-        varB64: string,
-        xmlns: string,
-        cmdJson: string
-    ) => {
-        return metadataRBackend.applyVariableDocCommandToFragmentB64(
-            backend,
-            name,
-            varB64,
-            xmlns,
-            cmdJson
-        );
-    };
-
-    const persistVarHashesJsonVoid = (
-        backend: Backend,
-        hashesJson: string
-    ) => {
-        return metadataRBackend.persistVarHashesJsonVoid(backend, hashesJson);
-    };
-
     return {
-        applyCodebookCommand,
-        applyVariableDocCommand,
-        applyVariableDocCommandToFragmentB64,
         describeVariable,
         describeVariableStats,
         getVariableMetadataBatch,
@@ -126,7 +87,6 @@ export const createCodebookBackendActions = (deps: CodebookBackendActionsDeps) =
         listVariableMetadata,
         listVariableNames,
         loadDDIBundle,
-        persistVarHashesJsonVoid,
         updateVariableCategories,
         updateVariableDocState,
         updateVariableMeta,

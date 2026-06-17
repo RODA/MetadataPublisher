@@ -84,10 +84,6 @@ export type GetVariableMetadataBatch = (backend: Backend, names: string[]) => Pr
 export type GetVariableMetadataOne = (backend: Backend, name: string) => Promise<unknown | null>;
 export type DescribeVariable = (backend: Backend, name: string, weightVariableName?: string) => Promise<unknown | null>;
 export type DescribeVariableStats = (backend: Backend, name: string, weightVariableName?: string) => Promise<unknown | null>;
-export type ApplyCodebookCommand = (
-    backend: Backend,
-    cmdJson: string
-) => Promise<{ ok: boolean; error?: string; updated?: JsonValue | null }>;
 
 export type UpdateVariableMeta = (
     backend: Backend,
