@@ -12,6 +12,15 @@ import { I18N_BASE } from '../constants';
 import { applyDatasetToolbarState, hideDatasetView } from '../dataset';
 import { setDatasetLoadingHandler } from '../datasetLoading';
 import {
+  clearMetaContent,
+  getDocArea,
+  getMetaArea,
+  getMetaContent,
+  hasMetadataPanel,
+  setMetadataPanelVisible,
+  setRendererPanelRefs,
+} from '../panelRefs';
+import {
   getRendererDatasetSelectedVariable,
   getRendererDatasetSelectionKind,
   getRendererVariableMetadataCache,
@@ -179,9 +188,12 @@ export const initTree: InitTree = () => {
     }, true);
   }
 
-  renderState.metaArea = document.querySelector('.metadata-area') as HTMLElement | null;
   const contentArea = document.querySelector('.content') as HTMLElement | null;
-  renderState.metaContent = document.querySelector('.meta-content') as HTMLElement | null;
+  setRendererPanelRefs({
+    metaArea: document.querySelector('.metadata-area') as HTMLElement | null,
+    metaContent: document.querySelector('.meta-content') as HTMLElement | null,
+    docArea: document.getElementById('docArea') as HTMLElement | null,
+  });
   let lastTreeData: TreeNode | null = null;
   setDatasetLoadingHandler((visible: boolean) => {
     if (visible) cover.addCover(i18n.t('page.metadata.reading'));
@@ -189,9 +201,8 @@ export const initTree: InitTree = () => {
   });
   setLabelsArea(document.getElementById('labelsArea') as HTMLElement | null);
   setStatsArea(document.getElementById('statsArea') as HTMLElement | null);
-  renderState.docArea = document.getElementById('docArea') as HTMLElement | null;
   const statsAreaEl = getStatsArea();
-  const docAreaEl = renderState.docArea;
+  const docAreaEl = getDocArea();
   if (statsAreaEl && docAreaEl) {
     // Default: Statistics view active in bottom pane
     statsAreaEl.classList.add('is-active');
@@ -1422,7 +1433,7 @@ export const initTree: InitTree = () => {
 
   const dispatchFileLoad = async (files: FileList | null | undefined, event?: DragEvent) => {
     // If metadata is already present, ignore drops (drop-area is hidden)
-    if (renderState.metaArea && renderState.metaArea.classList.contains('has-metadata')) return;
+    if (hasMetadataPanel()) return;
 
     // 1) Prefer a file:// URI from the drag payload (works even when File.path is missing)
     const uriList = event?.dataTransfer?.getData('text/uri-list') || event?.dataTransfer?.getData('text/plain');
@@ -1537,10 +1548,10 @@ export const initTree: InitTree = () => {
       keys: typeof state.lastPayload === 'object' && state.lastPayload ? Object.keys(state.lastPayload as any) : '(not object)',
     });
     if (!treeRoot) {
-      if (renderState.metaArea) renderState.metaArea.classList.remove('has-metadata');
+      setMetadataPanelVisible(false);
       return;
     }
-    if (renderState.metaArea) { renderState.metaArea.classList.add('has-metadata'); }
+    setMetadataPanelVisible(true);
     // Inspect root flag to determine if dataset is missing
     try {
       const flag = (treeRoot as any)?.dataset_missing;
@@ -1841,12 +1852,12 @@ export const initTree: InitTree = () => {
       state.selectedPath = [];
       state.datasetMissing = false;
       setRendererDatasetMissing(false);
-      if (renderState.metaContent) renderState.metaContent.innerHTML = '';
+      clearMetaContent();
       const variableAreaEl = document.getElementById('variableArea') as HTMLElement | null;
       if (variableAreaEl) variableAreaEl.innerHTML = '';
       const statsAreaEl = document.getElementById('statsArea') as HTMLElement | null;
       if (statsAreaEl) statsAreaEl.innerHTML = '';
-      if (renderState.metaArea) { renderState.metaArea.classList.remove('has-metadata'); }
+      setMetadataPanelVisible(false);
       const contentArea = document.querySelector('.content') as HTMLElement | null;
       hideDatasetView();
       renderLabelsArea(null, undefined);
@@ -1855,9 +1866,10 @@ export const initTree: InitTree = () => {
       resetDocLayout();
       setDocSelectedElementName(null);
       setDocSelectedPath(null);
-      if (renderState.docArea) {
-        renderState.docArea.innerHTML = '';
-        renderState.docArea.classList.remove('is-active');
+      const docArea = getDocArea();
+      if (docArea) {
+        docArea.innerHTML = '';
+        docArea.classList.remove('is-active');
         try { renderDocPlaceholder(); } catch {}
       }
       getStatsArea()?.classList.add('is-active');
@@ -2699,7 +2711,9 @@ export const initTree: InitTree = () => {
   });
 
   function renderMetadataImpl() {
-    if (!renderState.metaArea || !renderState.metaContent || !controlsSlot) return;
+    const metaArea = getMetaArea();
+    const metaContent = getMetaContent();
+    if (!metaArea || !metaContent || !controlsSlot) return;
     if (!state.treeRoot || !state.selectedId) return;
 
     const keyPath = state.selectedPath.length ? [...state.selectedPath] : idToPath(state.selectedId);
@@ -2711,8 +2725,8 @@ export const initTree: InitTree = () => {
     if (!node) return;
     if (renderState.AVOID_DATA_DSCR && isDataDscrName(node.name)) return;
 
-    const prevScroll = renderState.metaContent ? renderState.metaContent.scrollTop : 0;
-    renderState.metaContent.innerHTML = '';
+    const prevScroll = metaContent.scrollTop;
+    metaContent.innerHTML = '';
     controlsSlot.innerHTML = '';
 
     const pathKey = namePath.join('/');
@@ -3135,7 +3149,7 @@ export const initTree: InitTree = () => {
       leaf.appendChild(topPane);
       leaf.appendChild(splitter);
       leaf.appendChild(bottom);
-      renderState.metaContent.appendChild(leaf);
+      metaContent.appendChild(leaf);
       // Now that topPane exists, place the title at the top of it
       topPane.appendChild(title);
       leafTop = topPane;
@@ -3508,7 +3522,7 @@ export const initTree: InitTree = () => {
       if (leafTop) {
         leafTop.appendChild(controls);
       } else {
-        renderState.metaContent.appendChild(controls);
+        metaContent.appendChild(controls);
       }
 
       if (renderState.pendingMetaLeafScroll !== null) {
@@ -3519,10 +3533,10 @@ export const initTree: InitTree = () => {
           } catch {}
         });
         renderState.pendingMetaLeafScroll = null;
-      } else if (prevScroll && renderState.metaContent) {
+      } else if (prevScroll) {
         // Preserve general metadata scroll when possible
         window.requestAnimationFrame(() => {
-          try { renderState.metaContent!.scrollTop = prevScroll; } catch {}
+          try { metaContent.scrollTop = prevScroll; } catch {}
         });
       }
 
@@ -3532,7 +3546,7 @@ export const initTree: InitTree = () => {
   }
 
   function renderMetadata() {
-    if (!renderState.metaArea || !renderState.metaContent || !controlsSlot) {
+    if (!getMetaArea() || !getMetaContent() || !controlsSlot) {
       cancelPendingMetadataRender();
       releaseMetadataCover();
       return;
