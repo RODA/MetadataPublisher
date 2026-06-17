@@ -12,6 +12,7 @@ import * as utils from '../utils';
 import { I18N_BASE } from './constants';
 import { renderState } from './state';
 import { coms } from '../../modules/coms';
+import { shouldSuppressCommit } from './rendererStore';
 import {
   isValueWithinRange,
   normalizeNumericRange,
@@ -271,12 +272,12 @@ export const renderLabelsArea: RenderLabelsArea = (
     });
     valueInput.addEventListener('change', () => {
       syncRowMissingState(tr);
-      if (Date.now() < (renderState as any).suppressCommitUntil) return;
+      if (shouldSuppressCommit()) return;
       scheduleApply();
     });
     valueInput.addEventListener('blur', () => {
       syncRowMissingState(tr);
-      if (Date.now() < (renderState as any).suppressCommitUntil) return;
+      if (shouldSuppressCommit()) return;
       scheduleApply();
     });
     valueCell.appendChild(valueInput);
@@ -290,11 +291,11 @@ export const renderLabelsArea: RenderLabelsArea = (
     labelInput.className = 'ds-labels-table__input';
     labelInput.addEventListener('input', () => scheduleDocPatch(40));
     labelInput.addEventListener('change', () => {
-      if (Date.now() < (renderState as any).suppressCommitUntil) return;
+      if (shouldSuppressCommit()) return;
       scheduleApply();
     });
     labelInput.addEventListener('blur', () => {
-      if (Date.now() < (renderState as any).suppressCommitUntil) return;
+      if (shouldSuppressCommit()) return;
       scheduleApply();
     });
     labelCell.appendChild(labelInput);

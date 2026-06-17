@@ -12,6 +12,7 @@ import { getDocSelectedElementName, isDocTabActive } from '../docTree';
 import { renderDocMeta } from '../docMeta';
 import { renderLabelsArea } from '../labels';
 import { renderState } from '../state';
+import { shouldSuppressCommit } from '../rendererStore';
 import { loadVariableDetails } from '../stats';
 import { updateDocAddButtons } from './toolbar';
 import type { DatasetTreeUiState, TreeNode, TreeUiSnapshot, VariableMeta } from './tree.types';
@@ -554,7 +555,7 @@ export function mountAriaTree(
             };
             labelInput.addEventListener('input', () => scheduleDocPatch());
             const apply = async () => {
-              if (Date.now() < (renderState as any).suppressCommitUntil) return;
+              if (shouldSuppressCommit()) return;
               const next = String(labelInput.value ?? '').trim();
               if (next === String(prev ?? '').trim()) return;
               const r = await applyVarPatch(originalName, { label: next });
@@ -643,7 +644,7 @@ export function mountAriaTree(
               input.addEventListener('input', () => scheduleDocPatch());
             }
             const apply = async () => {
-              if (Date.now() < (renderState as any).suppressCommitUntil) return;
+              if (shouldSuppressCommit()) return;
               const raw = String(input.value ?? '').trim();
               const patch: Record<string, unknown> = {};
               patch[key] = raw === '' ? '' : Number(raw);
@@ -688,7 +689,7 @@ export function mountAriaTree(
             };
             nameInput.addEventListener('input', () => scheduleDocPatch());
             const apply = async () => {
-              if (Date.now() < (renderState as any).suppressCommitUntil) return;
+              if (shouldSuppressCommit()) return;
               const next = String(nameInput.value ?? '').trim();
               if (!next || next === originalName) return;
               const r = await applyVarPatch(originalName, { name: next });

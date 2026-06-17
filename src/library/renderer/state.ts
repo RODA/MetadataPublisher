@@ -73,8 +73,4 @@ export const renderState = {
   // When Documentation refreshes the current variable (e.g. after an edit),
   // preserve scroll positions across re-render so the UI doesn't jump to top.
   pendingDocScrollRestore: null as null | { top: number; desc: number; right: number; tree: number },
-  enterCommitListenerInstalled: false,
-  // When user presses Escape to cancel an edit, we blur without committing.
-  // Handlers should skip commit while now < suppressCommitUntil.
-  suppressCommitUntil: 0,
 };

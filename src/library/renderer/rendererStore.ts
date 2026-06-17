@@ -2,14 +2,18 @@ import { FONT_SCALE_DEFAULT } from './constants';
 
 type RendererState = {
   datasetMissing: boolean;
+  enterCommitListenerInstalled: boolean;
   fontScale: number;
+  suppressCommitUntil: number;
 };
 
 type RendererStateListener = (state: Readonly<RendererState>) => void;
 
 const createInitialState = (): RendererState => ({
   datasetMissing: false,
+  enterCommitListenerInstalled: false,
   fontScale: FONT_SCALE_DEFAULT,
+  suppressCommitUntil: 0,
 });
 
 class RendererStore {
@@ -45,4 +49,21 @@ export const isRendererDatasetMissing = (): boolean => rendererStore.getState().
 
 export const setRendererDatasetMissing = (datasetMissing: boolean): void => {
   rendererStore.update({ datasetMissing });
+};
+
+export const isEnterCommitListenerInstalled = (): boolean => {
+  return rendererStore.getState().enterCommitListenerInstalled;
+};
+
+export const markEnterCommitListenerInstalled = (): void => {
+  rendererStore.update({ enterCommitListenerInstalled: true });
+};
+
+export const suppressCommitFor = (durationMs: number): void => {
+  const safeDuration = Number.isFinite(durationMs) ? Math.max(0, durationMs) : 0;
+  rendererStore.update({ suppressCommitUntil: Date.now() + safeDuration });
+};
+
+export const shouldSuppressCommit = (): boolean => {
+  return Date.now() < rendererStore.getState().suppressCommitUntil;
 };

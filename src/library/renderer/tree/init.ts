@@ -9,7 +9,12 @@ import type * as DocTreeTypes from '../docTree.types';
 import * as utils from '../../utils';
 import { I18N_BASE } from '../constants';
 import { applyDatasetToolbarState, hideDatasetView } from '../dataset';
-import { setRendererDatasetMissing } from '../rendererStore';
+import {
+  isEnterCommitListenerInstalled,
+  markEnterCommitListenerInstalled,
+  setRendererDatasetMissing,
+  suppressCommitFor,
+} from '../rendererStore';
 import {
   applyFontScale,
   ensureDocLayout,
@@ -84,8 +89,8 @@ export const initTree: InitTree = () => {
 
   // Global UX: Enter commits the current edit (blur), Shift+Enter inserts a newline in textareas.
   // This mirrors spreadsheet-like behavior and reduces accidental multi-line content.
-  if (!renderState.enterCommitListenerInstalled) {
-    renderState.enterCommitListenerInstalled = true;
+  if (!isEnterCommitListenerInstalled()) {
+    markEnterCommitListenerInstalled();
     // Track "value at focus" so Escape can revert edits before blurring.
     document.addEventListener('focusin', (e: FocusEvent) => {
       try {
@@ -123,7 +128,7 @@ export const initTree: InitTree = () => {
           e.preventDefault();
           e.stopPropagation();
           // Skip commit on the resulting blur/change.
-          renderState.suppressCommitUntil = Date.now() + 250;
+          suppressCommitFor(250);
           // Revert to value at focus, if captured.
           try {
             const prev = (el as any).dataset?.mpEscValue;

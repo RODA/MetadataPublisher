@@ -14,7 +14,7 @@ import { docIdxPathToRelXpath, formatDocTreeNodeLabel, getCurrentDocTreeRoot, ge
 import { coms } from '../../modules/coms';
 import { renderLabelsArea } from './labels';
 import { extractVariableCategoriesFromVarXml } from './varXml';
-import { isRendererDatasetMissing } from './rendererStore';
+import { isRendererDatasetMissing, shouldSuppressCommit } from './rendererStore';
 
 export const renderDocMeta: RenderDocMeta = (elementName) => {
   if (!renderState.docMetaContext) return;
@@ -503,7 +503,7 @@ export const renderDocMeta: RenderDocMeta = (elementName) => {
       });
     }
     if (!isComputedContentReadOnly) input.addEventListener('change', async () => {
-      if (Date.now() < (renderState as any).suppressCommitUntil) return;
+      if (shouldSuppressCommit()) return;
       persistContent();
       persistHeight();
       const xp = editorXpath;
@@ -544,7 +544,7 @@ export const renderDocMeta: RenderDocMeta = (elementName) => {
       persistUiState();
     });
     if (!isComputedContentReadOnly) input.addEventListener('blur', async () => {
-      if (Date.now() < (renderState as any).suppressCommitUntil) return;
+      if (shouldSuppressCommit()) return;
       persistContent();
       persistHeight();
       const xp = editorXpath;
