@@ -11,7 +11,7 @@ import {
 import * as utils from '../utils';
 import { I18N_BASE } from './constants';
 import { coms } from '../../modules/coms';
-import { shouldSuppressCommit } from './rendererStore';
+import { shouldSuppressCommit } from './commitControlState';
 import {
   isValueWithinRange,
   normalizeNumericRange,

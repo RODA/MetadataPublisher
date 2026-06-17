@@ -21,8 +21,8 @@ import {
   setLastRendererDatasetSelectedVariable,
   setRendererDatasetSelectedVariable,
   setRendererDatasetSelectionKind,
-  shouldSuppressCommit,
 } from '../rendererStore';
+import { shouldSuppressCommit } from '../commitControlState';
 import {
   getRendererVariableMetadataCache,
   getRendererVariableNamesCache,

@@ -22,14 +22,16 @@ import {
 import {
   getRendererDatasetSelectedVariable,
   getRendererDatasetSelectionKind,
-  isEnterCommitListenerInstalled,
-  markEnterCommitListenerInstalled,
   setLastRendererDatasetSelectedVariable,
   setRendererDatasetSelectedVariable,
   setRendererDatasetSelectionKind,
   setRendererDatasetMissing,
-  suppressCommitFor,
 } from '../rendererStore';
+import {
+  isEnterCommitListenerInstalled,
+  markEnterCommitListenerInstalled,
+  suppressCommitFor,
+} from '../commitControlState';
 import {
   getRendererVariableMetadataCache,
   getRendererVariablePrefetchPromise,
