@@ -715,7 +715,6 @@ export const loadVariableDetails: LoadVariableDetails = async (varName, opts) =>
     }
     renderStatsArea(varName, statsDetails);
   } catch (error) {
-    // console.error('[Dataset] Failed to load categories for variable:', varName, error);
     if (nonce !== renderState.variableDetailsNonce) return;
     if (!statsOnly) renderLabelsArea(varName, undefined, { error: true });
     renderStatsArea(varName, null, { error: true });

@@ -1,5 +1,6 @@
 import type { IpcMain } from 'electron';
 import type { Backend } from '../../modules/backend';
+import { createLogger } from '../../library/logger';
 import { IpcInvoke } from '../../transport/ipcRoutes';
 import * as cdb from '../../modules/metadata/codebook';
 import * as cdbact from '../../modules/metadata/codebookActions';
@@ -8,6 +9,8 @@ import {
     deriveVarSignalsFromVarXmlJs,
 } from '../../modules/metadata/mutations/codebookMutations';
 import { prefixXmlFragment } from '../../modules/metadata/fragments/shadowXml';
+
+const logger = createLogger('host:ipc:variable-xml');
 
 type VarXmlFragment = {
     xml: string;
@@ -61,13 +64,11 @@ export const registerVariableXmlCommandIpc = (options: RegisterVariableXmlComman
             }
             const finalRes = applyCommandToVarXmlJs(currentXml, payload);
             if (!finalRes.ok || typeof finalRes.xml !== 'string') {
-                try {
-                    console.error('[doc-fragment] applyCommandToVarXmlJs failed', {
-                        variable: name,
-                        error: finalRes.error,
-                        cmd: payload,
-                    });
-                } catch {}
+                logger.error('apply variable XML command failed', {
+                    variable: name,
+                    error: finalRes.error,
+                    command: payload,
+                });
                 return { ok: false, reason: 'apply-failed', error: finalRes.error };
             }
 
@@ -95,7 +96,7 @@ export const registerVariableXmlCommandIpc = (options: RegisterVariableXmlComman
             invalidateForeignDataDscrCache();
             return { ok: true, xml: outPrefixed };
         } catch (e) {
-            try { console.error('[codebook] apply variable doc command failed', e); } catch {}
+            logger.error('apply variable doc command failed', { error: e });
             return { ok: false, reason: 'apply-failed', error: String((e as any)?.message ?? e) };
         }
     });

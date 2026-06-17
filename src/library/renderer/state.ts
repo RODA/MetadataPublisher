@@ -18,7 +18,6 @@ export const renderState = {
   docTreesByVariable: {} as Record<string, DocTreeTypes.DocTreeNode>,
   docLayoutInitialized: false,
   FULL_PATH_RENDERING: false,
-  DEBUG_LABELS: false,
   AVOID_DATA_DSCR: true,
   labelsArea: null as HTMLElement | null,
   statsArea: null as HTMLElement | null,

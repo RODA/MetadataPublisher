@@ -1,9 +1,12 @@
 import type { IpcMain } from 'electron';
 import { IpcInvoke } from '../../transport/ipcRoutes';
+import { createLogger } from '../../library/logger';
 import * as cdb from '../../modules/metadata/codebook';
 import * as cdbact from '../../modules/metadata/codebookActions';
 import { applyCodebookCommandJs } from '../../modules/metadata/mutations/codebookMutations';
 import * as hostView from './codebookHostView';
+
+const logger = createLogger('host:ipc:codebook');
 
 export type ApplyCodebookMutation = (payload: string) => {
     ok: boolean;
@@ -47,7 +50,7 @@ export const registerCodebookCoreIpc = (options: RegisterCodebookCoreIpcOptions)
         try {
             return applyCodebookMutation(payload);
         } catch (e) {
-            try { console.error('[codebook] apply command failed', { error: e, payload }); } catch {}
+            logger.error('apply codebook command failed', { error: e, payload });
             return { ok: false, reason: 'apply-failed', error: String((e as any)?.message ?? e) };
         }
     });

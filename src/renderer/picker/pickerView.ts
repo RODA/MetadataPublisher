@@ -1,4 +1,5 @@
 import i18n from '../../i18n';
+import { createLogger } from '../../library/logger';
 import * as utils from '../../library/utils';
 import * as pickerBridge from './pickerBridge';
 import { loadPickerInitialData } from './pickerData';
@@ -26,6 +27,7 @@ import type {
 } from './pickerTypes';
 
 let I18N_BASE = __dirname;
+const logger = createLogger('renderer:picker');
 
 export const setPickerI18nBase = (i18nBase: string) => {
   I18N_BASE = i18nBase;
@@ -101,7 +103,15 @@ export const initPickerView = () => {
   const scopeMountsReady = scopeTitleMount && scopeDescriptionMount && scopeAttributesMount && scopeExamplesMount;
 
   if (!api || !searchInput || !resultsEl || !detailEl || !detailEmptyEl || !recommendedVisual || !insertBtn || !scopeMountsReady) {
-    console.error('Picker bootstrap failed: missing API or DOM');
+    logger.error('picker bootstrap failed: missing API or DOM', {
+      hasApi: !!api,
+      hasSearchInput: !!searchInput,
+      hasResults: !!resultsEl,
+      hasDetail: !!detailEl,
+      hasRecommended: !!recommendedVisual,
+      hasInsertButton: !!insertBtn,
+      hasScopeMounts: !!scopeMountsReady,
+    });
     return;
   }
 
@@ -346,7 +356,6 @@ export const initPickerView = () => {
     }
 
     contentToggleEl = null;
-    // try { console.log('[Picker] renderDetail includeContent init', includeContent, 'entry.value', (entry as any)?.value); } catch {}
     if (!entry) {
       detailEl.innerHTML = '';
       detailEmptyEl.classList.remove('hidden');
@@ -531,7 +540,6 @@ export const initPickerView = () => {
     });
     const contentTogglePlaceholder = detailEl.querySelector('#contentToggle') as HTMLElement | null;
     if (contentTogglePlaceholder) {
-      // try { console.log('[Picker] content toggle placeholder found'); } catch {}
       const cb = utils.makeCheckbox(includeContent);
       cb.id = 'contentToggle';
       cb.setAttribute('aria-checked', includeContent ? 'true' : 'false');
@@ -539,7 +547,6 @@ export const initPickerView = () => {
       cb.classList.add('picker__attr-check');
       const sync = () => {
         includeContent = cb.getAttribute('aria-checked') === 'true';
-        // try { console.log('[Picker] content toggle sync ->', includeContent); } catch {}
       };
       cb.addEventListener('click', () => {
         const isChecked = cb.getAttribute('aria-checked') === 'true';
@@ -563,8 +570,6 @@ export const initPickerView = () => {
           cb.click();
         });
       }
-    } else {
-      // try { console.warn('[Picker] contentToggle placeholder not found'); } catch {}
     }
 
     // Ensure path display reflects any default/selected tree path
@@ -709,7 +714,7 @@ export const initPickerView = () => {
         : res;
       renderResults(filtered);
     } catch (err) {
-      console.error(err);
+      logger.error('picker search failed', { error: err, query });
       resultsEl.innerHTML = '<div class="picker__empty" data-i18n="picker.searchFailed"></div>';
       try { i18n.translateDocument(resultsEl as unknown as Document, I18N_BASE); } catch {}
     }
@@ -766,7 +771,12 @@ export const initPickerView = () => {
         const leftovers = orderedAttrs.filter((a) => !orderedSet.has(a));
         orderedAttrs = ordered.concat(leftovers);
       }
-      try { console.log('[Picker] insert click includeContent', includeContent, 'aria', aria, 'ordered attrs', orderedAttrs, 'allowExisting', allowExisting); } catch {}
+      logger.debug('insert clicked', {
+        includeContent,
+        aria,
+        orderedAttributes: orderedAttrs,
+        allowExisting,
+      });
 
       if (isDocContext) {
         // Documentation mode: mutate per-variable documentation tree in main window, not the global codebook

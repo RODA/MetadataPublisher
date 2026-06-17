@@ -129,6 +129,27 @@ src/transport/ipcContracts.ts
 The architecture boundary report confirms there are no Electron imports outside
 approved host, transport, preload, and shell paths.
 
+### 6. Runtime diagnostics use scoped structured logging
+
+Application diagnostics now route through:
+
+```text
+src/library/logger.ts
+```
+
+Log records are JSON lines with `time`, `level`, `scope`, `message`, and
+optional `details`. Warnings and errors remain visible by default. Info and
+debug logs are quiet unless enabled with environment variables, for example:
+
+```bash
+MP_LOG_SCOPES=metadata:timing,renderer:labels npm start
+MP_LOG_LEVEL=debug npm start
+```
+
+Useful scopes include `backend:r`, `host:ipc:*`, `host:dropped-file`,
+`metadata:*`, `renderer:codebook`, `renderer:drop`, `renderer:labels`,
+`renderer:picker`, and `renderer:tree`.
+
 ## What Remains By Design
 
 ### Renderer files are still large

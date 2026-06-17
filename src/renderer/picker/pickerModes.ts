@@ -1,5 +1,8 @@
+import { createLogger } from '../../library/logger';
 import { normalizeAttr } from './pickerHelpers';
 import type { PickerElement } from './pickerTypes';
+
+const logger = createLogger('renderer:picker');
 
 type PickerModeContext = {
     pickerRoot: HTMLElement | null;
@@ -135,15 +138,13 @@ export const applyPickerOptions = async (payload: any, context: PickerModeContex
         if (elementName) {
             baseMeta = await context.getElement(elementName);
         }
-        try {
-            console.log('[Picker] attrs mode payload', {
-                elementName,
-                includeContent,
-                available,
-                selected,
-                payload,
-            });
-        } catch {}
+        logger.debug('attributes mode payload', {
+            elementName,
+            includeContent,
+            available,
+            selected,
+            payload,
+        });
         const entry: PickerElement = {
             name: elementName || 'Attributes',
             title: baseMeta?.title || elementName || '',

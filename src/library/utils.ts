@@ -408,7 +408,6 @@ export const writeDiagnosticFile: Types.WriteDiagnosticFile = async (dir, filena
     const cleanLabel = sanitizeFilename(filename) || `output-${timestamp}`;
     const dumpPath = path.join(dir, `${timestamp}-${cleanLabel}.json`);
     await fs.promises.writeFile(dumpPath, text, 'utf8');
-    // console.log('Saved output to', dumpPath);
     return dumpPath;
 };
 

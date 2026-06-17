@@ -1,7 +1,10 @@
 import type { App, Dialog } from 'electron';
 import * as fs from 'fs';
+import { createLogger } from '../../library/logger';
 
 export type StartupFailureReporter = (title: string, error: unknown) => void;
+
+const logger = createLogger('host:startup');
 
 export const createStartupFailureReporter = (dialog: Dialog): StartupFailureReporter => {
     return (title: string, error: unknown): void => {
@@ -10,9 +13,7 @@ export const createStartupFailureReporter = (dialog: Dialog): StartupFailureRepo
             : String(error);
         const message = `${title}\n\n${details}`;
 
-        try {
-            console.error(message);
-        } catch {}
+        logger.error('startup failure', { title, error });
 
         try {
             dialog.showErrorBox('MetadataPublisher startup error', message);

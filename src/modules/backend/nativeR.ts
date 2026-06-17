@@ -4,10 +4,13 @@ import { spawn, spawnSync } from 'child_process';
 import type { ChildProcess } from 'child_process';
 import * as readline from 'readline';
 import { i18n } from '../../i18n';
+import { createLogger } from '../../library/logger';
 import * as hostDialogs from '../../host/electron/codebookFileDialogs';
 import { R_HELPER_REQUIRED_FILES, resolveBundledRDir, resolveBundledRscriptPath } from '../appPaths';
 import type { Backend, BackendInitStatus, BackendRunOptions, BackendRunResult } from './types';
 import { parseRunResult } from './rUtils';
+
+const logger = createLogger('backend:r');
 
 class NativeWorkerInitError extends Error {
     public missingPackages: string[];
@@ -126,7 +129,7 @@ class NativeRWorker {
             const msg = chunk.toString();
             stderrBuf += msg;
             if (/^\s*$/.test(msg)) return;
-            console.error('[NativeR stderr]', msg.trim());
+            logger.warn('native R stderr', { stderr: msg.trim() });
         });
         proc.on('exit', (code: number | null, signal: NodeJS.Signals | null) => {
             if (this.proc !== proc) return;

@@ -1,4 +1,5 @@
 import { i18n } from '../../../i18n';
+import { createLogger } from '../../../library/logger';
 import {
     clearVarFragmentStore,
     clearVarXmlFragments,
@@ -18,6 +19,8 @@ import {
 import { dumpCodebookJson } from '../core/codebookDiagnostics';
 import { commitNewCodebookSession } from '../io/codebookSession';
 import * as hostView from '../../../host/electron/codebookHostView';
+
+const logger = createLogger('metadata:session');
 
 type CodebookSessionActionsDeps = {
     getWindow: () => hostView.CodebookHostWindow | null;
@@ -43,7 +46,7 @@ export const createCodebookSessionActions = (deps: CodebookSessionActionsDeps) =
             hostView.sendConsole(win, '[codebookActions] dumped loaded codebook to: ' + p);
             return p;
         } catch (err) {
-            try { console.error('[codebookActions] failed to dump loaded codebook', err); } catch {}
+            logger.error('failed to dump loaded codebook', { error: err });
             return null;
         }
     };

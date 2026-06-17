@@ -842,6 +842,9 @@ The architecture-upgrade pass is complete for the intended scope:
 - Metadata modules are no longer a flat 40-file directory.
 - Pure mutation, fragment access, dataDscr writing, and renderer store behavior
   have automated regression coverage.
+- App diagnostics use `src/library/logger.ts` for scoped JSON-line logging, with
+  warnings/errors visible by default and info/debug enabled through
+  `MP_LOG_SCOPES` or `MP_LOG_LEVEL`.
 - The current desktop behavior is verified by build, Node tests, architecture
   boundary checks, i18n checks, ESS load smoke, and roundtrip smoke when write
   paths are touched.

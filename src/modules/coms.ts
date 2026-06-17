@@ -2,6 +2,7 @@
 
 import { onMain, sendMain } from '../transport/appClient';
 import { IpcSend } from '../transport/ipcRoutes';
+import { createLogger } from '../library/logger';
 import type { Communications } from './coms.types';
 import { EventEmitter } from 'events';
 // import * as utils from '../library/utils';
@@ -9,6 +10,7 @@ import { EventEmitter } from 'events';
 
 
 const messenger = new EventEmitter();
+const logger = createLogger('coms');
 
 const ipcForwarders = new Map<string, () => void>();
 
@@ -89,7 +91,7 @@ export const coms = {
 // You can register listeners explicitly via coms.on(...) in each window.
 
 coms.on('consolog', (...args: unknown[]) => {
-    console.log(args[0]);
+    logger.info('console message', { message: args[0], args: args.slice(1) });
 });
 
 

@@ -1,7 +1,10 @@
 import type { BrowserWindow, IpcMain } from 'electron';
 import * as fs from 'fs';
 import { IpcInvoke } from '../../transport/ipcRoutes';
+import { createLogger } from '../../library/logger';
 import * as utils from '../../library/utils';
+
+const logger = createLogger('host:dropped-file');
 
 type SafeSend = (win: BrowserWindow | null, channel: string, ...args: any[]) => void;
 
@@ -37,7 +40,7 @@ export const registerDroppedFileIpc = (options: RegisterDroppedFileIpcOptions): 
         const payload = Buffer.isBuffer(data) ? data : Buffer.from(data);
         try {
             const cleanName = utils.sanitizeFilename(name) || 'text-file';
-            console.log("[Main] handling dropped file", cleanName);
+            logger.debug('handling dropped file', { fileName: cleanName, bytes: payload.byteLength });
             const msg = `${options.t('page.main.loader')} ${cleanName}`;
             options.getMainWindow()?.webContents.send('addCover', msg);
         } catch {}

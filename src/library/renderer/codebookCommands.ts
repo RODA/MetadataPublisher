@@ -1,6 +1,9 @@
 import { invokeTypedMain } from '../../transport/appClient';
+import { createLogger } from '../logger';
 import type { ApplyCodebookCommandResult } from '../../transport/ipcContracts';
 import { IpcInvoke } from '../../transport/ipcRoutes';
+
+const logger = createLogger('renderer:codebook');
 
 export type CodebookCommand = Record<string, unknown> | string;
 
@@ -14,13 +17,13 @@ export const applyCodebookCommand = async (
         if (res && typeof res === 'object' && 'ok' in res) {
             const result = res as ApplyCodebookCommandResult;
             if (!result.ok) {
-                try { console.error('[codebook] apply command failed', result); } catch {}
+                logger.error('apply codebook command failed', { result });
             }
             return result;
         }
         return { ok: false, reason: 'invalid-response' };
     } catch {
-        try { console.error('[codebook] apply command failed', { reason: 'apply-failed' }); } catch {}
+        logger.error('apply codebook command failed', { reason: 'apply-failed' });
         return { ok: false, reason: 'apply-failed' };
     }
 };
@@ -36,13 +39,13 @@ export const applyVariableDocCommand = async (
         if (res && typeof res === 'object' && 'ok' in res) {
             const result = res as ApplyCodebookCommandResult;
             if (!result.ok) {
-                try { console.error('[codebook] apply variable doc command failed', result); } catch {}
+                logger.error('apply variable doc command failed', { result });
             }
             return result;
         }
         return { ok: false, reason: 'invalid-response' };
     } catch {
-        try { console.error('[codebook] apply variable doc command failed', { reason: 'apply-failed' }); } catch {}
+        logger.error('apply variable doc command failed', { reason: 'apply-failed' });
         return { ok: false, reason: 'apply-failed' };
     }
 };

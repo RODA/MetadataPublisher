@@ -1,8 +1,11 @@
 import * as Types from './codebook.types';
+import { createLogger } from '../../library/logger';
 import type { VarXmlIndex } from './fragments/varXmlIndex';
 import { codebookStore } from './core/codebook.store';
 import type { CodebookImportSource } from './core/codebook.store';
 import { buildChildOrder, buildElementIndex, normalizeAttrName } from './core/codebookDdiIndex';
+
+const logger = createLogger('metadata:codebook');
 
 export const setLoadedCodebookSourcePath = (path: string | null) => {
     codebookStore.update({
@@ -283,7 +286,7 @@ const rebuildElementIndex = () => {
             ddielementIndex: null,
             ddiChildOrder: new Map()
         });
-        try { console.error('[Main] failed to build DDI element index', error); } catch {}
+        logger.error('failed to build DDI element index', { error });
     }
 };
 

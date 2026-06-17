@@ -6,6 +6,7 @@ import { coms, showMessage } from '../../../modules/coms';
 import { cover } from '../../../modules/cover';
 import type * as DocMetaTypes from '../docMeta.types';
 import type * as DocTreeTypes from '../docTree.types';
+import { createLogger } from '../../logger';
 import * as utils from '../../utils';
 import { I18N_BASE } from '../constants';
 import { applyDatasetToolbarState, hideDatasetView } from '../dataset';
@@ -75,6 +76,10 @@ import type {
   RawElements,
   TreeNode
 } from './tree.types';
+
+const dropLogger = createLogger('renderer:drop');
+const labelsLogger = createLogger('renderer:labels');
+const treeLogger = createLogger('renderer:tree');
 
 function normToTree(
   node: NormNode,
@@ -917,7 +922,12 @@ export const initTree: InitTree = () => {
 
   const reportOutOfSync = (reason: string, extra?: Record<string, unknown>) => {
     const msg = `Cannot apply change to R (out of sync): ${reason}`;
-    try { console.error(msg, { reason, selectedId: state.selectedId, selectedPath: state.selectedPath, ...extra }); } catch {}
+    treeLogger.error('cannot apply change to R because renderer state is out of sync', {
+      reason,
+      selectedId: state.selectedId,
+      selectedPath: state.selectedPath,
+      ...extra,
+    });
     try { showMessage('error', 'Out of Sync', msg); } catch {}
   };
 
@@ -1402,19 +1412,17 @@ export const initTree: InitTree = () => {
       const buffer = Buffer.from(await file.arrayBuffer());
       await invokeTypedMain(IpcInvoke.loadDroppedFile, file.name, buffer);
     } catch (error) {
-      console.error('[Drop] failed to send file to main', error);
+      dropLogger.error('failed to send dropped file to main process', { error, fileName: file.name });
     }
   };
 
   const dispatchFileLoad = async (files: FileList | null | undefined, event?: DragEvent) => {
     // If metadata is already present, ignore drops (drop-area is hidden)
     if (renderState.metaArea && renderState.metaArea.classList.contains('has-metadata')) return;
-    // console.log('[Drop] dispatchFileLoad called', files);
 
     // 1) Prefer a file:// URI from the drag payload (works even when File.path is missing)
     const uriList = event?.dataTransfer?.getData('text/uri-list') || event?.dataTransfer?.getData('text/plain');
     const uriPath = parseUriList(uriList);
-    // console.log('[Drop] uri-list payload', uriList, 'parsed path', uriPath);
     if (uriPath) {
       coms.sendTo('main', 'loadFile', uriPath);
       return;
@@ -1491,8 +1499,10 @@ export const initTree: InitTree = () => {
     event.preventDefault();
     dragDepth = 0;
     setDragHighlight(false);
-    console.log('[Drop] window drop', event.target, event.dataTransfer);
-    console.log('[Drop] drop types', event.dataTransfer?.types);
+    dropLogger.debug('window drop', {
+      target: event.target instanceof Element ? event.target.tagName : String(event.target),
+      types: event.dataTransfer ? Array.from(event.dataTransfer.types ?? []) : [],
+    });
     void dispatchFileLoad(event.dataTransfer?.files ?? null, event);
   });
 
@@ -1519,11 +1529,9 @@ export const initTree: InitTree = () => {
         treeRoot = (obj.codeBook || obj.Codebook || obj) as NormNode;
       }
     }
-    if (renderState.DEBUG_LABELS) {
-      try {
-        console.log('[Labels] render() payload keys:', typeof state.lastPayload === 'object' && state.lastPayload ? Object.keys(state.lastPayload as any) : '(not object)');
-      } catch {}
-    }
+    labelsLogger.debug('render payload keys', {
+      keys: typeof state.lastPayload === 'object' && state.lastPayload ? Object.keys(state.lastPayload as any) : '(not object)',
+    });
     if (!treeRoot) {
       if (renderState.metaArea) renderState.metaArea.classList.remove('has-metadata');
       return;
@@ -1651,11 +1659,11 @@ export const initTree: InitTree = () => {
     }
     state.selectedId = initialSelectedId || 'root';
     state.selectedPath = idToPath(state.selectedId);
-    if (renderState.DEBUG_LABELS) {
-      try {
-        console.log('[Labels] render() mode=', state.mode, 'titles.size=', state.elements ? Object.keys(state.elements).length : 0, 'root=', treeRoot?.name);
-      } catch {}
-    }
+    labelsLogger.debug('render tree mode', {
+      mode: state.mode,
+      titleCount: state.elements ? Object.keys(state.elements).length : 0,
+      root: treeRoot?.name,
+    });
     const treeData = normToTree(treeRoot, state.elements, state.mode, 'root', []);
     lastTreeData = treeData;
     if (container) {
@@ -1680,11 +1688,20 @@ export const initTree: InitTree = () => {
   }).catch(() => {});
 
   // 1) Try immediate fetch of the last loaded codebook
-  invokeTypedMain(IpcInvoke.getXmlCodebook).then((book) => { if (book) { if (renderState.DEBUG_LABELS) console.log('[Labels] got xmlcodebook'); render(book); } else { if (renderState.DEBUG_LABELS) console.log('[Labels] no xmlcodebook'); } }).catch((e) => { if (renderState.DEBUG_LABELS) console.log('[Labels] get-xmlcodebook error', e); });
+  invokeTypedMain(IpcInvoke.getXmlCodebook).then((book) => {
+    if (book) {
+      labelsLogger.debug('got xml codebook');
+      render(book);
+    } else {
+      labelsLogger.debug('no xml codebook');
+    }
+  }).catch((e) => {
+    labelsLogger.debug('get xml codebook failed', { error: e });
+  });
 
   // Fetch DDI elements map used for labeling
   const applyElements = (elements: unknown) => {
-    if (renderState.DEBUG_LABELS) console.log('[Labels] elements type=', typeof elements);
+    labelsLogger.debug('DDI elements payload type', { type: typeof elements });
     if (!elements || typeof elements !== 'object') return;
     const rawFlat: { [k: string]: any } = {};
 
@@ -1716,9 +1733,12 @@ export const initTree: InitTree = () => {
     ddiElementsHydrated = true;
     setDocRepeatableElements(rawFlat);
     rebuildElementTitles();
-    if (renderState.DEBUG_LABELS && state.elements) {
+    if (labelsLogger.isDebugEnabled() && state.elements) {
       const sampleKeys = Object.keys(state.elements).slice(0, 12);
-      console.log('[Labels] titles count=', Object.keys(state.elements).length, 'sample=', sampleKeys.map(k => `${k}=${state.elements?.[k]}`));
+      labelsLogger.debug('DDI titles loaded', {
+        count: Object.keys(state.elements).length,
+        sample: sampleKeys.map(k => `${k}=${state.elements?.[k]}`),
+      });
     }
     rerenderTreeWithElements();
     // In production builds, DDI elements may arrive after Documentation was already opened.
@@ -1753,7 +1773,7 @@ export const initTree: InitTree = () => {
       ddiElementsLoadPromise = null;
     }
   };
-  if (renderState.DEBUG_LABELS) console.log('[Labels] fetching DDI elements...');
+  labelsLogger.debug('fetching DDI elements');
   invokeTypedMain(IpcInvoke.ddiElements).then((elements) => applyElements(elements)).catch(() => {});
   // Fetch global attribute specs (shared across elements, excluding root codeBook)
   invokeTypedMain(IpcInvoke.ddiGlobalAttributes).then((globals) => {
@@ -1856,7 +1876,7 @@ export const initTree: InitTree = () => {
   coms.on(IpcEvent.treeLabelModeChanged, (mode: unknown) => {
     const m = String(mode);
     if (m === 'name' || m === 'title' || m === 'both') {
-      if (renderState.DEBUG_LABELS) console.log('[Labels] treeLabelModeChanged ->', m);
+      labelsLogger.debug('tree label mode changed', { mode: m });
       state.mode = m;
       rerenderTreeWithElements(); // preserve expansion when switching label mode
       if (isDocLayoutInitialized()) {
