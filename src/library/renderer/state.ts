@@ -1,9 +1,6 @@
 import type * as DocMetaTypes from './docMeta.types';
 import type * as DocTreeTypes from './docTree.types';
 
-export type MetaUiFieldState = { height?: number };
-export type MetaUiState = { contentHeight?: number; attrs: Record<string, MetaUiFieldState> };
-
 export const renderState = {
   docMetaContext: null as DocMetaTypes.DocMetaContext | null,
   docTreeContext: null as DocTreeTypes.DocTreeContext | null,
@@ -13,8 +10,6 @@ export const renderState = {
   docTreesByVariable: {} as Record<string, DocTreeTypes.DocTreeNode>,
   FULL_PATH_RENDERING: false,
   AVOID_DATA_DSCR: true,
-  docMetaStateByVariable: {} as Record<string, Record<string, DocMetaTypes.DocMetaState>>,
-  metaUiStateByPath: {} as Record<string, MetaUiState>,
   pendingMetaLeafScroll: null as number | null,
   // When Documentation refreshes the current variable (e.g. after an edit),
   // preserve scroll positions across re-render so the UI doesn't jump to top.

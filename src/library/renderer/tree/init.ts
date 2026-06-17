@@ -71,7 +71,17 @@ import {
 } from '../docTree';
 import { renderDocMeta } from '../docMeta';
 import { isLabelsCurrentVariable, renderLabelsArea, setLabelsArea } from '../labels';
-import { renderState, type MetaUiState } from '../state';
+import { renderState } from '../state';
+import {
+  clearDocUiState,
+  deleteDocMetaAttributes,
+  getDocMetaStateBucket,
+  getDocMetaStateByVariable,
+  getMetaUiState,
+  hasDocMetaAttribute,
+  setMetaUiState,
+  type MetaUiState,
+} from '../docUiState';
 import { getCurrentStatsVariable, getStatsArea, renderStatsArea, setStatsArea } from '../stats';
 import { normalizeName, prettyXmlExample } from '../shared';
 import { extractVariableCategoriesFromVarXml } from '../varXml';
@@ -1278,26 +1288,12 @@ export const initTree: InitTree = () => {
 
   const docHasXmlLangAttr = (): boolean => {
     const isXmlLang = (k: string) => normalizeAttrName(k) === normalizeAttrName('xml:lang');
-    return Object.values(renderState.docMetaStateByVariable).some((bucket) =>
-      Object.values(bucket).some((state) =>
-        Object.entries(state.attrs || {}).some(
-          ([name, val]) => isXmlLang(name) && val?.enabled && !!val?.value?.trim()
-        )
-      )
-    );
+    return hasDocMetaAttribute((name, val) => isXmlLang(name) && val.enabled && !!val.value.trim());
   };
 
   const clearDocXmlLangAttrs = () => {
     const isXmlLang = (k: string) => normalizeAttrName(k) === normalizeAttrName('xml:lang');
-    Object.values(renderState.docMetaStateByVariable).forEach((bucket) => {
-      Object.values(bucket).forEach((state) => {
-        Object.keys(state.attrs || {}).forEach((name) => {
-          if (isXmlLang(name)) {
-            delete state.attrs[name];
-          }
-        });
-      });
-    });
+    deleteDocMetaAttributes(isXmlLang);
   };
 
   const findExistingAttrKey = (attrs: Record<string, unknown>, specName: string): string | null => {
@@ -1347,7 +1343,7 @@ export const initTree: InitTree = () => {
     i18n,
     getDatasetSelectionKind: () => getRendererDatasetSelectionKind(),
     getDatasetSelectedVariable: () => getRendererDatasetSelectedVariable(),
-    docMetaStateByVariable: renderState.docMetaStateByVariable,
+    docMetaStateByVariable: getDocMetaStateByVariable(),
     allowedAttributesFor,
     getDocGlobalAttributeSpecs,
     normalizeAttrName,
@@ -1883,8 +1879,7 @@ export const initTree: InitTree = () => {
       const docBtn = document.getElementById('btnBottomDoc') as HTMLButtonElement | null;
       if (statsBtn) { statsBtn.disabled = true; statsBtn.classList.add('is-active'); }
       if (docBtn) { docBtn.disabled = true; docBtn.classList.remove('is-active'); }
-      Object.keys(renderState.docMetaStateByVariable).forEach((k) => { delete renderState.docMetaStateByVariable[k]; });
-      Object.keys(renderState.metaUiStateByPath).forEach((k) => { delete renderState.metaUiStateByPath[k]; });
+      clearDocUiState();
     } catch {}
   });
 
@@ -2055,7 +2050,7 @@ export const initTree: InitTree = () => {
           try {
             const varName = String(getRendererDatasetSelectedVariable() || '');
             const varKey = varName ? varName : '__default__';
-            const bucket = (renderState.docMetaStateByVariable[varKey] ||= {});
+            const bucket = getDocMetaStateBucket(varKey);
             const pathKey = insertedPath.length ? insertedPath.join('/') : '';
             const metaKey = `${name}|${pathKey}`;
             bucket[metaKey] = {
@@ -2730,8 +2725,7 @@ export const initTree: InitTree = () => {
     controlsSlot.innerHTML = '';
 
     const pathKey = namePath.join('/');
-    const uiState: MetaUiState = renderState.metaUiStateByPath[pathKey] || { contentHeight: undefined, attrs: {} };
-    renderState.metaUiStateByPath[pathKey] = uiState;
+    const uiState: MetaUiState = getMetaUiState(pathKey);
 
     if (normRoot) {
       // Helper: build display label based on current mode (name/title/both)
@@ -2829,7 +2823,7 @@ export const initTree: InitTree = () => {
             const h = input.offsetHeight;
             if (h && Number.isFinite(h)) {
               uiState.contentHeight = h;
-              renderState.metaUiStateByPath[pathKey] = uiState;
+              setMetaUiState(pathKey, uiState);
             }
           };
           input.addEventListener('change', async () => { await apply(); persistHeight(); });
@@ -3081,14 +3075,14 @@ export const initTree: InitTree = () => {
               const h = inp.offsetHeight;
               if (h && Number.isFinite(h)) {
                 uiState.attrs[fieldKey] = { height: h };
-                renderState.metaUiStateByPath[pathKey] = uiState;
+                setMetaUiState(pathKey, uiState);
               }
             });
             inp.addEventListener('mouseup', () => {
               const h = inp.offsetHeight;
               if (h && Number.isFinite(h)) {
                 uiState.attrs[fieldKey] = { height: h };
-                renderState.metaUiStateByPath[pathKey] = uiState;
+                setMetaUiState(pathKey, uiState);
               }
             });
             table.appendChild(lab);
