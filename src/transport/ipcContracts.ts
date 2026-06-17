@@ -73,6 +73,7 @@ export type IpcInvokeArgs = {
     ];
     [IpcInvoke.ddiSearchElements]: [query: string, opts?: DdiSearchOptions];
     [IpcInvoke.ddiTree]: [];
+    [IpcInvoke.describeVariable]: [variableName: string, weightVariableName?: string | null];
     [IpcInvoke.describeVariableStats]: [variableName: string, weightVariableName?: string | null];
     [IpcInvoke.fontScaleGet]: [];
     [IpcInvoke.fontScaleSet]: [value: number];
@@ -105,6 +106,7 @@ export type IpcInvokeResult = {
     [IpcInvoke.ddiInsertElement]: DdiInsertElementResult;
     [IpcInvoke.ddiSearchElements]: unknown[];
     [IpcInvoke.ddiTree]: unknown;
+    [IpcInvoke.describeVariable]: unknown | null;
     [IpcInvoke.describeVariableStats]: unknown;
     [IpcInvoke.fontScaleGet]: number;
     [IpcInvoke.fontScaleSet]: number;
