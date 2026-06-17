@@ -8,6 +8,4 @@ export const renderState = {
   docSelectedPath: null as number[] | null,
   docRepeatableElements: undefined as Record<string, unknown> | undefined,
   docTreesByVariable: {} as Record<string, DocTreeTypes.DocTreeNode>,
-  FULL_PATH_RENDERING: false,
-  AVOID_DATA_DSCR: true,
 };

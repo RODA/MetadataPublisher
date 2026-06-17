@@ -94,6 +94,7 @@ import {
 } from '../docUiState';
 import { getCurrentStatsVariable, getStatsArea, renderStatsArea, setStatsArea } from '../stats';
 import { normalizeName, prettyXmlExample } from '../shared';
+import { shouldAvoidDataDscr, shouldRenderFullPath } from '../renderOptions';
 import { extractVariableCategoriesFromVarXml } from '../varXml';
 import { applyCodebookCommand, applyVariableDocCommand } from '../codebookCommands';
 import { initLeafBottomSplitter, initLeafSplitter } from '../splitters';
@@ -2642,7 +2643,7 @@ export const initTree: InitTree = () => {
     if (!resolved) return;
     const { parent, index, node, namePath } = resolved;
     if (!node) return;
-    if (renderState.AVOID_DATA_DSCR && isDataDscrName(node.name)) return;
+    if (shouldAvoidDataDscr() && isDataDscrName(node.name)) return;
 
     const prevScroll = metaContent.scrollTop;
     metaContent.innerHTML = '';
@@ -3034,7 +3035,7 @@ export const initTree: InitTree = () => {
       const title = document.createElement('h3');
       const displayPath = namePath.length > 1 ? namePath.slice(1) : namePath;
       const own = displayPath[displayPath.length - 1] || '';
-      title.textContent = renderState.FULL_PATH_RENDERING
+      title.textContent = shouldRenderFullPath()
         ? displayPath.map(makeLabel).join(' / ')
         : makeLabel(own);
       title.style.margin = '12px';
