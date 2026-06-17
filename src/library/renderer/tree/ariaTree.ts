@@ -12,6 +12,7 @@ import { getDocSelectedElementName, isDocTabActive } from '../docTree';
 import { renderDocMeta } from '../docMeta';
 import { renderLabelsArea } from '../labels';
 import { renderState } from '../state';
+import { getCurrentStatsVariable } from '../stats';
 import {
   getLastRendererDatasetSelectedVariable,
   getRendererDatasetSelectedVariable,
@@ -470,8 +471,9 @@ export function mountAriaTree(
           weightCheckbox.setAttribute('aria-checked', newState ? 'true' : 'false');
           const currentWeightVariableName = getRendererWeightVariableName();
           setRendererWeightVariableName(newState ? v.name : (currentWeightVariableName === v.name ? null : currentWeightVariableName));
-          if (renderState.statsState.currentVar) {
-            void loadVariableDetails(renderState.statsState.currentVar, { statsOnly: true });
+          const currentStatsVar = getCurrentStatsVariable();
+          if (currentStatsVar) {
+            void loadVariableDetails(currentStatsVar, { statsOnly: true });
           }
         };
         weightCheckbox.addEventListener('click', (event) => {

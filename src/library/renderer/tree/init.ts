@@ -60,7 +60,7 @@ import {
 import { renderDocMeta } from '../docMeta';
 import { isLabelsCurrentVariable, renderLabelsArea, setLabelsArea } from '../labels';
 import { renderState, type MetaUiState } from '../state';
-import { renderStatsArea } from '../stats';
+import { getCurrentStatsVariable, getStatsArea, renderStatsArea, setStatsArea } from '../stats';
 import { normalizeName, prettyXmlExample } from '../shared';
 import { extractVariableCategoriesFromVarXml } from '../varXml';
 import { applyCodebookCommand, applyVariableDocCommand } from '../codebookCommands';
@@ -185,9 +185,9 @@ export const initTree: InitTree = () => {
     else cover.removeCover();
   };
   setLabelsArea(document.getElementById('labelsArea') as HTMLElement | null);
-  renderState.statsArea = document.getElementById('statsArea') as HTMLElement | null;
+  setStatsArea(document.getElementById('statsArea') as HTMLElement | null);
   renderState.docArea = document.getElementById('docArea') as HTMLElement | null;
-  const statsAreaEl = renderState.statsArea;
+  const statsAreaEl = getStatsArea();
   const docAreaEl = renderState.docArea;
   if (statsAreaEl && docAreaEl) {
     // Default: Statistics view active in bottom pane
@@ -555,7 +555,7 @@ export const initTree: InitTree = () => {
         docAreaEl.classList.add('is-active');
         docBtn.classList.add('is-active');
         statsBtn?.classList.remove('is-active');
-        if (renderState.statsState.currentVar) {
+        if (getCurrentStatsVariable()) {
           ensureDocLayout();
         } else {
           renderDocPlaceholder();
@@ -1856,7 +1856,7 @@ export const initTree: InitTree = () => {
         renderState.docArea.classList.remove('is-active');
         try { renderDocPlaceholder(); } catch {}
       }
-      if (renderState.statsArea) renderState.statsArea.classList.add('is-active');
+      getStatsArea()?.classList.add('is-active');
       // Clear tree UI entirely (tree list + dataset indicator)
       const tw = document.querySelector('.tree-wrapper') as HTMLElement | null;
       if (tw) tw.innerHTML = '';

@@ -15,10 +15,10 @@ import {
   VariableSummaryDetails,
   VariableTableDetails,
   SummaryFieldDef,
-  LoadVariableDetails
+  LoadVariableDetails,
+  StatsOptions,
 } from './stats.types';
 import * as utils from '../utils';
-import { renderState } from './state';
 import { renderLabelsArea } from './labels';
 import { coms } from '../../modules/coms';
 import { getRendererWeightVariableName } from './rendererStore';
@@ -85,6 +85,47 @@ const SUMMARY_FIELD_CONFIGS: SummaryFieldConfig[] = [
   },
 ];
 
+let statsArea: HTMLElement | null = null;
+const statsOptions: StatsOptions = {
+  weighted: false,
+  rOutput: false,
+  validMode: false,
+  showBarChart: true,
+  showLabels: true,
+  showPercent: true,
+  showMissing: true,
+  columns: {
+    cpd: false,
+  },
+  summary: {
+    min: true,
+    q1: true,
+    median: true,
+    q3: true,
+    max: true,
+    mean: true,
+    stddev: true,
+  },
+};
+const statsState: {
+  currentVar: string | null;
+  data: VariableStatsDetails | null;
+  lastOpts?: { loading?: boolean; error?: boolean };
+} = {
+  currentVar: null,
+  data: null,
+  lastOpts: undefined,
+};
+let variableDetailsNonce = 0;
+
+export const setStatsArea = (element: HTMLElement | null): void => {
+  statsArea = element;
+};
+
+export const getStatsArea = (): HTMLElement | null => statsArea;
+
+export const getCurrentStatsVariable = (): string | null => statsState.currentVar;
+
 export const getStatsColumnDefs: GetStatsColumnDefs = () => (
   STATS_COLUMN_CONFIGS.map((def) => ({
     key: def.key,
@@ -131,7 +172,7 @@ const formatStatDisplay = (value: string | null, fallbackDash = false): string =
 };
 
 export const rerenderStatsAreaContent: RerenderStatsAreaContent = () => {
-  renderStatsArea(renderState.statsState.currentVar, renderState.statsState.data ?? undefined, renderState.statsState.lastOpts);
+  renderStatsArea(statsState.currentVar, statsState.data ?? undefined, statsState.lastOpts);
 };
 
 export const renderStatsArea: RenderStatsArea = (
@@ -140,9 +181,9 @@ export const renderStatsArea: RenderStatsArea = (
   opts?: { loading?: boolean; error?: boolean }
 ) => {
   const ensureStatsArea = (): HTMLElement | null => {
-    if (renderState.statsArea && document.body.contains(renderState.statsArea)) return renderState.statsArea;
-    renderState.statsArea = document.getElementById('statsArea') as HTMLElement | null;
-    return renderState.statsArea;
+    if (statsArea && document.body.contains(statsArea)) return statsArea;
+    statsArea = document.getElementById('statsArea') as HTMLElement | null;
+    return statsArea;
   };
 
   const ensureDatasetSplitDefaults = () => {
@@ -201,36 +242,36 @@ export const renderStatsArea: RenderStatsArea = (
   };
 
   if (!varName) {
-    renderState.statsState.currentVar = null;
-    renderState.statsState.data = null;
-    renderState.statsState.lastOpts = undefined;
+    statsState.currentVar = null;
+    statsState.data = null;
+    statsState.lastOpts = undefined;
     area.appendChild(makeMessage(i18n.t('page.stats.selectVariable')));
     return;
   }
 
   if (opts?.loading) {
-    renderState.statsState.lastOpts = { loading: true };
+    statsState.lastOpts = { loading: true };
     area.appendChild(makeMessage(i18n.t('page.stats.loading')));
     return;
   }
 
   if (opts?.error || !statsData) {
-    renderState.statsState.currentVar = varName;
-    renderState.statsState.data = null;
-    renderState.statsState.lastOpts = opts;
+    statsState.currentVar = varName;
+    statsState.data = null;
+    statsState.lastOpts = opts;
     const msg = opts?.error ? i18n.t('page.stats.error') : i18n.t('page.stats.none');
     area.appendChild(makeMessage(msg));
     return;
   }
 
   try {
-    renderState.statsState.currentVar = varName;
-    renderState.statsState.data = statsData;
-    renderState.statsState.lastOpts = undefined;
+    statsState.currentVar = varName;
+    statsState.data = statsData;
+    statsState.lastOpts = undefined;
 
     const weightVariableName = getRendererWeightVariableName();
     const weightModeAllowed = !!(weightVariableName && varName && weightVariableName !== varName);
-    if (renderState.statsOptions.weighted && !weightModeAllowed) renderState.statsOptions.weighted = false;
+    if (statsOptions.weighted && !weightModeAllowed) statsOptions.weighted = false;
 
     const layout = document.createElement('div');
     layout.className = 'ds-stats-layout';
@@ -245,10 +286,10 @@ export const renderStatsArea: RenderStatsArea = (
     createOptionCheckbox(
       optionsCol,
       i18n.t('page.stats.weighted'),
-      renderState.statsOptions.weighted,
+      statsOptions.weighted,
       (next) => {
-        renderState.statsOptions.weighted = next;
-        const targetVar = renderState.statsState.currentVar;
+        statsOptions.weighted = next;
+        const targetVar = statsState.currentVar;
         if (targetVar) {
           void loadVariableDetails(targetVar, { statsOnly: true });
         } else {
@@ -267,9 +308,9 @@ export const renderStatsArea: RenderStatsArea = (
       createOptionCheckbox(
         optionsCol,
         def.label,
-        renderState.statsOptions.summary[def.key],
+        statsOptions.summary[def.key],
         (next) => {
-          renderState.statsOptions.summary[def.key] = next;
+          statsOptions.summary[def.key] = next;
           rerenderStatsAreaContent();
         }, { disabled: !summaryAvailable }
       );
@@ -294,18 +335,18 @@ export const renderStatsArea: RenderStatsArea = (
     const applyCumulativeGuard = () => {
       const control = columnControls.cpd;
       if (!control) return;
-      const percentEnabled = renderState.statsOptions.showPercent;
+      const percentEnabled = statsOptions.showPercent;
       const allow = percentEnabled;
       control.setDisabled(!allow);
       if (!allow) {
-        renderState.statsOptions.columns.cpd = false;
+        statsOptions.columns.cpd = false;
         control.setChecked(false);
       }
     };
 
     const updateFrequencyLocks = () => {
       const unavailable = !frequencyDataAvailable;
-      const disableFrequencies = unavailable || renderState.statsOptions.rOutput;
+      const disableFrequencies = unavailable || statsOptions.rOutput;
       frequencyControls.rOutput?.setDisabled(unavailable);
       frequencyControls.labels?.setDisabled(unavailable);
       frequencyControls.showMissing?.setDisabled(disableFrequencies);
@@ -319,41 +360,41 @@ export const renderStatsArea: RenderStatsArea = (
       }
     };
 
-    frequencyControls.rOutput = createOptionCheckbox(optionsCol, i18n.t('page.stats.frequency.rOutput'), renderState.statsOptions.rOutput, (next) => {
-      renderState.statsOptions.rOutput = next;
+    frequencyControls.rOutput = createOptionCheckbox(optionsCol, i18n.t('page.stats.frequency.rOutput'), statsOptions.rOutput, (next) => {
+      statsOptions.rOutput = next;
       updateFrequencyLocks();
       rerenderStatsAreaContent();
     });
 
-    frequencyControls.labels = createOptionCheckbox(optionsCol, i18n.t('page.stats.frequency.labels'), renderState.statsOptions.showLabels, (next) => {
-      renderState.statsOptions.showLabels = next;
+    frequencyControls.labels = createOptionCheckbox(optionsCol, i18n.t('page.stats.frequency.labels'), statsOptions.showLabels, (next) => {
+      statsOptions.showLabels = next;
       rerenderStatsAreaContent();
     });
 
-    frequencyControls.showMissing = createOptionCheckbox(optionsCol, i18n.t('page.stats.frequency.showMissing'), renderState.statsOptions.showMissing, (next) => {
-      renderState.statsOptions.showMissing = next;
+    frequencyControls.showMissing = createOptionCheckbox(optionsCol, i18n.t('page.stats.frequency.showMissing'), statsOptions.showMissing, (next) => {
+      statsOptions.showMissing = next;
       rerenderStatsAreaContent();
     });
 
-    frequencyControls.showBar = createOptionCheckbox(optionsCol, i18n.t('page.stats.frequency.barChart'), renderState.statsOptions.showBarChart, (next) => {
-      renderState.statsOptions.showBarChart = next;
+    frequencyControls.showBar = createOptionCheckbox(optionsCol, i18n.t('page.stats.frequency.barChart'), statsOptions.showBarChart, (next) => {
+      statsOptions.showBarChart = next;
       rerenderStatsAreaContent();
     });
 
-    frequencyControls.valid = createOptionCheckbox(optionsCol, i18n.t('page.stats.frequency.valid'), renderState.statsOptions.validMode, (next) => {
-      renderState.statsOptions.validMode = next;
+    frequencyControls.valid = createOptionCheckbox(optionsCol, i18n.t('page.stats.frequency.valid'), statsOptions.validMode, (next) => {
+      statsOptions.validMode = next;
       rerenderStatsAreaContent();
     });
 
-    frequencyControls.percent = createOptionCheckbox(optionsCol, i18n.t('page.stats.frequency.percent'), renderState.statsOptions.showPercent, (next) => {
-      renderState.statsOptions.showPercent = next;
+    frequencyControls.percent = createOptionCheckbox(optionsCol, i18n.t('page.stats.frequency.percent'), statsOptions.showPercent, (next) => {
+      statsOptions.showPercent = next;
       applyCumulativeGuard();
       rerenderStatsAreaContent();
     });
 
     statsColumnDefs.forEach((def) => {
-      columnControls[def.key] = createOptionCheckbox(optionsCol, def.label, renderState.statsOptions.columns[def.key], (next) => {
-        renderState.statsOptions.columns[def.key] = next;
+      columnControls[def.key] = createOptionCheckbox(optionsCol, def.label, statsOptions.columns[def.key], (next) => {
+        statsOptions.columns[def.key] = next;
         rerenderStatsAreaContent();
       });
     });
@@ -361,22 +402,22 @@ export const renderStatsArea: RenderStatsArea = (
     updateFrequencyLocks();
 
     const resolveSummary = (): VariableSummaryDetails | null => {
-      const preferred = renderState.statsOptions.weighted ? statsData.weightedSummary : statsData.unweightedSummary;
+      const preferred = statsOptions.weighted ? statsData.weightedSummary : statsData.unweightedSummary;
       if (preferred) return preferred;
-      return renderState.statsOptions.weighted ? statsData.unweightedSummary : statsData.weightedSummary;
+      return statsOptions.weighted ? statsData.unweightedSummary : statsData.weightedSummary;
     };
 
     const resolveTable = (): VariableTableDetails | null => {
-      const preferred = renderState.statsOptions.weighted ? statsData.weightedTable : statsData.unweightedTable;
+      const preferred = statsOptions.weighted ? statsData.weightedTable : statsData.unweightedTable;
       if (preferred) return preferred;
-      return renderState.statsOptions.weighted ? statsData.unweightedTable : statsData.weightedTable;
+      return statsOptions.weighted ? statsData.unweightedTable : statsData.weightedTable;
     };
 
     const summarySection = document.createElement('div');
     summarySection.className = 'ds-stats-section';
 
     const summaryData = resolveSummary();
-    const activeFields = summaryFieldDefs.filter((def) => renderState.statsOptions.summary[def.key]);
+    const activeFields = summaryFieldDefs.filter((def) => statsOptions.summary[def.key]);
     if (!summaryData || !activeFields.length) {
       const msg = !activeFields.length
         ? i18n.t('page.stats.summary.noMetricsSelected')
@@ -440,8 +481,8 @@ export const renderStatsArea: RenderStatsArea = (
       return;
     }
 
-    if (renderState.statsOptions.rOutput) {
-      const outputText = renderState.statsOptions.showLabels ? (tableData.output ?? '') : (tableData.outputNoLabels ?? tableData.output ?? '');
+    if (statsOptions.rOutput) {
+      const outputText = statsOptions.showLabels ? (tableData.output ?? '') : (tableData.outputNoLabels ?? tableData.output ?? '');
       if (outputText) {
         const pre = document.createElement('pre');
         pre.className = 'ds-stats-output';
@@ -454,7 +495,7 @@ export const renderStatsArea: RenderStatsArea = (
       return;
     }
 
-    const showLabelColumn = !!renderState.statsOptions.showLabels;
+    const showLabelColumn = !!statsOptions.showLabels;
 
     const values = tableData.values;
     const labels = tableData.names;
@@ -514,15 +555,15 @@ export const renderStatsArea: RenderStatsArea = (
     })();
 
     const computePercentValue = (idx: number, isMissing: boolean): number | null => {
-      if (isMissing && renderState.statsOptions.validMode) return null;
-      if (renderState.statsOptions.columns.cpd) {
+      if (isMissing && statsOptions.validMode) return null;
+      if (statsOptions.columns.cpd) {
         const raw = tableData.cpd[idx];
         if (raw === undefined || raw === null) return null;
         const numeric = utils.asNumeric(raw);
         if (Number.isNaN(numeric)) return null;
         return numeric;
       }
-      if (renderState.statsOptions.validMode) {
+      if (statsOptions.validMode) {
         const countRaw = tableData.fre[idx];
         if (countRaw === undefined || countRaw === null) return null;
         const countValue = utils.asNumeric(countRaw);
@@ -556,7 +597,7 @@ export const renderStatsArea: RenderStatsArea = (
     const rowsToRender: RowRenderInfo[] = [];
     for (let idx = 0; idx < rowCount; idx += 1) {
       const isMissing = detectMissingRow(idx);
-      if (!renderState.statsOptions.showMissing && isMissing) continue;
+      if (!statsOptions.showMissing && isMissing) continue;
       const valueText = values[idx] ?? (isMissing ? '—' : '');
       const resolvedLabel = labels[idx] ?? '';
       const labelText = isMissing ? resolvedLabel : (resolvedLabel || valueText);
@@ -597,7 +638,7 @@ export const renderStatsArea: RenderStatsArea = (
       wrapper.appendChild(caseValue);
       const barArea = document.createElement('div');
       barArea.className = 'ds-stats-bar-area';
-      if (renderState.statsOptions.showBarChart && percentValue !== null && maxPercent > 0) {
+      if (statsOptions.showBarChart && percentValue !== null && maxPercent > 0) {
         const relativePercent = Math.max(0, Math.min(100, (percentValue / maxPercent) * 100));
         const bar = document.createElement('div');
         bar.className = 'ds-stats-bar';
@@ -607,8 +648,8 @@ export const renderStatsArea: RenderStatsArea = (
         bar.appendChild(fill);
         barArea.appendChild(bar);
       }
-      const percentText = renderState.statsOptions.showPercent ? formatPercentLabel(percentValue) : '';
-      if (renderState.statsOptions.showPercent && percentText) {
+      const percentText = statsOptions.showPercent ? formatPercentLabel(percentValue) : '';
+      if (statsOptions.showPercent && percentText) {
         const pctLabel = document.createElement('span');
         pctLabel.className = 'ds-stats-bar__percent';
         pctLabel.textContent = percentText;
@@ -634,8 +675,8 @@ export const renderStatsArea: RenderStatsArea = (
 };
 
 export const loadVariableDetails: LoadVariableDetails = async (varName, opts) => {
-  renderState.variableDetailsNonce += 1;
-  const nonce = renderState.variableDetailsNonce;
+  variableDetailsNonce += 1;
+  const nonce = variableDetailsNonce;
   const statsOnly = opts?.statsOnly === true;
   if (!statsOnly) {
     renderLabelsArea(varName, undefined, { loading: true });
@@ -645,7 +686,7 @@ export const loadVariableDetails: LoadVariableDetails = async (varName, opts) =>
   if (!statsOnly) {
     try {
       const fastPayload: unknown = await invokeTypedMain(IpcInvoke.variableCategoriesFromFragment, varName);
-      if (nonce !== renderState.variableDetailsNonce) return;
+      if (nonce !== variableDetailsNonce) return;
       if (fastPayload && typeof fastPayload === 'object') {
         const raw = fastPayload as Record<string, unknown>;
         fragmentCategories = {
@@ -664,7 +705,7 @@ export const loadVariableDetails: LoadVariableDetails = async (varName, opts) =>
   }
   try {
     const payload: unknown = await invokeTypedMain(IpcInvoke.describeVariableStats, varName, getRendererWeightVariableName());
-    if (nonce !== renderState.variableDetailsNonce) return;
+    if (nonce !== variableDetailsNonce) return;
     let categories: VariableCategories | null = null;
     let statsDetails: VariableStatsDetails | null = null;
     let possibleWeightRaw = false;
@@ -715,7 +756,7 @@ export const loadVariableDetails: LoadVariableDetails = async (varName, opts) =>
     }
     renderStatsArea(varName, statsDetails);
   } catch (error) {
-    if (nonce !== renderState.variableDetailsNonce) return;
+    if (nonce !== variableDetailsNonce) return;
     if (!statsOnly) renderLabelsArea(varName, undefined, { error: true });
     renderStatsArea(varName, null, { error: true });
   }

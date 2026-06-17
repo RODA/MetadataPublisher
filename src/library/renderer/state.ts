@@ -1,6 +1,5 @@
 import type * as DocMetaTypes from './docMeta.types';
 import type * as DocTreeTypes from './docTree.types';
-import type * as StatsTypes from './stats.types';
 
 export type MetaUiFieldState = { height?: number };
 export type MetaUiState = { contentHeight?: number; attrs: Record<string, MetaUiFieldState> };
@@ -18,7 +17,6 @@ export const renderState = {
   docLayoutInitialized: false,
   FULL_PATH_RENDERING: false,
   AVOID_DATA_DSCR: true,
-  statsArea: null as HTMLElement | null,
   docArea: null as HTMLElement | null,
   metaArea: null as HTMLElement | null,
   metaContent: null as HTMLElement | null,
@@ -26,33 +24,6 @@ export const renderState = {
   refreshTreeLabelsForLocaleFn: null as (() => void) | null,
   docMetaStateByVariable: {} as Record<string, Record<string, DocMetaTypes.DocMetaState>>,
   metaUiStateByPath: {} as Record<string, MetaUiState>,
-  statsOptions: {
-    weighted: false,
-    rOutput: false,
-    validMode: false,
-    showBarChart: true,
-    showLabels: true,
-    showPercent: true,
-    showMissing: true,
-    columns: {
-      cpd: false,
-    },
-    summary: {
-      min: true,
-      q1: true,
-      median: true,
-      q3: true,
-      max: true,
-      mean: true,
-      stddev: true,
-    },
-  } as StatsTypes.StatsOptions,
-  statsState: {
-    currentVar: null,
-    data: null,
-    lastOpts: undefined,
-  } as { currentVar: string | null; data: StatsTypes.VariableStatsDetails | null; lastOpts?: { loading?: boolean; error?: boolean } },
-  variableDetailsNonce: 0,
   pendingMetaLeafScroll: null as number | null,
   // When Documentation refreshes the current variable (e.g. after an edit),
   // preserve scroll positions across re-render so the UI doesn't jump to top.
