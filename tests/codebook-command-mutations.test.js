@@ -1,6 +1,7 @@
 #!/usr/bin/env node
 
 const assert = require('node:assert/strict');
+const test = require('node:test');
 
 const {
     applyCodebookCommandJs,
@@ -9,12 +10,6 @@ const {
     applyVariableMetaPatchToVarXmlJs,
     deriveVarSignalsFromVarXmlJs,
 } = require('../dist/modules/metadata/mutations/codebookMutations');
-
-const tests = [];
-
-const test = (name, fn) => {
-    tests.push({ name, fn });
-};
 
 test('applies global codebook tree commands without R', () => {
     const root = {
@@ -154,22 +149,3 @@ test('applies variable category patches and derives missing-value signals', () =
     assert.deepEqual(signal.missing_values, ['9']);
     assert.deepEqual(signal.missing_range, { min: '97', max: '99' });
 });
-
-let failed = 0;
-
-for (const entry of tests) {
-    try {
-        entry.fn();
-        console.log(`ok - ${entry.name}`);
-    } catch (error) {
-        failed += 1;
-        console.error(`not ok - ${entry.name}`);
-        console.error(error);
-    }
-}
-
-if (failed > 0) {
-    process.exitCode = 1;
-} else {
-    console.log(`passed ${tests.length} mutation tests`);
-}

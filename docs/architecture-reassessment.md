@@ -18,8 +18,8 @@ that could not be exercised without R.
 
 ### 1. Automated tests exist for high-risk pure paths
 
-The project now has plain Node regression tests for the paths that most needed
-coverage before a test-framework migration:
+The project now uses Node's built-in test runner for the paths that most needed
+coverage before considering a larger test-framework migration:
 
 - `tests/codebook-command-mutations.test.js`
 - `tests/fragment-export.test.js`
@@ -137,12 +137,13 @@ approved host, transport, preload, and shell paths.
 large files. That is acceptable for this pass. They should be split later around
 clear DOM/view responsibilities, not just to reduce line count.
 
-### Vitest is still a future improvement
+### Vitest is still an optional future improvement
 
-The current Node tests are enough to close the reassessment criticism about no
-coverage for pure mutation and fragment/export logic. A Vitest migration would
-still improve watch mode, fixtures, assertions, and CI ergonomics, but it is a
-new quality phase rather than a blocker for this refactor.
+The current `node --test` suite is enough to close the reassessment criticism
+about no coverage for pure mutation and fragment/export logic. A Vitest
+migration would still improve watch mode, fixtures, assertions, and CI
+ergonomics, but it is a new quality phase rather than a blocker for this
+refactor.
 
 ### Svelte or Solid is a separate frontend rewrite
 

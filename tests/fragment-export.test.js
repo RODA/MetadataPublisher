@@ -4,6 +4,7 @@ const assert = require('node:assert/strict');
 const fs = require('node:fs');
 const os = require('node:os');
 const path = require('node:path');
+const test = require('node:test');
 
 const cdb = require('../dist/modules/metadata/codebook');
 const cdbact = require('../dist/modules/metadata/codebookActions');
@@ -19,11 +20,6 @@ const {
     buildForeignFragmentDataDscrRows,
     buildIndexedDataDscrRows,
 } = require('../dist/modules/metadata/io/dataDscrExport');
-
-const tests = [];
-const test = (name, fn) => {
-    tests.push({ name, fn });
-};
 
 const makeTempDir = async () => {
     return await fs.promises.mkdtemp(path.join(os.tmpdir(), 'mp-fragment-export-test-'));
@@ -280,24 +276,3 @@ test('builds foreign dataDscr rows from local fragments and backend fallbacks', 
         await fs.promises.rm(tmp, { recursive: true, force: true });
     }
 });
-
-(async () => {
-    let failed = 0;
-
-    for (const entry of tests) {
-        try {
-            await entry.fn();
-            console.log(`ok - ${entry.name}`);
-        } catch (error) {
-            failed += 1;
-            console.error(`not ok - ${entry.name}`);
-            console.error(error);
-        }
-    }
-
-    if (failed > 0) {
-        process.exitCode = 1;
-    } else {
-        console.log(`passed ${tests.length} fragment/export tests`);
-    }
-})();
