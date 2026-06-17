@@ -10,10 +10,10 @@ import * as utils from './library/utils';
 import * as cdbact from './modules/metadata/codebookActions';
 import { settings } from './modules/settings';
 import { getBackend } from './modules/backend';
-import { IpcEvent, IpcInvoke } from './transport/ipcRoutes';
+import { IpcEvent } from './transport/ipcRoutes';
 import * as cdb from './modules/metadata/codebook';
 import { readFragment, varFragFileName } from './modules/metadata/varFragmentStore';
-import { applyCodebookCommandJs, deriveVarSignalsFromVarXmlJs } from './modules/metadata/codebookMutations';
+import { deriveVarSignalsFromVarXmlJs } from './modules/metadata/codebookMutations';
 import {
     configureLinuxRendering,
     createStartupFailureReporter,
@@ -29,6 +29,7 @@ import { registerDroppedFileIpc } from './host/electron/droppedFileIpc';
 import { registerDdiLookupIpc } from './host/electron/ddiLookupIpc';
 import { registerDdiInsertElementIpc } from './host/electron/ddiInsertElementIpc';
 import { registerSendToRouterIpc } from './host/electron/sendToRouterIpc';
+import { createApplyCodebookMutation, registerCodebookCoreIpc } from './host/electron/codebookCoreIpc';
 import { registerVariableMetadataIpc } from './host/electron/variableMetadataIpc';
 import { registerVariableFragmentReadIpc } from './host/electron/variableFragmentReadIpc';
 import { registerVariableUpdateIpc } from './host/electron/variableUpdateIpc';
@@ -246,31 +247,11 @@ function setupIPC() {
             t: (key) => i18n.t(key),
         });
 
-        const broadcastLoadedCodebook = () => {
-            try {
-                BrowserWindow.getAllWindows().forEach((win) => {
-                    if (!win.isDestroyed()) {
-                        win.webContents.send('xmlcodebook', { book: cdb.getLoadedCodebook() });
-                    }
-                });
-            } catch {}
-        };
-        const applyCodebookMutation = (payload: string) => {
-            const loaded = cdb.getLoadedCodebook();
-            if (!loaded || typeof loaded !== 'object') {
-                return { ok: false as const, reason: 'no-codebook' as const };
-            }
-            const result = applyCodebookCommandJs(loaded, payload);
-            if (!result.ok) {
-                return { ok: false as const, reason: 'apply-failed' as const, error: result.error };
-            }
-            cdb.setLoadedCodebook(loaded);
-            try { cdb.setCodebookDirty(true); } catch {}
-            codebookActions.broadcastMonolang();
-            broadcastLoadedCodebook();
-            cdbact.scheduleShadowRebuild();
-            return { ok: true as const };
-        };
+        const applyCodebookMutation = createApplyCodebookMutation();
+        registerCodebookCoreIpc({
+            ipcMain,
+            applyCodebookMutation,
+        });
         registerDdiInsertElementIpc({
             ipcMain,
             applyCodebookMutation,
@@ -300,20 +281,6 @@ function setupIPC() {
             getBackend,
             ipcMain,
             readVarXmlFragmentFast,
-        });
-
-        ipcMain.handle(IpcInvoke.getXmlCodebook, () => cdb.getLoadedCodebook());
-        ipcMain.handle(IpcInvoke.monolangGet, () => cdb.getMonolang());
-        ipcMain.handle(IpcInvoke.applyCodebookCommand, async (_event, cmdJson: unknown) => {
-            try { cdb.markUserAction(); } catch {}
-            const payload = typeof cmdJson === 'string' ? cmdJson : '';
-            if (!payload) return { ok: false, reason: 'invalid-command' };
-            try {
-                return applyCodebookMutation(payload);
-            } catch (e) {
-                try { console.error('[codebook] apply command failed', { error: e, payload }); } catch {}
-                return { ok: false, reason: 'apply-failed', error: String((e as any)?.message ?? e) };
-            }
         });
     } catch { /* noop: handler may already be registered in some hot-reload flows */ }
 }
