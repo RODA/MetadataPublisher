@@ -4,14 +4,22 @@ import {
   DocMetaState,
 } from './docMeta.types';
 import { I18N_BASE } from './constants';
-import { renderState } from './state';
 import { refreshVariableList } from './variableListRefresh';
 import { normalizeName, prettyXmlExample } from './shared';
 import * as utils from '../utils';
 import { invokeTypedMain } from '../../transport/appClient';
 import { IpcInvoke } from '../../transport/ipcRoutes';
 import { applyVariableDocCommand } from './codebookCommands';
-import { docIdxPathToRelXpath, formatDocTreeNodeLabel, getCurrentDocTreeRoot, getDocLocationByPath } from './docTree';
+import {
+  docIdxPathToRelXpath,
+  formatDocTreeNodeLabel,
+  getCurrentDocTreeRoot,
+  getDocLocationByPath,
+  getDocMetaContext,
+  getDocSelectedElementName,
+  getDocSelectedPath,
+  getDocTreeElementFormatter,
+} from './docTree';
 import { coms } from '../../modules/coms';
 import { isLabelsCurrentVariable, renderLabelsArea } from './labels';
 import { extractVariableCategoriesFromVarXml } from './varXml';
@@ -23,7 +31,8 @@ import {
 } from './rendererStore';
 
 export const renderDocMeta: RenderDocMeta = (elementName) => {
-  if (!renderState.docMetaContext) return;
+  const docMetaContext = getDocMetaContext();
+  if (!docMetaContext) return;
   const {
     getElementMeta,
     i18n,
@@ -34,7 +43,7 @@ export const renderDocMeta: RenderDocMeta = (elementName) => {
     getDocGlobalAttributeSpecs,
     normalizeAttrName,
     resolveAttributeDefault,
-  } = renderState.docMetaContext;
+  } = docMetaContext;
 
   const topEl = document.getElementById('docMetaTop') as HTMLElement | null;
   const descEl = document.getElementById('docMetaDesc') as HTMLElement | null;
@@ -48,7 +57,7 @@ export const renderDocMeta: RenderDocMeta = (elementName) => {
 
   const normElementName = normalizeName(elementName || '').toLowerCase();
   const rootForSelection = getCurrentDocTreeRoot();
-  const locForSelection = getDocLocationByPath(rootForSelection, renderState.docSelectedPath);
+  const locForSelection = getDocLocationByPath(rootForSelection, getDocSelectedPath());
   const parentNormElementName = normalizeName(locForSelection?.parent?.name || '').toLowerCase();
   // Some elements are computed from the dataset: their text content is read-only,
   // but their attributes (e.g. global ID) can still be edited.
@@ -64,8 +73,9 @@ export const renderDocMeta: RenderDocMeta = (elementName) => {
     ? String(datasetSelectedVariable)
     : '__default__';
   const varBucket = (docMetaStateByVariable[varKey] ||= {});
-  const pathKey = (renderState.docSelectedPath && renderState.docSelectedPath.length)
-    ? renderState.docSelectedPath.join('/')
+  const selectedPathAtRender = getDocSelectedPath();
+  const pathKey = (selectedPathAtRender && selectedPathAtRender.length)
+    ? selectedPathAtRender.join('/')
     : '';
   const isVarRoot = normalizeName(elementName || '').toLowerCase() === 'var' && !pathKey;
   const isPrepreparedVarDocContentElement = (() => {
@@ -87,7 +97,7 @@ export const renderDocMeta: RenderDocMeta = (elementName) => {
   const metaKey = `${elementName}|${pathKey}`;
   const existingState = varBucket[metaKey];
   const fallbackFromXml = (() => {
-    const loc = getDocLocationByPath(getCurrentDocTreeRoot(), renderState.docSelectedPath);
+    const loc = getDocLocationByPath(getCurrentDocTreeRoot(), getDocSelectedPath());
     const node: any = loc?.node;
     const text = node?.mp?.text !== undefined ? String(node.mp.text) : '';
     const attrValues = (node?.mp?.attrValues && typeof node.mp.attrValues === 'object') ? (node.mp.attrValues as Record<string, string>) : {};
@@ -156,8 +166,9 @@ export const renderDocMeta: RenderDocMeta = (elementName) => {
     uiTimer = setTimeout(() => {
       try {
         const varName = String(datasetSelectedVariable);
-        const selectedPath = renderState.docSelectedPath ? [...renderState.docSelectedPath] : null;
-        const selectedName = renderState.docSelectedElementName || null;
+        const currentSelectedPath = getDocSelectedPath();
+        const selectedPath = currentSelectedPath ? [...currentSelectedPath] : null;
+        const selectedName = getDocSelectedElementName() || null;
         // Persist only UI helper state for Documentation.
         void invokeTypedMain(IpcInvoke.updateVariableDocState, varName, { selectedPath, selectedName });
       } catch {}
@@ -249,9 +260,7 @@ export const renderDocMeta: RenderDocMeta = (elementName) => {
   const refreshSelectedTreeLabel = (node: any, path?: number[] | null) => {
     try {
       if (!node) return;
-      const fmt = renderState.docTreeContext?.formatElementLabel
-        ? renderState.docTreeContext.formatElementLabel
-        : ((n: string) => String(n));
+      const fmt = getDocTreeElementFormatter();
       const key = Array.isArray(path) ? path.join('.') : '';
       const labelEl = key
         ? document.querySelector(`#docTreeArea .tree__item[data-doc-path="${CSS.escape(key)}"] > .tree__row .tree__label-text`) as HTMLElement | null
@@ -262,7 +271,8 @@ export const renderDocMeta: RenderDocMeta = (elementName) => {
 
   const selectedRelXpath = (): string | null => {
     const root = getCurrentDocTreeRoot();
-    const idxPath = renderState.docSelectedPath ? [...renderState.docSelectedPath] : null;
+    const selectedPath = getDocSelectedPath();
+    const idxPath = selectedPath ? [...selectedPath] : null;
     return docIdxPathToRelXpath(root, idxPath);
   };
 
@@ -271,9 +281,10 @@ export const renderDocMeta: RenderDocMeta = (elementName) => {
     targetIdxPath?: number[]
   ): Promise<boolean> => {
     const root = getCurrentDocTreeRoot();
+    const currentSelectedPath = getDocSelectedPath();
     const idxPath = Array.isArray(targetIdxPath)
       ? [...targetIdxPath]
-      : (renderState.docSelectedPath ? [...renderState.docSelectedPath] : []);
+      : (currentSelectedPath ? [...currentSelectedPath] : []);
     if (!idxPath.length) return false;
 
     const leafXpath = docIdxPathToRelXpath(root, idxPath);
@@ -360,7 +371,8 @@ export const renderDocMeta: RenderDocMeta = (elementName) => {
     }
     // Capture the editor target at render time. This prevents blur/change handlers
     // from writing to a newly selected node when selection changes on mousedown.
-    const editorIdxPath = Array.isArray(renderState.docSelectedPath) ? [...renderState.docSelectedPath] : [];
+    const selectedPathForEditor = getDocSelectedPath();
+    const editorIdxPath = Array.isArray(selectedPathForEditor) ? [...selectedPathForEditor] : [];
     const editorXpath = docIdxPathToRelXpath(getCurrentDocTreeRoot(), editorIdxPath);
     const persistContent = () => {
       docState.content = input.value;
@@ -391,7 +403,8 @@ export const renderDocMeta: RenderDocMeta = (elementName) => {
           const parent: any = loc?.parent;
           if (!node) return;
           // If selection already moved away, avoid patching another node's draft.
-          const currentPath = Array.isArray(renderState.docSelectedPath) ? [...renderState.docSelectedPath] : [];
+          const liveSelectedPath = getDocSelectedPath();
+          const currentPath = Array.isArray(liveSelectedPath) ? [...liveSelectedPath] : [];
           if (
             currentPath.length !== idxPath.length ||
             currentPath.some((v, i) => v !== idxPath[i])
@@ -408,9 +421,7 @@ export const renderDocMeta: RenderDocMeta = (elementName) => {
 
           // Update the visible doc tree label without rerendering docMeta (keeps cursor).
           try {
-            const fmt = renderState.docTreeContext?.formatElementLabel
-              ? renderState.docTreeContext.formatElementLabel
-              : ((n: string) => String(n));
+            const fmt = getDocTreeElementFormatter();
             const labelEl = document.querySelector(
               `#docTreeArea .tree__item[data-doc-path="${CSS.escape(idxPath.join('.'))}"] > .tree__row .tree__label-text`
             ) as HTMLElement | null;
@@ -764,7 +775,7 @@ export const renderDocMeta: RenderDocMeta = (elementName) => {
               const row = document.querySelector(`.vars-table__row[data-var-name="${CSS.escape(String(datasetSelectedVariable))}"]`) as HTMLElement | null;
               const typeSelect = row?.querySelector('.vars-table__cell[data-column="type"] select') as HTMLSelectElement | null;
               const vfType = String(select.value ?? '').trim().toLowerCase();
-              const nodeLoc = getDocLocationByPath(getCurrentDocTreeRoot(), renderState.docSelectedPath);
+              const nodeLoc = getDocLocationByPath(getCurrentDocTreeRoot(), getDocSelectedPath());
               const n: any = nodeLoc?.node;
               const schema = String(n?.mp?.attrValues?.schema ?? '').trim().toLowerCase();
               const category = String(n?.mp?.attrValues?.category ?? '').trim().toLowerCase();
@@ -775,7 +786,7 @@ export const renderDocMeta: RenderDocMeta = (elementName) => {
         } catch {}
         const xp = selectedRelXpath();
         if (!xp) return;
-        const loc = getDocLocationByPath(getCurrentDocTreeRoot(), renderState.docSelectedPath);
+        const loc = getDocLocationByPath(getCurrentDocTreeRoot(), getDocSelectedPath());
         const node: any = loc?.node;
         const v = String(select.value || '').trim();
         if (!v) {
@@ -898,7 +909,7 @@ export const renderDocMeta: RenderDocMeta = (elementName) => {
               const row = document.querySelector(`.vars-table__row[data-var-name="${CSS.escape(varName)}"]`) as HTMLElement | null;
               const typeSelect = row?.querySelector('.vars-table__cell[data-column="type"] select') as HTMLSelectElement | null;
               const vfType = String(nextVal ?? '').trim().toLowerCase();
-              const nodeLoc = getDocLocationByPath(getCurrentDocTreeRoot(), renderState.docSelectedPath);
+              const nodeLoc = getDocLocationByPath(getCurrentDocTreeRoot(), getDocSelectedPath());
               const nloc: any = nodeLoc?.node;
               const schema = String(nloc?.mp?.attrValues?.schema ?? '').trim().toLowerCase();
               const category = String(nloc?.mp?.attrValues?.category ?? '').trim().toLowerCase();
@@ -920,7 +931,7 @@ export const renderDocMeta: RenderDocMeta = (elementName) => {
         varBucket[metaKey] = docState;
         const xp = selectedRelXpath();
         if (!xp) return;
-        const loc = getDocLocationByPath(getCurrentDocTreeRoot(), renderState.docSelectedPath);
+        const loc = getDocLocationByPath(getCurrentDocTreeRoot(), getDocSelectedPath());
         const node: any = loc?.node;
         const v = String(input.value || '').trim();
         if (!v) {
@@ -1030,7 +1041,7 @@ export const renderDocMeta: RenderDocMeta = (elementName) => {
           try {
             const xp = selectedRelXpath();
             if (xp) {
-              const loc = getDocLocationByPath(getCurrentDocTreeRoot(), renderState.docSelectedPath);
+              const loc = getDocLocationByPath(getCurrentDocTreeRoot(), getDocSelectedPath());
               const node: any = loc?.node;
               if (node?.mp?.attrs && node.mp.attrs[attr.name]) {
                 void applyCmd({ op: 'removeAttributes', xpath: xp, attrs: [attr.name] });
@@ -1099,7 +1110,7 @@ export const renderDocMeta: RenderDocMeta = (elementName) => {
     try {
       const xp = selectedRelXpath();
       if (xp) {
-        const loc = getDocLocationByPath(getCurrentDocTreeRoot(), renderState.docSelectedPath);
+        const loc = getDocLocationByPath(getCurrentDocTreeRoot(), getDocSelectedPath());
         const node: any = loc?.node;
         if (!next && node?.mp?.content) {
           void applyCmd({ op: 'removeContent', xpath: xp });

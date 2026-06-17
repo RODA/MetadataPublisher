@@ -47,6 +47,7 @@ import {
   getDocLocationByPath,
   getDocSelectedElementName,
   getDocSelectedPath,
+  getDocTreeElementFormatter,
   isDocTabActive,
   isRepeatable,
   renderDocTree,
@@ -208,8 +209,9 @@ export const initTree: InitTree = () => {
     const varName = getRendererDatasetSelectedVariable();
     if (getRendererDatasetSelectionKind() !== 'variable' || !varName) return;
     try {
-      const selectedPath = renderState.docSelectedPath ? [...renderState.docSelectedPath] : null;
-      const selectedName = renderState.docSelectedElementName || null;
+      const currentSelectedPath = getDocSelectedPath();
+      const selectedPath = currentSelectedPath ? [...currentSelectedPath] : null;
+      const selectedName = getDocSelectedElementName() || null;
       const payload = { selectedPath, selectedName };
       const res = await invokeTypedMain(IpcInvoke.updateVariableDocState, String(varName), payload);
       if (!res || typeof res !== 'object' || (res as any).ok !== true) {
@@ -2527,9 +2529,7 @@ export const initTree: InitTree = () => {
 
       // Update the visible root var label immediately (keeps UI in sync while typing/changing).
       try {
-        const fmt = renderState.docTreeContext?.formatElementLabel
-          ? renderState.docTreeContext.formatElementLabel
-          : ((n: string) => String(n));
+        const fmt = getDocTreeElementFormatter();
         const rootLabelEl = document.querySelector(
           '#docTreeArea .tree__item[data-doc-path=""] > .tree__row .tree__label-text'
         ) as HTMLElement | null;
@@ -2660,9 +2660,7 @@ export const initTree: InitTree = () => {
       // Update the visible doc tree label for var/labl nodes even if they're not selected.
       // (Without this, the label only updates after Enter triggers a full docVarChanged rerender.)
       try {
-        const fmt = renderState.docTreeContext?.formatElementLabel
-          ? renderState.docTreeContext.formatElementLabel
-          : ((n: string) => String(n));
+        const fmt = getDocTreeElementFormatter();
         lablIdxs.forEach((idx) => {
           const node: any = kids[idx];
           const labelEl = document.querySelector(
@@ -2690,9 +2688,7 @@ export const initTree: InitTree = () => {
 
           // Update selected doc tree row label without full rerender (keeps scroll/caret).
           try {
-            const fmt = renderState.docTreeContext?.formatElementLabel
-              ? renderState.docTreeContext.formatElementLabel
-              : ((n: string) => String(n));
+            const fmt = getDocTreeElementFormatter();
             const node: any = kids[selPath![0]];
             const labelEl = document.querySelector('#docTreeArea .tree__item.is-selected > .tree__row .tree__label-text') as HTMLElement | null;
             if (labelEl && node) labelEl.textContent = formatDocTreeNodeLabel(node, fmt);

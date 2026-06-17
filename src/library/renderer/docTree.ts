@@ -318,8 +318,16 @@ export const setDocMetaContext: DT.SetDocMetaContext = (context) => {
   renderState.docMetaContext = context;
 };
 
+export const getDocMetaContext: DT.GetDocMetaContext = () => renderState.docMetaContext;
+
 export const setDocTreeContext: DT.SetDocTreeContext = (context) => {
   renderState.docTreeContext = context;
+};
+
+export const getDocTreeContext: DT.GetDocTreeContext = () => renderState.docTreeContext;
+
+export const getDocTreeElementFormatter: DT.GetDocTreeElementFormatter = () => {
+  return renderState.docTreeContext?.formatElementLabel ?? ((name: string) => String(name));
 };
 
 export const getDocSelectedElementName: DT.GetDocSelectedElementName = () => renderState.docSelectedElementName;
@@ -328,7 +336,9 @@ export const setDocSelectedElementName: DT.SetDocSelectedElementName = (name) =>
   renderState.docSelectedElementName = name;
 };
 
-export const getDocSelectedPath: DT.GetDocSelectedPath = () => renderState.docSelectedPath;
+export const getDocSelectedPath: DT.GetDocSelectedPath = () => {
+  return Array.isArray(renderState.docSelectedPath) ? [...renderState.docSelectedPath] : null;
+};
 
 export const setDocSelectedPath: DT.SetDocSelectedPath = (path) => {
   renderState.docSelectedPath = Array.isArray(path) ? [...path] : null;

@@ -26,7 +26,13 @@ export type DocTreeContext = {
 
 export type SetDocMetaContext = (context: DocMetaContext) => void;
 
+export type GetDocMetaContext = () => DocMetaContext | null;
+
 export type SetDocTreeContext = (context: DocTreeContext) => void;
+
+export type GetDocTreeContext = () => DocTreeContext | null;
+
+export type GetDocTreeElementFormatter = () => (name: string) => string;
 
 export type GetDocSelectedElementName = () => string | null;
 
