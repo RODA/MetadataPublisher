@@ -12,7 +12,6 @@ import { settings } from './modules/settings';
 import { getBackend } from './modules/backend';
 import type { JsonValue } from './modules/metadata/dditree.types';
 import type { SearchOptions } from './modules/metadata/codebook.types';
-import { getOrBuildDDITree } from './modules/metadata/dditree';
 import { IpcEvent, IpcInvoke, IpcSend } from './transport/ipcRoutes';
 import * as cdb from './modules/metadata/codebook';
 import { readFragment, varFragFileName } from './modules/metadata/varFragmentStore';
@@ -25,6 +24,7 @@ import {
 } from './host/electron/mainProcessStartup';
 import { registerAboutInfoIpc } from './host/electron/aboutInfoIpc';
 import { createAuxiliaryWindowManager } from './host/electron/mainProcessAuxiliaryWindows';
+import { createBackendBootController } from './host/electron/backendBootController';
 
 app.setName('MetadataPublisher');
 
@@ -37,11 +37,6 @@ registerMainProcessDiagnostics(app, reportStartupFailure);
 
 let mainWindow: BrowserWindow;
 
-let uiReady = false;
-let booting = true; // Block UI until R is ready and initial data loaded
-let pendingBootComplete = false;
-let backendInitStarted = false;
-let backendInitPromise: Promise<void> | null = null;
 let backendShutdownStarted = false;
 
 const safeSend = (win: BrowserWindow | null, channel: string, ...args: any[]) => {
@@ -179,87 +174,25 @@ const auxiliaryWindows = createAuxiliaryWindowManager({
     safeSend,
 });
 
+const rebuildApplicationMenu = () => {
+    const mainMenu = Menu.buildFromTemplate(buildMainMenuTemplate());
+    Menu.setApplicationMenu(mainMenu);
+};
+
+const backendBoot = createBackendBootController({
+    getBackend,
+    getMainWindow: () => (mainWindow && !mainWindow.isDestroyed() ? mainWindow : null),
+    safeSend,
+    rebuildApplicationMenu,
+    showBootError: (message) => {
+        dialog.showErrorBox(i18n.t('messages.rerror'), message);
+    },
+});
+
 const codebookActions = cdbact.createCodebookActions({
     getMainWindow: () => (mainWindow && !mainWindow.isDestroyed() ? mainWindow : null),
     dropTempDir: DROP_TEMP_DIR,
 });
-
-
-async function initializeBackend() {
-    const backend = getBackend();
-    try {
-        // Load the DDI spec from cache if available, so startup does not block on native R init.
-        const payload = await getOrBuildDDITree(async () => {
-            const init = await backend.ensureReady();
-            if (init !== 'ready') {
-                throw new Error('Backend not ready');
-            }
-            const bundle = await cdbact.loadDDIBundle(backend);
-            if (!bundle) {
-                throw new Error('Failed to load DDI bundle');
-            }
-            return bundle;
-        });
-
-        const isBundle = !!payload && typeof payload === 'object' && ('tree' in (payload as any)) && ('elements' in (payload as any));
-        if (isBundle) {
-            cdb.setDDIBundle(payload as any);
-        }
-
-        // Keep startup blocked until the backend is truly ready so the initialization
-        // cover reflects reality and users cannot start loading files prematurely.
-        const ready = await backend.ensureReady();
-        if (ready !== 'ready') {
-            throw new Error('Backend not ready');
-        }
-
-        const elements = cdb.getDDIElements();
-        if (elements) {
-            try {
-                BrowserWindow.getAllWindows().forEach((win) => {
-                    if (!win.isDestroyed()) win.webContents.send('ddi-elements', elements);
-                });
-            } catch {}
-        }
-        const globals = cdb.getDDIGlobalAttributes();
-        if (globals) {
-            try {
-                BrowserWindow.getAllWindows().forEach((win) => {
-                    if (!win.isDestroyed()) win.webContents.send('ddi-global-attributes', globals);
-                });
-            } catch {}
-        }
-    } catch {
-        // keep silent or rethrow; outer caller handles dialog
-    } finally {
-        booting = false;
-        const mainMenu = Menu.buildFromTemplate(buildMainMenuTemplate());
-        Menu.setApplicationMenu(mainMenu);
-        if (mainWindow && !mainWindow.isDestroyed()) {
-            if (uiReady) {
-                safeSend(mainWindow, 'removeCover');
-            } else {
-                pendingBootComplete = true;
-            }
-        }
-    }
-}
-
-const ensureBackendBoot = async (): Promise<void> => {
-    if (backendInitPromise) {
-        await backendInitPromise;
-        return;
-    }
-    backendInitStarted = true;
-    backendInitPromise = initializeBackend().catch((error) => {
-        const errorMessage = error instanceof Error ? error.message : String(error);
-        dialog.showErrorBox(i18n.t('messages.rerror'), errorMessage);
-        throw error;
-    }).finally(() => {
-        backendInitPromise = null;
-    });
-    await backendInitPromise;
-};
 
 function createMainWindow() {
     mainWindow = new BrowserWindow({
@@ -296,27 +229,15 @@ function createMainWindow() {
 
     mainWindow.loadFile(path.join(__dirname, '../src/pages/main.html'));
 
-    const mainMenu = Menu.buildFromTemplate(buildMainMenuTemplate());
-    Menu.setApplicationMenu(mainMenu);
+    rebuildApplicationMenu();
 
     // Ensure renderer picks up current language on first load
     try {
         mainWindow.webContents.on('dom-ready', () => {
-            uiReady = true;
             safeSend(mainWindow, IpcEvent.i18nLanguageChanged, i18n.getLocale());
             // Always show the startup cover once the DOM is ready to avoid a white flash.
             safeSend(mainWindow, 'addCover', i18n.t('messages.app.initializing'));
-
-            if (!backendInitStarted) {
-                void ensureBackendBoot();
-            }
-
-            if (pendingBootComplete || !booting) {
-                pendingBootComplete = false;
-                setTimeout(() => {
-                    safeSend(mainWindow, 'removeCover');
-                }, 200);
-            }
+            backendBoot.markMainWindowReady();
         });
     } catch {}
 
@@ -343,8 +264,7 @@ function setupIPC() {
                 try { settings.set('language', lang); } catch {}
 
                 // Rebuild menus and update window titles
-                const mainMenu = Menu.buildFromTemplate(buildMainMenuTemplate());
-                Menu.setApplicationMenu(mainMenu);
+                rebuildApplicationMenu();
 
                 // Notify all renderer processes
                 BrowserWindow.getAllWindows().forEach((win) => {
@@ -358,11 +278,11 @@ function setupIPC() {
             if (channel === 'loadFile') {
                 const filePath = String(args[0] ?? '');
                 if (filePath) {
-                    if (booting) {
+                    if (backendBoot.isBooting()) {
                         try {
                             safeSend(mainWindow, 'addCover', i18n.t('messages.app.initializing'));
                         } catch {}
-                        try { await ensureBackendBoot(); } catch { return; }
+                        try { await backendBoot.ensureBoot(); } catch { return; }
                     }
                     try { cdb.setLoadedCodebookImportSource('dragdrop'); } catch {}
                     await codebookActions.loadCodebookFile(filePath);
@@ -378,11 +298,11 @@ function setupIPC() {
                 return;
             }
             if (channel === 'openLoadDialog') {
-                if (booting) {
+                if (backendBoot.isBooting()) {
                     try {
                         safeSend(mainWindow, 'addCover', i18n.t('messages.app.initializing'));
                     } catch {}
-                    try { await ensureBackendBoot(); } catch { return; }
+                    try { await backendBoot.ensureBoot(); } catch { return; }
                 }
                 void codebookActions.promptLoadCodebook();
                 return;
@@ -1094,11 +1014,11 @@ function setupIPC() {
             return mode;
         });
         ipcMain.handle(IpcInvoke.loadDroppedFile, async (_event, name: string, data: Buffer) => {
-            if (booting) {
+            if (backendBoot.isBooting()) {
                 try {
                     safeSend(mainWindow, 'addCover', i18n.t('messages.app.initializing'));
                 } catch {}
-                try { await ensureBackendBoot(); } catch { return ''; }
+                try { await backendBoot.ensureBoot(); } catch { return ''; }
             }
             const payload = Buffer.isBuffer(data) ? data : Buffer.from(data);
             // Show loader with filename
@@ -1215,19 +1135,19 @@ function buildMainMenuTemplate(): MenuItemConstructorOptions[] {
     };
 
     const template: MenuItemConstructorOptions[] = [];
-    template.push({ label: i18n.t('menu.file'), submenu: fileSubmenu, enabled: !booting });
+    template.push({ label: i18n.t('menu.file'), submenu: fileSubmenu, enabled: !backendBoot.isBooting() });
     // Disable the whole Edit menu while booting to avoid accelerators
-    template.push({ ...editMenu, enabled: !booting });
+    template.push({ ...editMenu, enabled: !backendBoot.isBooting() });
 
     // const toolsSubmenu: MenuItemConstructorOptions[] = [
     //     {
     //         label: 'Add DDI element…',
     //         accelerator: 'CommandOrControl+Shift+A',
-    //         enabled: !booting,
+    //         enabled: !backendBoot.isBooting(),
     //         click: () => auxiliaryWindows.openPickerWindow({ mode: 'elements' }),
     //     },
     // ];
-    // template.push({ label: 'DDI', submenu: toolsSubmenu, enabled: !booting });
+    // template.push({ label: 'DDI', submenu: toolsSubmenu, enabled: !backendBoot.isBooting() });
 
     // Language submenu (simple demo, lists available locales)
     const langs = i18n.availableLocales(__dirname);
@@ -1251,8 +1171,7 @@ function buildMainMenuTemplate(): MenuItemConstructorOptions[] {
             i18n.setLocale(lang);
             try { settings.set('language', lang); } catch {}
 
-            const mainMenu = Menu.buildFromTemplate(buildMainMenuTemplate());
-            Menu.setApplicationMenu(mainMenu);
+            rebuildApplicationMenu();
 
             BrowserWindow.getAllWindows().forEach((win) => {
                 if (!win.isDestroyed()) {
@@ -1262,7 +1181,7 @@ function buildMainMenuTemplate(): MenuItemConstructorOptions[] {
         },
     }));
 
-    template.push({ label: i18n.t('menu.language'), submenu: langSubmenu, enabled: !booting });
+    template.push({ label: i18n.t('menu.language'), submenu: langSubmenu, enabled: !backendBoot.isBooting() });
 
     // Settings menu: Tree label mode
     const currentLabelMode = (() => {
@@ -1279,8 +1198,7 @@ function buildMainMenuTemplate(): MenuItemConstructorOptions[] {
             }
         });
         // Rebuild menus to update radio checkmarks
-        const mainMenu = Menu.buildFromTemplate(buildMainMenuTemplate());
-        Menu.setApplicationMenu(mainMenu);
+        rebuildApplicationMenu();
     };
 
     const treeLabelsSubmenu: MenuItemConstructorOptions[] = [
@@ -1299,7 +1217,7 @@ function buildMainMenuTemplate(): MenuItemConstructorOptions[] {
     template.push({
         label: i18n.t('menu.settings'),
         submenu: settingsSubmenu,
-        enabled: !booting
+        enabled: !backendBoot.isBooting()
     });
 
     const helpSubmenu: MenuItemConstructorOptions[] = [
