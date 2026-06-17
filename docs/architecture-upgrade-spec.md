@@ -786,7 +786,8 @@ first untangling raw Electron imports from domain modules.
 ## Closeout Checkpoint: 2026-06-17
 
 The follow-up refactor pass reached the maintainability target for the desktop
-composition layer and the codebook mutation surface:
+composition layer, metadata module layout, renderer store cleanup, and the
+codebook mutation/export surface:
 
 - `src/main.ts` is now a small Electron composition root. It wires the app,
   startup diagnostics, backend boot, main window, menu, IPC registration, and
@@ -800,15 +801,25 @@ composition layer and the codebook mutation surface:
 - Renderer communication goes through `src/transport/` wrappers and typed route
   contracts for the important metadata routes. Renderer modules do not call raw
   Electron APIs directly.
+- Metadata modules are grouped by responsibility under
+  `src/modules/metadata/actions/`, `core/`, `fragments/`, `io/`, `mutations/`,
+  and `runtime/`. The root metadata directory now keeps the public entry points,
+  constants, shared types, and DDI tree files.
 - Metadata mutation is split into domain mutation helpers and application
-  orchestration. `src/modules/metadata/codebookMutations.ts` is now a re-export
-  facade over focused mutation modules, keeping existing imports stable while
-  making the implementation easier to inspect.
+  orchestration. `src/modules/metadata/mutations/codebookMutations.ts` is the
+  mutation facade over focused mutation modules, making the implementation
+  easier to inspect.
 - Codebook actions are grouped by responsibility: load, save, export, backend,
-  runtime, session, fragment, and mutation helpers.
+  runtime, session, and fragment helpers.
 - Renderer-global state that had no reason to live in the legacy `renderState`
-  object has started moving into `rendererStore`, with regression coverage for
-  subscription behavior.
+  object has moved into `rendererStore` where the owner is obvious: dataset
+  selection, variable metadata caches, variable prefetch lifecycle, selected
+  weight variable, font scale, commit suppression, and enter-commit listener
+  state. `renderState` remains for DOM handles, rendered panel cache, scroll
+  restoration, and view-local session state.
+- Pure mutation and fragment/export paths have Node-based regression tests:
+  `tests/codebook-command-mutations.test.js`, `tests/fragment-export.test.js`,
+  and `tests/renderer-store.test.js`.
 - The ESS smoke path loads `/Users/dusadrian/_ESS9RO_v2.xml` successfully after
   each slice.
 
@@ -819,6 +830,27 @@ browser deployment, but the remaining work would add adapters around the
 current boundaries rather than first extracting domain behavior from Electron
 files.
 
+## Final Completion Checkpoint: 2026-06-17
+
+The architecture-upgrade pass is complete for the intended scope:
+
+- `src/main.ts` is a composition root.
+- Electron-specific code is isolated to host, preload, transport, and shell
+  paths.
+- Renderer modules use `src/transport/appClient.ts` rather than importing the
+  Electron renderer IPC implementation directly.
+- Metadata modules are no longer a flat 40-file directory.
+- Pure mutation, fragment access, dataDscr writing, and renderer store behavior
+  have automated regression coverage.
+- The current desktop behavior is verified by build, Node tests, architecture
+  boundary checks, i18n checks, ESS load smoke, and roundtrip smoke when write
+  paths are touched.
+
+From here, further work should be treated as a new phase rather than part of
+this refactor: a real component framework migration, a Vitest migration, or a
+browser/web portal target would each deserve its own plan and acceptance
+criteria.
+
 ### Intentional Deferrals
 
 The following areas remain valid future cleanup, but are not blockers for this
@@ -827,9 +859,12 @@ upgrade:
 - `src/library/renderer/tree/ariaTree.ts`, `docMeta.ts`, and `stats.ts` are
   still large renderer files. They should be split only around clear DOM/view
   responsibilities, not rewritten just to reduce line counts.
-- `renderState` still exists for DOM/session state. It should continue to shrink
-  when a field has an obvious typed owner, but removing it entirely is not a
-  useful goal by itself.
+- `renderState` still exists for DOM/session state. Removing it entirely is not
+  a useful goal by itself; further moves should happen only when a field has an
+  obvious typed owner.
+- The current tests are plain Node scripts. A Vitest migration remains useful,
+  but the project no longer has zero automated coverage for the high-risk pure
+  metadata paths.
 - A browser/web portal target still needs explicit storage, runtime, and backend
   adapters. The desktop code now leaves that path open; it does not implement
   those adapters.
