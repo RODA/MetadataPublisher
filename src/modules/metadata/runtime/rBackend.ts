@@ -3,6 +3,7 @@ import type { BackendRunResult } from '../../backend/types';
 import { escapeForR } from '../../backend/rUtils';
 import type { DDIBundle } from '../dditree.types';
 import * as Types from '../codebook.types';
+import { describeVariableCommand, describeVariableStatsCommand } from './rCommands';
 
 export type LoadedDatasetReloader = (backend: Backend) => Promise<boolean>;
 
@@ -245,11 +246,9 @@ export const describeVariable = async (
     if (!ready) return null;
 
     try {
-        const wt = weightVariableName ? ('"' + escapeForR(weightVariableName) + '"') : 'NULL';
-        const command = `describe_variable("${escapeForR(name)}", wt = ${wt})`;
         const result = await runOrRecoverLoadedDataset(
             backend,
-            command,
+            describeVariableCommand(name, weightVariableName),
             reloadLoadedDataset
         );
 
@@ -270,11 +269,9 @@ export const describeVariableStats = async (
     if (!ready) return null;
 
     try {
-        const wt = weightVariableName ? ('"' + escapeForR(weightVariableName) + '"') : 'NULL';
-        const command = `describe_variable_stats("${escapeForR(name)}", wt = ${wt})`;
         const result = await runOrRecoverLoadedDataset(
             backend,
-            command,
+            describeVariableStatsCommand(name, weightVariableName),
             reloadLoadedDataset
         );
 
