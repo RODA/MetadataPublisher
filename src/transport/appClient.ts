@@ -34,5 +34,5 @@ export const onMain = (
     route: IpcEventRoute | string,
     listener: (event: AppEvent, ...args: unknown[]) => void
 ) => {
-    onElectronMain(route, listener as any);
+    return onElectronMain(route, listener as any);
 };

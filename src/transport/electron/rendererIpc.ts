@@ -30,4 +30,7 @@ export const onMain = (
     listener: (event: Electron.IpcRendererEvent, ...args: unknown[]) => void
 ) => {
     ipcRenderer.on(route, listener);
+    return () => {
+        ipcRenderer.removeListener(route, listener);
+    };
 };

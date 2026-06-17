@@ -10,13 +10,37 @@ import { EventEmitter } from 'events';
 
 const messenger = new EventEmitter();
 
-// Track which channels have been hooked into ipcRenderer
-const registeredChannels = new Set<string>();
+const ipcForwarders = new Map<string, () => void>();
 
 // IPC dispatcher
 const handlers: Record<string, string> = {
     addCover: '../modules/cover',
     removeCover: '../modules/cover'
+};
+
+const ensureIpcForwarders = (channel: string) => {
+    if (ipcForwarders.has(channel)) return;
+
+    const responseChannel = `message-from-main-${channel}`;
+    const offResponse = onMain(responseChannel, (_event, ...args) => {
+        messenger.emit(channel, ...args);
+    });
+    const offClean = onMain(channel, (_event, ...args) => {
+        messenger.emit(channel, ...args);
+    });
+
+    ipcForwarders.set(channel, () => {
+        try { offResponse(); } catch {}
+        try { offClean(); } catch {}
+        ipcForwarders.delete(channel);
+    });
+};
+
+const removeIpcForwardersIfUnused = (channel: string) => {
+    if (messenger.listenerCount(channel) > 0) return;
+    const off = ipcForwarders.get(channel);
+    if (!off) return;
+    off();
 };
 
 export const coms = {
@@ -35,46 +59,34 @@ export const coms = {
     },
 
     on(channel, listener) {
-        // Ensure ipcRenderer is listening only once per logical channel
-        const responseChannel = `message-from-main-${channel}`;
-
-        if (!registeredChannels.has(channel)) {
-            // Support both the legacy prefixed channel and a clean channel name
-            onMain(responseChannel, (_event, ...args) => {
-                messenger.emit(channel, ...args);
-            });
-            onMain(channel, (_event, ...args) => {
-                messenger.emit(channel, ...args);
-            });
-            registeredChannels.add(channel);
-        }
-
+        ensureIpcForwarders(channel);
         messenger.on(channel, listener);
+
+        return () => {
+            messenger.off(channel, listener);
+            removeIpcForwardersIfUnused(channel);
+        };
     },
 
     once(channel, listener) {
-        const responseChannel = `message-from-main-${channel}`;
+        ensureIpcForwarders(channel);
+        const wrapped = (...args: unknown[]) => {
+            try {
+                listener(...args);
+            } finally {
+                removeIpcForwardersIfUnused(channel);
+            }
+        };
 
-        if (!registeredChannels.has(channel)) {
-            onMain(responseChannel, (_event, ...args) => {
-                messenger.emit(channel, ...args);
-            });
-            onMain(channel, (_event, ...args) => {
-                messenger.emit(channel, ...args);
-            });
-            registeredChannels.add(channel);
-        }
-
-        messenger.once(channel, listener);
+        messenger.once(channel, wrapped);
+        return () => {
+            messenger.off(channel, wrapped);
+            removeIpcForwardersIfUnused(channel);
+        };
     },
 
     // IPC dispatcher
-    handlers,
-
-    fontSize: 12,
-    fontFamily: "'Inter', ui-sans-serif, system-ui, -apple-system, 'Segoe UI', Roboto, Helvetica, Arial, 'Noto Sans', 'Liberation Sans', sans-serif",
-    maxWidth: 615,
-    maxHeight: 455
+    handlers
 
 } satisfies Communications;
 
