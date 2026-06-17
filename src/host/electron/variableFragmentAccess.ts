@@ -3,6 +3,7 @@ import * as path from 'path';
 import type { Backend } from '../../modules/backend';
 import * as cdb from '../../modules/metadata/codebook';
 import * as cdbact from '../../modules/metadata/codebookActions';
+import { createLogger } from '../../library/logger';
 import { deriveVarSignalsFromVarXmlJs } from '../../modules/metadata/mutations/codebookMutations';
 import { readFragment, varFragFileName } from '../../modules/metadata/fragments/varFragmentStore';
 
@@ -11,6 +12,8 @@ export type VarXmlFragment = {
     prefix: string;
     xmlns: string;
 };
+
+const log = createLogger('host:variable-fragment');
 
 export const readVarXmlFragmentFast = async (
     varName: string
@@ -27,7 +30,9 @@ export const readVarXmlFragmentFast = async (
 
     const ov = cdb.getVarXmlOverride(name);
     if (ov?.xml) {
-        try { cdb.setVarXmlFragment(name, ov.xml, ov.prefix || entry?.prefix || ''); } catch {}
+        try { cdb.setVarXmlFragment(name, ov.xml, ov.prefix || entry?.prefix || ''); } catch (error) {
+            log.warn('failed to cache variable XML override', { name, error });
+        }
         return { xml: ov.xml, prefix: ov.prefix || entry?.prefix || '', xmlns };
     }
 
@@ -37,15 +42,21 @@ export const readVarXmlFragmentFast = async (
         try {
             const xml = await fs.promises.readFile(fp, 'utf8');
             if (xml) {
-                try { cdb.setVarXmlFragment(name, xml, entry?.prefix || ''); } catch {}
+                try { cdb.setVarXmlFragment(name, xml, entry?.prefix || ''); } catch (error) {
+                    log.warn('failed to cache variable XML fragment from disk store', { name, error });
+                }
                 return { xml, prefix: entry?.prefix || '', xmlns };
             }
-        } catch {}
+        } catch (error) {
+            log.debug('variable XML fragment not found in disk store', { name, error });
+        }
     }
 
     if (index && sourcePath && entry) {
         const xml = await readFragment(sourcePath, entry.start, entry.end);
-        try { cdb.setVarXmlFragment(name, xml, entry.prefix || ''); } catch {}
+        try { cdb.setVarXmlFragment(name, xml, entry.prefix || ''); } catch (error) {
+            log.warn('failed to cache variable XML fragment from source index', { name, error });
+        }
         void cdbact.persistVarFragmentShadowVoid(name, xml);
         return { xml, prefix: entry.prefix || '', xmlns };
     }
@@ -109,6 +120,8 @@ export const ensureVarFragmentFromBackend = async (backend: Backend, varName: st
     try {
         cdb.setVarXmlFragment(varName, xml, '');
         await cdbact.persistVarFragmentShadowVoid(varName, xml);
-    } catch {}
+    } catch (error) {
+        log.warn('failed to cache backend-built variable XML fragment', { name: varName, error });
+    }
     return xml;
 };

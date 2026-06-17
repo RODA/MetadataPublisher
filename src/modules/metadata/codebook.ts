@@ -130,7 +130,9 @@ export const getAllVarXmlFragments = () => codebookStore.getState().varXmlFragme
 
 export const setVarXmlIndex = (index: VarXmlIndex | null) => {
     // Stop any previous background reader.
-    try { codebookStore.getState().varXmlIndex?.stop(); } catch {}
+    try { codebookStore.getState().varXmlIndex?.stop(); } catch (error) {
+        logger.warn('failed to stop previous variable XML index', { error });
+    }
     codebookStore.update({
         varXmlIndex: index
     });

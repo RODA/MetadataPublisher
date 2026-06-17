@@ -6,6 +6,7 @@ import { escapeForR } from '../../backend/rUtils';
 import type * as Types from '../codebook.types';
 import type { JsonValue } from '../dditree.types';
 import * as metadataRBackend from '../runtime/rBackend';
+import { createLogger } from '../../../library/logger';
 import { parseCodebookXmlJs } from './xmlLoad';
 import { readEmbeddedDatasetBase64FromXmlFile } from './embeddedDatasetXml';
 import {
@@ -15,6 +16,8 @@ import {
 } from './descriptorScaffold';
 
 type TimingLogger = (label: string, details?: Record<string, unknown>) => void;
+
+const log = createLogger('metadata:load');
 
 type CodebookLoadDeps = {
     appVersion: string;
@@ -31,7 +34,9 @@ const logTiming = (
 ) => {
     try {
         deps.timingLog?.(label, details);
-    } catch {}
+    } catch (error) {
+        log.debug('timing logger failed', { label, error });
+    }
 };
 
 const sendEmbeddedDatasetB64ToR = async (
@@ -58,7 +63,9 @@ const sendEmbeddedDatasetB64ToR = async (
     await fs.promises.writeFile(hostPath, payload, 'utf8');
     try {
         timingLog?.('dataset-b64:write-temp', { ms: tnow() - prepStart, bytes: payload.length });
-    } catch {}
+    } catch (error) {
+        log.debug('timing logger failed for embedded dataset temp write', { error });
+    }
 
     try {
         if (backend?.capabilities?.supportsHostMounts && typeof backend.mount === 'function') {
@@ -66,7 +73,9 @@ const sendEmbeddedDatasetB64ToR = async (
             await backend.mount({ what: tmpDir, where: '/hosttmpb64' });
             try {
                 timingLog?.('dataset-b64:mount-tempdir', { ms: tnow() - mountStart });
-            } catch {}
+            } catch (error) {
+                log.debug('timing logger failed for embedded dataset mount', { error });
+            }
             const loadStart = tnow();
             await metadataRBackend.runOrThrowNoUi(
                 backend,
@@ -75,7 +84,9 @@ const sendEmbeddedDatasetB64ToR = async (
             );
             try {
                 timingLog?.('dataset-b64:run-load-file', { ms: tnow() - loadStart });
-            } catch {}
+            } catch (error) {
+                log.debug('timing logger failed for embedded dataset load', { error });
+            }
             return;
         }
 
@@ -87,9 +98,13 @@ const sendEmbeddedDatasetB64ToR = async (
         );
         try {
             timingLog?.('dataset-b64:run-load-file', { ms: tnow() - loadStart });
-        } catch {}
+        } catch (error) {
+            log.debug('timing logger failed for embedded dataset load', { error });
+        }
     } finally {
-        try { await fs.promises.unlink(hostPath); } catch {}
+        try { await fs.promises.unlink(hostPath); } catch (error) {
+            log.warn('failed to remove embedded dataset temp file', { hostPath, error });
+        }
     }
 };
 
@@ -135,7 +150,12 @@ export const loadCodebookWithDeps = async (
                 `set_dataset_origin("${isXmlInput ? 'xml' : 'foreign'}")`,
                 { returnValue: false }
             );
-        } catch {}
+        } catch (error) {
+            log.warn('failed to set dataset origin in backend', {
+                origin: isXmlInput ? 'xml' : 'foreign',
+                error,
+            });
+        }
 
         if (isXmlInput) {
             const jsParseStart = tnow();

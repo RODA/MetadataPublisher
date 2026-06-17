@@ -167,7 +167,9 @@ class NativeRWorker {
             if (!this.initialized && this.readyReject) {
                 const err = new NativeWorkerInitError('The data processing component did not initialize in time');
                 this.readyReject(err);
-                try { this.stop(); } catch {}
+                try { this.stop(); } catch (error) {
+                    logger.warn('failed to stop native R worker after init timeout', { error });
+                }
             }
         }, 8000);
         this.readyPromise.then(
@@ -291,7 +293,9 @@ class NativeRWorker {
         try {
             proc.stdin?.write('q("no", status = 0, runLast = FALSE)\n');
             proc.stdin?.end();
-        } catch {}
+        } catch (error) {
+            logger.warn('failed to request native R shutdown', { error });
+        }
 
         this.killProcess(proc, 'SIGTERM');
         this.stopTimer = setTimeout(() => {
@@ -338,8 +342,11 @@ class NativeRWorker {
             } else {
                 proc.kill(signal);
             }
-        } catch {
-            try { proc.kill(signal); } catch {}
+        } catch (error) {
+            logger.warn('failed to kill native R process group', { signal, error });
+            try { proc.kill(signal); } catch (fallbackError) {
+                logger.warn('failed to kill native R process', { signal, error: fallbackError });
+            }
         }
     }
 }
@@ -362,7 +369,9 @@ const enqueueBackendRun = async <T>(task: () => Promise<T>): Promise<T> => {
     try {
         return await task();
     } finally {
-        try { release(); } catch {}
+        try { release(); } catch (error) {
+            logger.warn('failed to release backend run queue', { error });
+        }
     }
 };
 const runCmd = (cmd: string, opts?: BackendRunOptions): Promise<BackendRunResult> => {
@@ -383,7 +392,9 @@ const notifyNoNativeR = async () => {
     nativeNotFoundNotified = true;
     try {
         hostDialogs.showErrorBox(i18n.t('messages.rerror'), i18n.t('messages.native.notfound'));
-    } catch {}
+    } catch (error) {
+        logger.warn('failed to show missing native R dialog', { error });
+    }
 };
 
 const notifyNativeMissingPackages = async (missing: string[]) => {
@@ -393,7 +404,9 @@ const notifyNativeMissingPackages = async (missing: string[]) => {
     const message = i18n.t('messages.native.missing', { packages });
     try {
         hostDialogs.showErrorBox(i18n.t('messages.rerror'), message);
-    } catch {}
+    } catch (error) {
+        logger.warn('failed to show missing native R packages dialog', { missing, error });
+    }
 };
 
 const notifyNativeInitFailed = async (errorMessage?: string) => {
@@ -402,7 +415,9 @@ const notifyNativeInitFailed = async (errorMessage?: string) => {
     const msg = errorMessage ? `${i18n.t('messages.native.initfailed')}\n\n${errorMessage}` : i18n.t('messages.native.initfailed');
     try {
         hostDialogs.showErrorBox(i18n.t('messages.rerror'), msg);
-    } catch {}
+    } catch (error) {
+        logger.warn('failed to show native R init failure dialog', { errorMessage, error });
+    }
 };
 
 const resolveRuntimeLibraryDirFromRscript = (rscriptPath: string | null): string | null => {
@@ -411,7 +426,8 @@ const resolveRuntimeLibraryDirFromRscript = (rscriptPath: string | null): string
         const runtimeDir = path.resolve(path.dirname(rscriptPath), '..');
         const libDir = path.join(runtimeDir, 'library');
         return fs.existsSync(libDir) ? libDir : null;
-    } catch {
+    } catch (error) {
+        logger.debug('failed to resolve runtime library dir from Rscript path', { rscriptPath, error });
         return null;
     }
 };

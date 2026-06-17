@@ -2,6 +2,7 @@ import * as fs from 'fs';
 import * as os from 'os';
 import * as path from 'path';
 import type { Backend } from '../../backend';
+import { createLogger } from '../../../library/logger';
 import { writeDataDscrXmlFromPayload } from './dataDscrWriter';
 
 export type DataDscrExportRow = {
@@ -38,6 +39,7 @@ type ForeignDataDscrDeps = {
 
 let foreignDataDscrCache: { sourcePath: string; sectionXml: string; builtAt: number } | null = null;
 let foreignDataDscrBuildPromise: Promise<string | null> | null = null;
+const log = createLogger('metadata:dataDscr');
 
 export const writeDataDscrRowsToXml = async (
     rows: DataDscrExportRow[]
@@ -51,7 +53,9 @@ export const writeDataDscrRowsToXml = async (
         await writeDataDscrXmlFromPayload({ vars: rows }, tmpDataDscrPath);
         return await fs.promises.readFile(tmpDataDscrPath, 'utf8');
     } finally {
-        try { await fs.promises.unlink(tmpDataDscrPath); } catch {}
+        try { await fs.promises.unlink(tmpDataDscrPath); } catch (error) {
+            log.warn('failed to remove temporary dataDscr file', { tmpDataDscrPath, error });
+        }
     }
 };
 
@@ -90,8 +94,12 @@ export const buildIndexedDataDscrRows = async (opts: {
         const ov = opts.overrides.get(nm);
         if (ov && ov.xml) {
             rows.push({ name: nm, var_xml: String(ov.xml), preserve_xml: false });
-            try { opts.setVarXmlFragment(nm, String(ov.xml), String(ov.prefix ?? item.entry.prefix ?? '')); } catch {}
-            try { await opts.persistVarFragmentAndOrder(nm, String(ov.xml)); } catch {}
+            try { opts.setVarXmlFragment(nm, String(ov.xml), String(ov.prefix ?? item.entry.prefix ?? '')); } catch (error) {
+                log.warn('failed to cache overridden variable fragment during indexed export', { name: nm, error });
+            }
+            try { await opts.persistVarFragmentAndOrder(nm, String(ov.xml)); } catch (error) {
+                log.warn('failed to persist overridden variable fragment during indexed export', { name: nm, error });
+            }
             continue;
         }
         if (opts.fragmentStoreDir) {
@@ -100,15 +108,21 @@ export const buildIndexedDataDscrRows = async (opts: {
                 const fromDisk = await fs.promises.readFile(filePath, 'utf8');
                 if (fromDisk && fromDisk.trim()) {
                     rows.push({ name: nm, var_xml: fromDisk, preserve_xml: !ov });
-                    try { opts.setVarXmlFragment(nm, fromDisk, item.entry.prefix || ''); } catch {}
+                    try { opts.setVarXmlFragment(nm, fromDisk, item.entry.prefix || ''); } catch (error) {
+                        log.warn('failed to cache disk variable fragment during indexed export', { name: nm, error });
+                    }
                     continue;
                 }
-            } catch {}
+            } catch (error) {
+                log.debug('variable fragment not found in disk store during indexed export', { name: nm, error });
+            }
         }
         const cached = opts.fragmentCache.get(nm);
         if (cached?.xml) {
             rows.push({ name: nm, var_xml: String(cached.xml), preserve_xml: !ov });
-            try { await opts.persistVarFragmentAndOrder(nm, String(cached.xml)); } catch {}
+            try { await opts.persistVarFragmentAndOrder(nm, String(cached.xml)); } catch (error) {
+                log.warn('failed to persist cached variable fragment during indexed export', { name: nm, error });
+            }
         } else {
             return { ok: false, error: `fragment-store-incomplete:${nm}` };
         }
@@ -119,15 +133,21 @@ export const buildIndexedDataDscrRows = async (opts: {
         if (!key || seen.has(key)) continue;
         if (ov && ov.xml) {
             rows.push({ name: key, var_xml: String(ov.xml), preserve_xml: false });
-            try { opts.setVarXmlFragment(key, String(ov.xml), String(ov.prefix ?? '')); } catch {}
-            try { await opts.persistVarFragmentAndOrder(key, String(ov.xml)); } catch {}
+            try { opts.setVarXmlFragment(key, String(ov.xml), String(ov.prefix ?? '')); } catch (error) {
+                log.warn('failed to cache extra overridden variable fragment during indexed export', { name: key, error });
+            }
+            try { await opts.persistVarFragmentAndOrder(key, String(ov.xml)); } catch (error) {
+                log.warn('failed to persist extra overridden variable fragment during indexed export', { name: key, error });
+            }
         }
     }
 
     try {
         const names = rows.map((r) => String(r.name || '')).filter(Boolean);
         await opts.setVarFragmentOrderAndPersist(names);
-    } catch {}
+    } catch (error) {
+        log.warn('failed to persist variable fragment order during indexed export', { error });
+    }
 
     return { ok: true, rows };
 };
@@ -164,7 +184,9 @@ export const buildForeignFragmentDataDscrRows = async (opts: {
                 if (fromDisk && fromDisk.trim()) {
                     return { xml: fromDisk, preserve: true };
                 }
-            } catch {}
+            } catch (error) {
+                log.debug('foreign variable fragment not found in disk store', { name: nm, error });
+            }
         }
         return null;
     };
@@ -195,10 +217,16 @@ export const buildForeignFragmentDataDscrRows = async (opts: {
                 const hit = byName.get(nm);
                 if (!hit?.var_xml) continue;
                 rows.push({ name: nm, var_xml: hit.var_xml, preserve_xml: true });
-                try { opts.setVarXmlFragment(nm, hit.var_xml, ''); } catch {}
-                try { await opts.persistVarFragmentAndOrder(nm, hit.var_xml); } catch {}
+                try { opts.setVarXmlFragment(nm, hit.var_xml, ''); } catch (error) {
+                    log.warn('failed to cache backend-built foreign variable fragment', { name: nm, error });
+                }
+                try { await opts.persistVarFragmentAndOrder(nm, hit.var_xml); } catch (error) {
+                    log.warn('failed to persist backend-built foreign variable fragment', { name: nm, error });
+                }
             }
-        } catch {}
+        } catch (error) {
+            log.warn('failed to fetch missing foreign variable fragments from backend', { missing, error });
+        }
     }
 
     if (rows.length !== varNames.filter((x) => String(x || '').trim()).length) {
@@ -261,7 +289,9 @@ export const getForeignDataDscrSectionXml = async (
     }
 
     if (opts.canUseCache && foreignDataDscrBuildPromise) {
-        try { await foreignDataDscrBuildPromise; } catch {}
+        try { await foreignDataDscrBuildPromise; } catch (error) {
+            log.warn('foreign dataDscr prebuild failed', { sourcePath: src, error });
+        }
         if (
             foreignDataDscrCache &&
             foreignDataDscrCache.sourcePath === src &&
@@ -292,7 +322,8 @@ export const scheduleForeignDataDscrPrebuild = (
         foreignDataDscrBuildPromise = (async () => {
             try {
                 return await buildForeignDataDscrSectionXml(backend, src, deps);
-            } catch {
+            } catch (error) {
+                log.warn('foreign dataDscr prebuild failed', { sourcePath: src, error });
                 return null;
             } finally {
                 foreignDataDscrBuildPromise = null;

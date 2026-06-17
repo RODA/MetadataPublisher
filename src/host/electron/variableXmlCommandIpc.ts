@@ -26,14 +26,18 @@ type RegisterVariableXmlCommandIpcOptions = {
 };
 
 const invalidateForeignDataDscrCache = (): void => {
-    try { (cdbact as any).invalidateForeignDataDscrCache?.(cdb.getLoadedCodebookSourcePath()); } catch {}
+    try { (cdbact as any).invalidateForeignDataDscrCache?.(cdb.getLoadedCodebookSourcePath()); } catch (error) {
+        logger.warn('failed to invalidate foreign dataDscr cache', { error });
+    }
 };
 
 export const registerVariableXmlCommandIpc = (options: RegisterVariableXmlCommandIpcOptions): void => {
     const { ensureVarFragmentFromBackend, getBackend, ipcMain, readVarXmlFragmentFast } = options;
 
     ipcMain.handle(IpcInvoke.applyVariableDocCommand, async (_event, variableName: unknown, cmdJson: unknown) => {
-        try { cdb.markUserAction(); } catch {}
+        try { cdb.markUserAction(); } catch (error) {
+            logger.debug('failed to mark variable XML command as user action', { error });
+        }
         const name = typeof variableName === 'string' ? variableName : '';
         const payload = typeof cmdJson === 'string' ? cmdJson : '';
         if (!name || !payload) return { ok: false, reason: 'invalid-command' };
@@ -78,8 +82,12 @@ export const registerVariableXmlCommandIpc = (options: RegisterVariableXmlComman
             cdb.setVarXmlOverride(name, outPrefixed, prefix);
             cdb.setVarXmlFragment(name, outPrefixed, prefix);
             void cdbact.persistVarFragmentShadowVoid(name, outPrefixed);
-            try { cdb.setDataDscrTouched(true); } catch {}
-            try { cdb.setCodebookDirty(true); } catch {}
+            try { cdb.setDataDscrTouched(true); } catch (error) {
+                logger.warn('failed to mark dataDscr touched after variable XML command', { name, error });
+            }
+            try { cdb.setCodebookDirty(true); } catch (error) {
+                logger.warn('failed to mark codebook dirty after variable XML command', { name, error });
+            }
 
             // If Documentation edits touched labels/missing values, keep the dataset metadata in sync.
             // This is best-effort and must not block UI.
@@ -90,7 +98,9 @@ export const registerVariableXmlCommandIpc = (options: RegisterVariableXmlComman
                     backend,
                     [{ name, signal }]
                 );
-            } catch {}
+            } catch (error) {
+                logger.warn('failed to update dataset signals after variable XML command', { name, error });
+            }
 
             cdbact.scheduleShadowRebuild();
             invalidateForeignDataDscrCache();

@@ -1,5 +1,6 @@
 import type { IpcMain } from 'electron';
 import type { Backend } from '../../modules/backend';
+import { createLogger } from '../../library/logger';
 import { IpcInvoke } from '../../transport/ipcRoutes';
 import * as cdb from '../../modules/metadata/codebook';
 import * as cdbact from '../../modules/metadata/codebookActions';
@@ -22,15 +23,21 @@ type RegisterVariableUpdateIpcOptions = {
     readVarXmlFragmentFast: (varName: string) => Promise<VarXmlFragment | null>;
 };
 
+const log = createLogger('host:ipc:variable-update');
+
 const invalidateForeignDataDscrCache = (): void => {
-    try { (cdbact as any).invalidateForeignDataDscrCache?.(cdb.getLoadedCodebookSourcePath()); } catch {}
+    try { (cdbact as any).invalidateForeignDataDscrCache?.(cdb.getLoadedCodebookSourcePath()); } catch (error) {
+        log.warn('failed to invalidate foreign dataDscr cache', { error });
+    }
 };
 
 export const registerVariableUpdateIpc = (options: RegisterVariableUpdateIpcOptions): void => {
     const { ensureVarFragmentFromBackend, getBackend, ipcMain, readVarXmlFragmentFast } = options;
 
     ipcMain.handle(IpcInvoke.updateVariableMeta, async (_event, variableName: unknown, patch: unknown) => {
-        try { cdb.markUserAction(); } catch {}
+        try { cdb.markUserAction(); } catch (error) {
+            log.debug('failed to mark variable metadata update as user action', { error });
+        }
         const name = typeof variableName === 'string' ? variableName : '';
         if (!name) return { ok: false, reason: 'invalid-name' };
         const patchObj = (patch && typeof patch === 'object') ? (patch as Record<string, unknown>) : {};
@@ -38,8 +45,12 @@ export const registerVariableUpdateIpc = (options: RegisterVariableUpdateIpcOpti
             const backend = getBackend();
             const res = await cdbact.updateVariableMeta(backend, name, patchObj);
             if (!res.ok) return { ok: false, reason: 'apply-failed', error: res.error };
-            try { cdb.setDataDscrTouched(true); } catch {}
-            try { cdb.setCodebookDirty(true); } catch {}
+            try { cdb.setDataDscrTouched(true); } catch (error) {
+                log.warn('failed to mark dataDscr touched after metadata update', { name, error });
+            }
+            try { cdb.setCodebookDirty(true); } catch (error) {
+                log.warn('failed to mark codebook dirty after metadata update', { name, error });
+            }
             invalidateForeignDataDscrCache();
             try {
                 const index = cdb.getVarXmlIndex();
@@ -65,7 +76,9 @@ export const registerVariableUpdateIpc = (options: RegisterVariableUpdateIpcOpti
                         cdbact.scheduleShadowRebuild();
                     }
                 }
-            } catch {}
+            } catch (error) {
+                log.warn('failed to update variable XML fragment after metadata patch', { name, error });
+            }
             return { ok: true, name: res.name };
         } catch {
             return { ok: false, reason: 'apply-failed' };
@@ -73,7 +86,9 @@ export const registerVariableUpdateIpc = (options: RegisterVariableUpdateIpcOpti
     });
 
     ipcMain.handle(IpcInvoke.updateVariableCategories, async (_event, variableName: unknown, payload: unknown) => {
-        try { cdb.markUserAction(); } catch {}
+        try { cdb.markUserAction(); } catch (error) {
+            log.debug('failed to mark category update as user action', { error });
+        }
         const name = typeof variableName === 'string' ? variableName : '';
         if (!name) return { ok: false, reason: 'invalid-name' };
         const obj = (payload && typeof payload === 'object') ? (payload as Record<string, unknown>) : {};
@@ -81,8 +96,12 @@ export const registerVariableUpdateIpc = (options: RegisterVariableUpdateIpcOpti
             const backend = getBackend();
             const res = await cdbact.updateVariableCategories(backend, name, obj);
             if (!res.ok) return { ok: false, reason: 'apply-failed', error: res.error };
-            try { cdb.setDataDscrTouched(true); } catch {}
-            try { cdb.setCodebookDirty(true); } catch {}
+            try { cdb.setDataDscrTouched(true); } catch (error) {
+                log.warn('failed to mark dataDscr touched after category update', { name, error });
+            }
+            try { cdb.setCodebookDirty(true); } catch (error) {
+                log.warn('failed to mark codebook dirty after category update', { name, error });
+            }
             invalidateForeignDataDscrCache();
             try {
                 const index = cdb.getVarXmlIndex();
@@ -108,7 +127,9 @@ export const registerVariableUpdateIpc = (options: RegisterVariableUpdateIpcOpti
                         cdbact.scheduleShadowRebuild();
                     }
                 }
-            } catch {}
+            } catch (error) {
+                log.warn('failed to update variable XML fragment after category patch', { name, error });
+            }
             return { ok: true };
         } catch {
             return { ok: false, reason: 'apply-failed' };
@@ -116,7 +137,9 @@ export const registerVariableUpdateIpc = (options: RegisterVariableUpdateIpcOpti
     });
 
     ipcMain.handle(IpcInvoke.updateVariableDocState, async (_event, variableName: unknown, docState: unknown) => {
-        try { cdb.markUserAction(); } catch {}
+        try { cdb.markUserAction(); } catch (error) {
+            log.debug('failed to mark variable doc-state update as user action', { error });
+        }
         const name = typeof variableName === 'string' ? variableName : '';
         if (!name) return { ok: false, reason: 'invalid-name' };
         const obj = (docState && typeof docState === 'object') ? (docState as Record<string, unknown>) : {};
@@ -124,8 +147,12 @@ export const registerVariableUpdateIpc = (options: RegisterVariableUpdateIpcOpti
             const backend = getBackend();
             const res = await cdbact.updateVariableDocState(backend, name, obj);
             if (!res.ok) return { ok: false, reason: 'apply-failed', error: res.error };
-            try { cdb.setDataDscrTouched(true); } catch {}
-            try { cdb.setCodebookDirty(true); } catch {}
+            try { cdb.setDataDscrTouched(true); } catch (error) {
+                log.warn('failed to mark dataDscr touched after doc-state update', { name, error });
+            }
+            try { cdb.setCodebookDirty(true); } catch (error) {
+                log.warn('failed to mark codebook dirty after doc-state update', { name, error });
+            }
             invalidateForeignDataDscrCache();
             return { ok: true };
         } catch {
