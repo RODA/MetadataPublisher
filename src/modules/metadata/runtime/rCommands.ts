@@ -10,6 +10,42 @@ export type VariableSignalBatchItem = {
 
 export type MetadataRCommand =
     | {
+        kind: 'load-ddi-bundle';
+    }
+    | {
+        kind: 'set-dataset-origin';
+        origin: string;
+    }
+    | {
+        kind: 'load-embedded-dataset-b64';
+        payload: string;
+    }
+    | {
+        kind: 'load-embedded-dataset-b64-file';
+        filePath: string;
+    }
+    | {
+        kind: 'convert-dataset';
+        filePath: string;
+    }
+    | {
+        kind: 'normalize-codebook';
+    }
+    | {
+        kind: 'read-dataset-dimensions';
+    }
+    | {
+        kind: 'list-variable-names';
+    }
+    | {
+        kind: 'get-variable-metadata-batch';
+        variableNames: VariableName[];
+    }
+    | {
+        kind: 'get-variable-metadata-one';
+        variableName: VariableName;
+    }
+    | {
         kind: 'describe-variable';
         variableName: VariableName;
         weightVariableName?: WeightVariableName;
@@ -20,8 +56,32 @@ export type MetadataRCommand =
         weightVariableName?: WeightVariableName;
     }
     | {
+        kind: 'update-variable-meta';
+        variableName: VariableName;
+        patch: Record<string, unknown>;
+    }
+    | {
+        kind: 'update-variable-categories';
+        variableName: VariableName;
+        payload: Record<string, unknown>;
+    }
+    | {
+        kind: 'update-variable-doc-state';
+        variableName: VariableName;
+        docState: Record<string, unknown>;
+    }
+    | {
         kind: 'update-dataset-var-signals-batch';
         items: VariableSignalBatchItem[];
+    }
+    | {
+        kind: 'get-dataDscr-from-convert';
+    }
+    | {
+        kind: 'get-dataDscr-payload';
+    }
+    | {
+        kind: 'get-embedded-dataset-b64';
     };
 
 const rString = (value: string): string => {
@@ -32,24 +92,133 @@ const rNullableString = (value: WeightVariableName): string => {
     return value ? rString(value) : 'NULL';
 };
 
+const rJsonString = (value: unknown): string => {
+    return rString(JSON.stringify(value));
+};
+
 export const serializeMetadataRCommand = (request: MetadataRCommand): string => {
     switch (request.kind) {
+        case 'load-ddi-bundle':
+            return 'ddi_tree_elements()';
+
+        case 'set-dataset-origin':
+            return `set_dataset_origin(${rString(request.origin)})`;
+
+        case 'load-embedded-dataset-b64':
+            return `load_embedded_dataset_b64(${rString(request.payload)})`;
+
+        case 'load-embedded-dataset-b64-file':
+            return `load_embedded_dataset_b64_file(${rString(request.filePath)})`;
+
+        case 'convert-dataset':
+            return `dataset <- DDIwR::convert(${rString(request.filePath)})`;
+
+        case 'normalize-codebook':
+            return 'normalize_codebook(codeBook)';
+
+        case 'read-dataset-dimensions':
+            return 'if (exists("dataset", envir = .GlobalEnv)) list(caseQnty = nrow(dataset), varQnty = ncol(dataset)) else list(caseQnty = NA_integer_, varQnty = NA_integer_)';
+
+        case 'list-variable-names':
+            return 'variable_names()';
+
+        case 'get-variable-metadata-batch':
+            return `get_dataDscr_payload_batch(${rJsonString(request.variableNames)})`;
+
+        case 'get-variable-metadata-one':
+            return `get_variable_meta(${rString(request.variableName)})`;
+
         case 'describe-variable':
             return `describe_variable(${rString(request.variableName)}, wt = ${rNullableString(request.weightVariableName)})`;
 
         case 'describe-variable-stats':
             return `describe_variable_stats(${rString(request.variableName)}, wt = ${rNullableString(request.weightVariableName)})`;
 
+        case 'update-variable-meta':
+            return `update_variable_meta(${rString(request.variableName)}, ${rJsonString(request.patch ?? {})})`;
+
+        case 'update-variable-categories':
+            return `update_variable_categories(${rString(request.variableName)}, ${rJsonString(request.payload ?? {})})`;
+
+        case 'update-variable-doc-state':
+            return `update_variable_doc_state(${rString(request.variableName)}, ${rJsonString(request.docState ?? {})})`;
+
         case 'update-dataset-var-signals-batch': {
-            const payload = escapeForR(JSON.stringify({ vars: request.items }));
-            return `update_dataset_var_signals_batch("${payload}")`;
+            return `update_dataset_var_signals_batch(${rJsonString({ vars: request.items })})`;
         }
+
+        case 'get-dataDscr-from-convert':
+            return 'get_dataDscr_from_convert()';
+
+        case 'get-dataDscr-payload':
+            return 'get_dataDscr_payload()';
+
+        case 'get-embedded-dataset-b64':
+            return 'get_embedded_dataset_b64()';
 
         default: {
             const unreachable: never = request;
             return unreachable;
         }
     }
+};
+
+export const loadDdiBundleCommand = (): string => {
+    return serializeMetadataRCommand({ kind: 'load-ddi-bundle' });
+};
+
+export const setDatasetOriginCommand = (origin: string): string => {
+    return serializeMetadataRCommand({
+        kind: 'set-dataset-origin',
+        origin
+    });
+};
+
+export const loadEmbeddedDatasetB64Command = (payload: string): string => {
+    return serializeMetadataRCommand({
+        kind: 'load-embedded-dataset-b64',
+        payload
+    });
+};
+
+export const loadEmbeddedDatasetB64FileCommand = (filePath: string): string => {
+    return serializeMetadataRCommand({
+        kind: 'load-embedded-dataset-b64-file',
+        filePath
+    });
+};
+
+export const convertDatasetCommand = (filePath: string): string => {
+    return serializeMetadataRCommand({
+        kind: 'convert-dataset',
+        filePath
+    });
+};
+
+export const normalizeCodebookCommand = (): string => {
+    return serializeMetadataRCommand({ kind: 'normalize-codebook' });
+};
+
+export const readDatasetDimensionsCommand = (): string => {
+    return serializeMetadataRCommand({ kind: 'read-dataset-dimensions' });
+};
+
+export const listVariableNamesCommand = (): string => {
+    return serializeMetadataRCommand({ kind: 'list-variable-names' });
+};
+
+export const getVariableMetadataBatchCommand = (variableNames: string[]): string => {
+    return serializeMetadataRCommand({
+        kind: 'get-variable-metadata-batch',
+        variableNames
+    });
+};
+
+export const getVariableMetadataOneCommand = (variableName: string): string => {
+    return serializeMetadataRCommand({
+        kind: 'get-variable-metadata-one',
+        variableName
+    });
 };
 
 export const describeVariableCommand = (
@@ -74,6 +243,39 @@ export const describeVariableStatsCommand = (
     });
 };
 
+export const updateVariableMetaCommand = (
+    variableName: string,
+    patch: Record<string, unknown>
+): string => {
+    return serializeMetadataRCommand({
+        kind: 'update-variable-meta',
+        variableName,
+        patch
+    });
+};
+
+export const updateVariableCategoriesCommand = (
+    variableName: string,
+    payload: Record<string, unknown>
+): string => {
+    return serializeMetadataRCommand({
+        kind: 'update-variable-categories',
+        variableName,
+        payload
+    });
+};
+
+export const updateVariableDocStateCommand = (
+    variableName: string,
+    docState: Record<string, unknown>
+): string => {
+    return serializeMetadataRCommand({
+        kind: 'update-variable-doc-state',
+        variableName,
+        docState
+    });
+};
+
 export const updateDatasetVarSignalsBatchCommand = (
     items: VariableSignalBatchItem[]
 ): string => {
@@ -81,4 +283,16 @@ export const updateDatasetVarSignalsBatchCommand = (
         kind: 'update-dataset-var-signals-batch',
         items
     });
+};
+
+export const getDataDscrFromConvertCommand = (): string => {
+    return serializeMetadataRCommand({ kind: 'get-dataDscr-from-convert' });
+};
+
+export const getDataDscrPayloadCommand = (): string => {
+    return serializeMetadataRCommand({ kind: 'get-dataDscr-payload' });
+};
+
+export const getEmbeddedDatasetB64Command = (): string => {
+    return serializeMetadataRCommand({ kind: 'get-embedded-dataset-b64' });
 };

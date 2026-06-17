@@ -2,10 +2,16 @@ import * as fs from 'fs';
 import * as os from 'os';
 import * as path from 'path';
 import type { Backend } from '../../backend';
-import { escapeForR } from '../../backend/rUtils';
 import type * as Types from '../codebook.types';
 import type { JsonValue } from '../dditree.types';
 import * as metadataRBackend from '../runtime/rBackend';
+import {
+    convertDatasetCommand,
+    loadEmbeddedDatasetB64Command,
+    loadEmbeddedDatasetB64FileCommand,
+    normalizeCodebookCommand,
+    setDatasetOriginCommand,
+} from '../runtime/rCommands';
 import { createLogger } from '../../../library/logger';
 import { parseCodebookXmlJs } from './xmlLoad';
 import { readEmbeddedDatasetBase64FromXmlFile } from './embeddedDatasetXml';
@@ -48,7 +54,7 @@ const sendEmbeddedDatasetB64ToR = async (
     if (!payload) {
         await metadataRBackend.runOrThrowNoUi(
             backend,
-            'load_embedded_dataset_b64("")',
+            loadEmbeddedDatasetB64Command(''),
             { returnValue: false }
         );
         return;
@@ -79,7 +85,7 @@ const sendEmbeddedDatasetB64ToR = async (
             const loadStart = tnow();
             await metadataRBackend.runOrThrowNoUi(
                 backend,
-                `load_embedded_dataset_b64_file("/hosttmpb64/${escapeForR(fileName)}")`,
+                loadEmbeddedDatasetB64FileCommand(`/hosttmpb64/${fileName}`),
                 { returnValue: false }
             );
             try {
@@ -93,7 +99,7 @@ const sendEmbeddedDatasetB64ToR = async (
         const loadStart = tnow();
         await metadataRBackend.runOrThrowNoUi(
             backend,
-            `load_embedded_dataset_b64_file("${escapeForR(hostPath)}")`,
+            loadEmbeddedDatasetB64FileCommand(hostPath),
             { returnValue: false }
         );
         try {
@@ -147,7 +153,7 @@ export const loadCodebookWithDeps = async (
         try {
             await metadataRBackend.runOrThrowNoUi(
                 backend,
-                `set_dataset_origin("${isXmlInput ? 'xml' : 'foreign'}")`,
+                setDatasetOriginCommand(isXmlInput ? 'xml' : 'foreign'),
                 { returnValue: false }
             );
         } catch (error) {
@@ -167,8 +173,11 @@ export const loadCodebookWithDeps = async (
             if (!parsedFromJs) return null;
         } else {
             opts?.onStage?.('loading-file');
-            const initCmd = `dataset <- DDIwR::convert("${escapeForR(filePath)}")`;
-            await metadataRBackend.runOrThrowNoUi(backend, initCmd, { returnValue: false });
+            await metadataRBackend.runOrThrowNoUi(
+                backend,
+                convertDatasetCommand(filePath),
+                { returnValue: false }
+            );
         }
 
         if (isXmlInput) {
@@ -181,7 +190,7 @@ export const loadCodebookWithDeps = async (
             } else {
                 await metadataRBackend.runOrThrowNoUi(
                     backend,
-                    'load_embedded_dataset_b64("")',
+                    loadEmbeddedDatasetB64Command(''),
                     { returnValue: false }
                 );
             }
@@ -200,7 +209,7 @@ export const loadCodebookWithDeps = async (
                 const normalizeStart = tnow();
                 normalized = await metadataRBackend.runOrThrowNoUi(
                     backend,
-                    'normalize_codebook(codeBook)'
+                    normalizeCodebookCommand()
                 ) as JsonValue;
                 logTiming(deps, 'loadCodebook:normalize_codebook', { ms: tnow() - normalizeStart });
             }

@@ -18,6 +18,10 @@ import {
 } from './dataDscrExport';
 import type { VarXmlIndex } from '../fragments/varXmlIndex';
 import type { VarOverride } from '../fragments/shadowXml';
+import {
+    getDataDscrFromConvertCommand,
+    getEmbeddedDatasetB64Command,
+} from '../runtime/rCommands';
 
 type ExportDeps = {
     appVersion: string;
@@ -105,7 +109,7 @@ export const exportDdiXmlToPathWithDeps = async (
                 try {
                     const fromConvert = await deps.runOrRecoverLoadedDataset(
                         backend,
-                        'get_dataDscr_from_convert()'
+                        getDataDscrFromConvertCommand()
                     );
                     if (typeof fromConvert === 'string' && fromConvert.trim()) {
                         dataDscrXml = fromConvert;
@@ -165,7 +169,7 @@ export const exportDdiXmlToPathWithDeps = async (
     try {
         const embedded = await deps.runOrRecoverLoadedDataset(
             backend,
-            'get_embedded_dataset_b64()'
+            getEmbeddedDatasetB64Command()
         );
         if (typeof embedded === 'string' && embedded.trim()) {
             xml = upsertEmbeddedDatasetNoteInXml(xml, embedded);

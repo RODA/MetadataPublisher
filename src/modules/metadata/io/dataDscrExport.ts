@@ -4,6 +4,7 @@ import * as path from 'path';
 import type { Backend } from '../../backend';
 import { createLogger } from '../../../library/logger';
 import { writeDataDscrXmlFromPayload } from './dataDscrWriter';
+import { getDataDscrPayloadCommand } from '../runtime/rCommands';
 
 export type DataDscrExportRow = {
     name: string;
@@ -250,7 +251,7 @@ export const buildForeignDataDscrSectionXml = async (
 ): Promise<string | null> => {
     const payload = await deps.runOrRecoverLoadedDataset(
         backend,
-        'get_dataDscr_payload()'
+        getDataDscrPayloadCommand()
     ) as Record<string, unknown> | null;
 
     const varsRaw = (payload && Array.isArray((payload as any).vars))
