@@ -1,0 +1,155 @@
+const assert = require('node:assert/strict');
+const fs = require('node:fs');
+const os = require('node:os');
+const path = require('node:path');
+const test = require('node:test');
+
+const {
+    createShadowRebuildController,
+    rebuildShadowXml,
+} = require('../dist/modules/metadata/fragments/shadowXml');
+
+const makeTempDir = async () => {
+    return await fs.promises.mkdtemp(path.join(os.tmpdir(), 'mp-shadow-xml-test-'));
+};
+
+const makeIndex = (filePath, xml, names) => {
+    return {
+        filePath,
+        xmlns: 'xmlns:ddi="urn:ddi:codebook:2_5"',
+        vars: new Map(names.map((name) => {
+            const startNeedle = `<ddi:var name="${name}"`;
+            const start = xml.indexOf(startNeedle);
+            assert.notEqual(start, -1, `missing fixture var ${name}`);
+            const end = xml.indexOf('</ddi:var>', start) + '</ddi:var>'.length;
+            assert.ok(end > start);
+            return [name, { start, end, prefix: 'ddi:' }];
+        })),
+        ready: true,
+        stop: () => {},
+    };
+};
+
+test('rebuilds shadow XML with overridden fragments while preserving the surrounding document', async () => {
+    const tmp = await makeTempDir();
+    const sourcePath = path.join(tmp, 'source.xml');
+    const outPath = path.join(tmp, 'shadow', 'source.shadow.xml');
+    const sourceXml = [
+        '<?xml version="1.0" encoding="UTF-8"?>',
+        '<ddi:codeBook xmlns:ddi="urn:ddi:codebook:2_5">',
+        '  <ddi:stdyDscr><ddi:citation><ddi:titlStmt><ddi:titl>Study</ddi:titl></ddi:titlStmt></ddi:citation></ddi:stdyDscr>',
+        '  <ddi:dataDscr>',
+        '    <ddi:var name="v1" ID="V1">',
+        '      <ddi:labl>Original one</ddi:labl>',
+        '    </ddi:var>',
+        '    <ddi:var name="v2" ID="V2">',
+        '      <ddi:labl>Original two</ddi:labl>',
+        '    </ddi:var>',
+        '  </ddi:dataDscr>',
+        '</ddi:codeBook>',
+        '',
+    ].join('\n');
+
+    await fs.promises.writeFile(sourcePath, sourceXml, 'utf8');
+
+    let pauseChecks = 0;
+    let sleeps = 0;
+    const index = makeIndex(sourcePath, sourceXml, ['v1', 'v2']);
+
+    try {
+        await rebuildShadowXml({
+            sourcePath,
+            outPath,
+            index,
+            overrides: new Map([
+                [
+                    'v2',
+                    {
+                        prefix: 'ddi:',
+                        xml: '<var name="v2" ID="V2"><labl>Changed two</labl><catgry><catValu>1</catValu><labl>Yes</labl></catgry></var>',
+                    },
+                ],
+            ]),
+            shouldPause: () => {
+                pauseChecks += 1;
+                return pauseChecks === 1;
+            },
+            sleepMs: async (ms) => {
+                assert.equal(ms, 200);
+                sleeps += 1;
+            },
+        });
+
+        const out = await fs.promises.readFile(outPath, 'utf8');
+
+        assert.equal(sleeps, 1);
+        assert.match(out, /<ddi:codeBook xmlns:ddi="urn:ddi:codebook:2_5">/);
+        assert.match(out, /<ddi:stdyDscr>/);
+        assert.match(out, /<ddi:var name="v1" ID="V1">\n      <ddi:labl>Original one<\/ddi:labl>\n    <\/ddi:var>/);
+        assert.doesNotMatch(out, /Original two/);
+        assert.match(out, /<ddi:var name="v2" ID="V2"><ddi:labl>Changed two<\/ddi:labl><ddi:catgry><ddi:catValu>1<\/ddi:catValu><ddi:labl>Yes<\/ddi:labl><\/ddi:catgry><\/ddi:var>/);
+        assert.match(out, /<\/ddi:dataDscr>\n<\/ddi:codeBook>\n$/);
+        assert.doesNotMatch(out, /<var name="v2"/);
+    } finally {
+        await fs.promises.rm(tmp, { recursive: true, force: true });
+    }
+});
+
+test('shadow rebuild controller reports missing state and rebuilds from supplied state', async () => {
+    const tmp = await makeTempDir();
+    const sourcePath = path.join(tmp, 'source.xml');
+    const shadowPath = path.join(tmp, 'shadow.xml');
+    const sourceXml = [
+        '<codeBook>',
+        '  <dataDscr>',
+        '    <var name="v1"><labl>Original</labl></var>',
+        '  </dataDscr>',
+        '</codeBook>',
+        '',
+    ].join('\n');
+
+    await fs.promises.writeFile(sourcePath, sourceXml, 'utf8');
+    const index = {
+        filePath: sourcePath,
+        xmlns: '',
+        vars: new Map([
+            [
+                'v1',
+                {
+                    start: sourceXml.indexOf('<var name="v1"'),
+                    end: sourceXml.indexOf('</var>') + '</var>'.length,
+                    prefix: '',
+                },
+            ],
+        ]),
+        ready: true,
+        stop: () => {},
+    };
+
+    try {
+        const missing = createShadowRebuildController({
+            getSourcePath: () => null,
+            getShadowPath: () => shadowPath,
+            getIndex: () => index,
+            getOverrides: () => new Map(),
+            shouldPause: () => false,
+        });
+
+        assert.deepEqual(await missing.rebuildFromState(), { ok: false, error: 'missing-state' });
+
+        const controller = createShadowRebuildController({
+            getSourcePath: () => sourcePath,
+            getShadowPath: () => shadowPath,
+            getIndex: () => index,
+            getOverrides: () => new Map([
+                ['v1', { prefix: '', xml: '<var name="v1"><labl>Changed</labl></var>' }],
+            ]),
+            shouldPause: () => false,
+        });
+
+        assert.deepEqual(await controller.rebuildFromState(), { ok: true });
+        assert.match(await fs.promises.readFile(shadowPath, 'utf8'), /<labl>Changed<\/labl>/);
+    } finally {
+        await fs.promises.rm(tmp, { recursive: true, force: true });
+    }
+});
