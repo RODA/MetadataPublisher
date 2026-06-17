@@ -14,7 +14,7 @@ import { IpcEvent, IpcInvoke } from './transport/ipcRoutes';
 import * as cdb from './modules/metadata/codebook';
 import { readFragment, varFragFileName } from './modules/metadata/varFragmentStore';
 import { prefixXmlFragment } from './modules/metadata/shadowXml';
-import { applyCodebookCommandJs, applyCommandToVarXmlJs, applyVariableMetaPatchToVarXmlJs, applyVariableCategoriesPatchToVarXmlJs, deriveVarSignalsFromVarXmlJs } from './modules/metadata/codebookMutations';
+import { applyCodebookCommandJs, applyCommandToVarXmlJs, deriveVarSignalsFromVarXmlJs } from './modules/metadata/codebookMutations';
 import {
     configureLinuxRendering,
     createStartupFailureReporter,
@@ -32,6 +32,7 @@ import { registerDdiInsertElementIpc } from './host/electron/ddiInsertElementIpc
 import { registerSendToRouterIpc } from './host/electron/sendToRouterIpc';
 import { registerVariableMetadataIpc } from './host/electron/variableMetadataIpc';
 import { registerVariableFragmentReadIpc } from './host/electron/variableFragmentReadIpc';
+import { registerVariableUpdateIpc } from './host/electron/variableUpdateIpc';
 
 app.setName('MetadataPublisher');
 
@@ -288,6 +289,12 @@ function setupIPC() {
             ipcMain,
             readVarXmlFragmentFast,
         });
+        registerVariableUpdateIpc({
+            ensureVarFragmentFromBackend,
+            getBackend,
+            ipcMain,
+            readVarXmlFragmentFast,
+        });
 
         ipcMain.handle(IpcInvoke.getXmlCodebook, () => cdb.getLoadedCodebook());
         ipcMain.handle(IpcInvoke.monolangGet, () => cdb.getMonolang());
@@ -382,111 +389,6 @@ function setupIPC() {
                 return { ok: false, reason: 'not-found' };
             } catch (e) {
                 return { ok: false, reason: 'read-failed', error: String((e as any)?.message ?? e) };
-            }
-        });
-        ipcMain.handle(IpcInvoke.updateVariableMeta, async (_event, variableName: unknown, patch: unknown) => {
-            try { cdb.markUserAction(); } catch {}
-            const name = typeof variableName === 'string' ? variableName : '';
-            if (!name) return { ok: false, reason: 'invalid-name' };
-            const patchObj = (patch && typeof patch === 'object') ? (patch as Record<string, unknown>) : {};
-            try {
-                const backend = getBackend();
-                const res = await cdbact.updateVariableMeta(backend, name, patchObj);
-                if (!res.ok) return { ok: false, reason: 'apply-failed', error: res.error };
-                try { cdb.setDataDscrTouched(true); } catch {}
-                try { cdb.setCodebookDirty(true); } catch {}
-                try { (cdbact as any).invalidateForeignDataDscrCache?.(cdb.getLoadedCodebookSourcePath()); } catch {}
-                // Best-effort: patch the existing full <var> fragment and store as override so edits persist
-                // without collapsing the variable subtree (the backend codeBook may be loaded with ignore="dataDscr").
-                try {
-                    const index = cdb.getVarXmlIndex();
-                    const entry = index?.vars.get(name) ?? null;
-                    const existingOverride = cdb.getVarXmlOverride(name);
-                    const fast = existingOverride?.xml
-                        ? { xml: existingOverride.xml, prefix: existingOverride.prefix || '' }
-                        : await readVarXmlFragmentFast(name);
-                    let currentXml = fast?.xml || '';
-                    if (!currentXml) {
-                        const built = await ensureVarFragmentFromBackend(backend, name);
-                        if (built) currentXml = built;
-                    }
-                    if (currentXml) {
-                        const out = applyVariableMetaPatchToVarXmlJs(currentXml, patchObj ?? {});
-                        if (out.ok && typeof out.xml === 'string') {
-                            const outXml = out.xml;
-                            const prefix = (existingOverride?.prefix ?? fast?.prefix ?? entry?.prefix ?? '') || '';
-                            const outPrefixed = prefixXmlFragment(outXml, prefix);
-                            cdb.setVarXmlOverride(name, outPrefixed, prefix);
-                            cdb.setVarXmlFragment(name, outPrefixed, prefix);
-                            void cdbact.persistVarFragmentShadowVoid(name, outPrefixed);
-                            cdbact.scheduleShadowRebuild();
-                        }
-                    }
-                } catch {}
-                return { ok: true, name: res.name };
-            } catch {
-                return { ok: false, reason: 'apply-failed' };
-            }
-        });
-        ipcMain.handle(IpcInvoke.updateVariableCategories, async (_event, variableName: unknown, payload: unknown) => {
-            try { cdb.markUserAction(); } catch {}
-            const name = typeof variableName === 'string' ? variableName : '';
-            if (!name) return { ok: false, reason: 'invalid-name' };
-            const obj = (payload && typeof payload === 'object') ? (payload as Record<string, unknown>) : {};
-            try {
-                const backend = getBackend();
-                const res = await cdbact.updateVariableCategories(backend, name, obj);
-                if (!res.ok) return { ok: false, reason: 'apply-failed', error: res.error };
-                try { cdb.setDataDscrTouched(true); } catch {}
-                try { cdb.setCodebookDirty(true); } catch {}
-                try { (cdbact as any).invalidateForeignDataDscrCache?.(cdb.getLoadedCodebookSourcePath()); } catch {}
-                // Best-effort: patch the existing full <var> fragment and store as override so label edits persist
-                // without collapsing the variable subtree (the backend codeBook may be loaded with ignore="dataDscr").
-                try {
-                    const index = cdb.getVarXmlIndex();
-                    const entry = index?.vars.get(name) ?? null;
-                    const existingOverride = cdb.getVarXmlOverride(name);
-                    const fast = existingOverride?.xml
-                        ? { xml: existingOverride.xml, prefix: existingOverride.prefix || '' }
-                        : await readVarXmlFragmentFast(name);
-                    let currentXml = fast?.xml || '';
-                    if (!currentXml) {
-                        const built = await ensureVarFragmentFromBackend(backend, name);
-                        if (built) currentXml = built;
-                    }
-                    if (currentXml) {
-                        const out = applyVariableCategoriesPatchToVarXmlJs(currentXml, obj ?? {});
-                        if (out.ok && typeof out.xml === 'string') {
-                            const outXml = out.xml;
-                            const prefix = (existingOverride?.prefix ?? fast?.prefix ?? entry?.prefix ?? '') || '';
-                            const outPrefixed = prefixXmlFragment(outXml, prefix);
-                            cdb.setVarXmlOverride(name, outPrefixed, prefix);
-                            cdb.setVarXmlFragment(name, outPrefixed, prefix);
-                            void cdbact.persistVarFragmentShadowVoid(name, outPrefixed);
-                            cdbact.scheduleShadowRebuild();
-                        }
-                    }
-                } catch {}
-                return { ok: true };
-            } catch {
-                return { ok: false, reason: 'apply-failed' };
-            }
-        });
-        ipcMain.handle(IpcInvoke.updateVariableDocState, async (_event, variableName: unknown, docState: unknown) => {
-            try { cdb.markUserAction(); } catch {}
-            const name = typeof variableName === 'string' ? variableName : '';
-            if (!name) return { ok: false, reason: 'invalid-name' };
-            const obj = (docState && typeof docState === 'object') ? (docState as Record<string, unknown>) : {};
-            try {
-                const backend = getBackend();
-                const res = await cdbact.updateVariableDocState(backend, name, obj);
-                if (!res.ok) return { ok: false, reason: 'apply-failed', error: res.error };
-                try { cdb.setDataDscrTouched(true); } catch {}
-                try { cdb.setCodebookDirty(true); } catch {}
-                try { (cdbact as any).invalidateForeignDataDscrCache?.(cdb.getLoadedCodebookSourcePath()); } catch {}
-                return { ok: true };
-            } catch {
-                return { ok: false, reason: 'apply-failed' };
             }
         });
     } catch { /* noop: handler may already be registered in some hot-reload flows */ }
