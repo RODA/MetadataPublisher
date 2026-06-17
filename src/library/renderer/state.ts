@@ -2,7 +2,6 @@ import type * as DocMetaTypes from './docMeta.types';
 import type * as DocTreeTypes from './docTree.types';
 import type * as LabelsTypes from './labels.types';
 import type * as StatsTypes from './stats.types';
-import { FONT_SCALE_DEFAULT } from './constants';
 
 export type MetaUiFieldState = { height?: number };
 export type MetaUiState = { contentHeight?: number; attrs: Record<string, MetaUiFieldState> };
@@ -17,7 +16,6 @@ export const renderState = {
   metaLeafBottomSplitState: {} as Record<string, number>,
   metaSplitSettingsLoaded: false,
   docTreesByVariable: {} as Record<string, DocTreeTypes.DocTreeNode>,
-  fontScale: FONT_SCALE_DEFAULT,
   docLayoutInitialized: false,
   FULL_PATH_RENDERING: false,
   DEBUG_LABELS: false,

@@ -6,6 +6,7 @@ import { FONT_SCALE_DEFAULT, FONT_SCALE_KEY, FONT_SCALE_MAX, FONT_SCALE_MIN } fr
 import { renderDocTree } from './docTree';
 import { initDocSplitter } from './splitters';
 import { renderState } from './state';
+import { getRendererFontScale, setRendererFontScale } from './rendererStore';
 
 export const refreshTreeLabelsForLocale: DL.RefreshTreeLabelsForLocale = () => {
   if (renderState.refreshTreeLabelsForLocaleFn) renderState.refreshTreeLabelsForLocaleFn();
@@ -79,16 +80,17 @@ export const resetDocLayout: DL.ResetDocLayout = () => {
 
 const clampFontScale = (val: number): number => Math.min(FONT_SCALE_MAX, Math.max(FONT_SCALE_MIN, val));
 
-export const getFontScale: DL.GetFontScale = () => renderState.fontScale;
+export const getFontScale: DL.GetFontScale = () => getRendererFontScale();
 
 export const applyFontScale: DL.ApplyFontScale = (val, opts) => {
-  renderState.fontScale = clampFontScale(val);
-  document.documentElement.style.setProperty('--font-scale', String(renderState.fontScale));
+  const nextFontScale = clampFontScale(val);
+  setRendererFontScale(nextFontScale);
+  document.documentElement.style.setProperty('--font-scale', String(nextFontScale));
   const fontScaleLabel = document.querySelector('.font-zoom__label') as HTMLSpanElement | null;
-  if (fontScaleLabel) fontScaleLabel.textContent = `${Math.round(renderState.fontScale * 100)}%`;
+  if (fontScaleLabel) fontScaleLabel.textContent = `${Math.round(nextFontScale * 100)}%`;
   if (!opts?.persist) return;
-  try { localStorage.setItem(FONT_SCALE_KEY, renderState.fontScale.toFixed(2)); } catch {}
-  try { invokeTypedMain(IpcInvoke.fontScaleSet, renderState.fontScale); } catch {}
+  try { localStorage.setItem(FONT_SCALE_KEY, nextFontScale.toFixed(2)); } catch {}
+  try { invokeTypedMain(IpcInvoke.fontScaleSet, nextFontScale); } catch {}
 };
 
 export const loadFontScale: DL.LoadFontScale = () => {
