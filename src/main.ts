@@ -1,7 +1,6 @@
 const development = process.env.NODE_ENV === 'development';
 
 import { app, BrowserWindow, dialog, ipcMain, Menu } from 'electron';
-import type { MenuItemConstructorOptions } from 'electron';
 import * as path from 'path';
 import * as os from "os";
 import { i18n } from './i18n';
@@ -9,8 +8,6 @@ import * as utils from './library/utils';
 import * as cdbact from './modules/metadata/codebookActions';
 import { settings } from './modules/settings';
 import { getBackend } from './modules/backend';
-import { IpcEvent } from './transport/ipcRoutes';
-import * as cdb from './modules/metadata/codebook';
 import {
     configureLinuxRendering,
     createStartupFailureReporter,
@@ -37,6 +34,7 @@ import {
     readVarMetaFromFragment,
     readVarXmlFragmentFast,
 } from './host/electron/variableFragmentAccess';
+import { buildMainMenuTemplate, ensureDefaultTreeLabelMode } from './host/electron/mainProcessMenu';
 
 app.setName('MetadataPublisher');
 
@@ -84,7 +82,19 @@ const auxiliaryWindows = createAuxiliaryWindowManager({
 });
 
 const rebuildApplicationMenu = () => {
-    const mainMenu = Menu.buildFromTemplate(buildMainMenuTemplate());
+    const mainMenu = Menu.buildFromTemplate(buildMainMenuTemplate({
+        auxiliaryWindows,
+        backendBoot,
+        codebookActions,
+        dialog,
+        getLocale: () => i18n.getLocale(),
+        getMainWindow: () => (mainWindow && !mainWindow.isDestroyed() ? mainWindow : null),
+        getLocales: () => i18n.availableLocales(__dirname),
+        rebuildApplicationMenu,
+        setLocale: (lang) => i18n.setLocale(lang),
+        settings,
+        t: (key) => i18n.t(key),
+    }));
     Menu.setApplicationMenu(mainMenu);
 };
 
@@ -187,199 +197,6 @@ function setupIPC() {
     } catch { /* noop: handler may already be registered in some hot-reload flows */ }
 }
 
-function buildMainMenuTemplate(): MenuItemConstructorOptions[] {
-    const fileSubmenu: MenuItemConstructorOptions[] = [
-        { // New document (reset)
-            label: i18n.t('menu.file.new'),
-            accelerator: 'CommandOrControl+N',
-            click: async () => {
-                try {
-                    // Reset UI state first (tabs/panels), then seed a fresh in-memory codeBook.
-                    BrowserWindow.getAllWindows().forEach((win) => {
-                        if (!win.isDestroyed()) win.webContents.send('newDocument');
-                    });
-                    await (codebookActions as any).newCodebook?.();
-                } catch {}
-            }
-        },
-        { // Close document (back to initial screen)
-            label: i18n.t('menu.file.close'),
-            accelerator: 'CommandOrControl+W',
-            click: async () => {
-                try {
-                    const loaded = cdb.getLoadedCodebook();
-                    if (loaded && cdb.isCodebookDirty()) {
-                        const res = dialog.showMessageBoxSync(mainWindow ?? undefined, {
-                            type: 'warning',
-                            buttons: [
-                                i18n.t('messages.close.save'),
-                                i18n.t('messages.close.discard'),
-                                i18n.t('messages.close.cancel'),
-                            ],
-                            defaultId: 0,
-                            cancelId: 2,
-                            message: i18n.t('messages.close.unsaved.title'),
-                            detail: i18n.t('messages.close.unsaved.detail'),
-                            normalizeAccessKeys: true,
-                        });
-                        if (res === 2) return; // cancel
-                        if (res === 0) {
-                            await (codebookActions as any).promptSaveDDIXml?.();
-                            // If save didn't happen or failed, keep document open.
-                            if (cdb.isCodebookDirty()) return;
-                        }
-                    }
-
-                    // Clear current loaded codebook and notify renderers to reset UI to initial screen.
-                    cdb.setLoadedCodebook(null);
-                    try { cdb.setLoadedCodebookSourcePath(null); } catch {}
-                    try { cdb.setLoadedCodebookExportHintPath(null); } catch {}
-                    try { cdb.setLoadedCodebookSavePath(null); } catch {}
-                    try { cdb.setLoadedCodebookImportSource('unknown'); } catch {}
-                    try { cdb.setVarXmlIndex(null); } catch {}
-                    try { cdb.setShadowXmlPath(null); } catch {}
-                    try { cdb.clearVarXmlOverrides(); } catch {}
-                    try { cdb.clearVarXmlFragments(); } catch {}
-                    try { cdb.setCodebookDirty(false); } catch {}
-
-                    BrowserWindow.getAllWindows().forEach((win) => {
-                        if (!win.isDestroyed()) win.webContents.send('newDocument');
-                    });
-                } catch {}
-            }
-        },
-        { // Load
-            label: i18n.t('menu.file.load'),
-            accelerator: 'CommandOrControl+L',
-            click: async () => { await codebookActions.promptLoadCodebook(); }
-        },
-        { // Save
-            label: i18n.t('menu.file.save'),
-            accelerator: 'CommandOrControl+S',
-            click: async () => { await (codebookActions as any).promptSaveDDIXml?.(); }
-        },
-        { // Save As
-            label: i18n.t('menu.file.saveas'),
-            accelerator: 'CommandOrControl+Shift+S',
-            click: async () => { await (codebookActions as any).promptSaveAsDDIXml?.(); }
-        },
-        { role: 'quit', label: i18n.t('menu.quit') },
-    ];
-
-    const editMenu: MenuItemConstructorOptions = {
-        label: i18n.t('menu.edit'),
-        submenu: [
-        { role: 'undo', label: i18n.t('menu.edit.undo') },
-        { role: 'redo', label: i18n.t('menu.edit.redo') },
-        { type: 'separator' },
-        { role: 'cut', label: i18n.t('menu.edit.cut') },
-        { role: 'copy', label: i18n.t('menu.edit.copy') },
-        { role: 'paste', label: i18n.t('menu.edit.paste') },
-        { role: 'selectAll', label: i18n.t('menu.edit.selectAll') },
-        ],
-    };
-
-    const template: MenuItemConstructorOptions[] = [];
-    template.push({ label: i18n.t('menu.file'), submenu: fileSubmenu, enabled: !backendBoot.isBooting() });
-    // Disable the whole Edit menu while booting to avoid accelerators
-    template.push({ ...editMenu, enabled: !backendBoot.isBooting() });
-
-    // const toolsSubmenu: MenuItemConstructorOptions[] = [
-    //     {
-    //         label: 'Add DDI element…',
-    //         accelerator: 'CommandOrControl+Shift+A',
-    //         enabled: !backendBoot.isBooting(),
-    //         click: () => auxiliaryWindows.openPickerWindow({ mode: 'elements' }),
-    //     },
-    // ];
-    // template.push({ label: 'DDI', submenu: toolsSubmenu, enabled: !backendBoot.isBooting() });
-
-    // Language submenu (simple demo, lists available locales)
-    const langs = i18n.availableLocales(__dirname);
-    const languageDisplay: Record<string, string> = {
-        en: 'English',
-        fr: 'Français',
-        ro: 'Română',
-        es: 'Español',
-        de: 'Deutsch',
-        it: 'Italiano',
-        pt: 'Português',
-        zh: '中文',
-        ja: '日本語',
-        ko: '한국어',
-    };
-
-    const langSubmenu: MenuItemConstructorOptions[] = langs.map((lang) => ({
-        label: `${languageDisplay[lang] ?? lang}${lang === i18n.getLocale() ? ' ✓' : ''}`,
-        type: 'normal',
-        click: () => {
-            i18n.setLocale(lang);
-            try { settings.set('language', lang); } catch {}
-
-            rebuildApplicationMenu();
-
-            BrowserWindow.getAllWindows().forEach((win) => {
-                if (!win.isDestroyed()) {
-                    try { win.webContents.send(IpcEvent.i18nLanguageChanged, lang); } catch {}
-                }
-            });
-        },
-    }));
-
-    template.push({ label: i18n.t('menu.language'), submenu: langSubmenu, enabled: !backendBoot.isBooting() });
-
-    // Settings menu: Tree label mode
-    const currentLabelMode = (() => {
-        const v = settings.get('treeLabelMode');
-        return (v === 'name' || v === 'title' || v === 'both') ? (v as string) : 'both';
-    })();
-
-    const setMode = (mode: 'name' | 'title' | 'both') => {
-        try { settings.set('treeLabelMode', mode); } catch {}
-        // Notify all renderers
-        BrowserWindow.getAllWindows().forEach((win) => {
-            if (!win.isDestroyed()) {
-                try { win.webContents.send(IpcEvent.treeLabelModeChanged, mode); } catch {}
-            }
-        });
-        // Rebuild menus to update radio checkmarks
-        rebuildApplicationMenu();
-    };
-
-    const treeLabelsSubmenu: MenuItemConstructorOptions[] = [
-        { label: i18n.t('tree.names'), type: 'radio', checked: currentLabelMode === 'name', click: () => setMode('name') },
-        { label: i18n.t('tree.titles'), type: 'radio', checked: currentLabelMode === 'title', click: () => setMode('title') },
-        { label: i18n.t('tree.nametitles'), type: 'radio', checked: currentLabelMode === 'both', click: () => setMode('both') },
-    ];
-
-    const settingsSubmenu: MenuItemConstructorOptions[] = [
-        {
-            label: i18n.t('tree.labels'),
-            submenu: treeLabelsSubmenu
-        },
-    ];
-
-    template.push({
-        label: i18n.t('menu.settings'),
-        submenu: settingsSubmenu,
-        enabled: !backendBoot.isBooting()
-    });
-
-    const helpSubmenu: MenuItemConstructorOptions[] = [
-        {
-            label: i18n.t('menu.help.about'),
-            click: () => auxiliaryWindows.createAboutWindow()
-        },
-    ];
-
-    template.push({
-        label: i18n.t('menu.help'),
-        submenu: helpSubmenu
-    });
-
-    return template;
-}
-
 app.whenReady().then(async () => {
     // Initialize i18n with saved language or system locale (best-effort)
     try {
@@ -411,11 +228,7 @@ app.whenReady().then(async () => {
 
     setupIPC();
 
-    // Ensure a default label mode exists
-    try {
-        const v = settings.get('treeLabelMode');
-        if (v !== 'name' && v !== 'title' && v !== 'both') settings.set('treeLabelMode', 'both');
-    } catch {}
+    ensureDefaultTreeLabelMode(settings);
 });
 
 app.on('window-all-closed', () => {
