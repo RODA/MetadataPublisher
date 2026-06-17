@@ -1,6 +1,5 @@
 import { invokeTypedMain, sendMain } from '../../transport/appClient';
 import { IpcInvoke, IpcSend } from '../../transport/ipcRoutes';
-import { renderState } from './state';
 
 import {
   InitSplitter,
@@ -10,6 +9,10 @@ import {
   InitLeafSplitter,
   InitLeafBottomSplitter
 } from './splitters.types';
+
+const metaLeafSplitState: Record<string, number> = {};
+const metaLeafBottomSplitState: Record<string, number> = {};
+let metaSplitSettingsLoaded = false;
 
 export const initSplitter: InitSplitter = () => {
   const LS_KEY = 'mp-left-width';
@@ -322,25 +325,25 @@ export const initDocSplitter: InitDocSplitter = (container, splitter) => {
 };
 
 export const ensureMetaSplitSettings: EnsureMetaSplitSettings = () => {
-  if (renderState.metaSplitSettingsLoaded) return;
-  renderState.metaSplitSettingsLoaded = true;
+  if (metaSplitSettingsLoaded) return;
+  metaSplitSettingsLoaded = true;
   try {
     invokeTypedMain(IpcInvoke.splitMetaGet).then((v) => {
       if (v && typeof v === 'object') {
         const t = Number((v as any).top);
         const l = Number((v as any).left);
-        if (Number.isFinite(t) && t > 0 && t < 1) renderState.metaLeafSplitState.global = t;
-        if (Number.isFinite(l) && l > 0 && l < 1) renderState.metaLeafBottomSplitState.global = l;
+        if (Number.isFinite(t) && t > 0 && t < 1) metaLeafSplitState.global = t;
+        if (Number.isFinite(l) && l > 0 && l < 1) metaLeafBottomSplitState.global = l;
         const leaf = document.querySelector('.meta-leaf') as HTMLElement | null;
         if (leaf) {
-          const topFrac = renderState.metaLeafSplitState.global ?? 0.55;
+          const topFrac = metaLeafSplitState.global ?? 0.55;
           const rect = leaf.getBoundingClientRect();
           const totalH = rect.height || 1;
           const topPx = Math.round(totalH * topFrac);
           leaf.style.setProperty('--meta-leaf-top-height', `${topPx}px`);
           const bottom = leaf.querySelector('.meta-leaf-bottom') as HTMLElement | null;
           if (bottom) {
-            const leftFrac = renderState.metaLeafBottomSplitState.global ?? 0.5;
+            const leftFrac = metaLeafBottomSplitState.global ?? 0.5;
             const rectB = bottom.getBoundingClientRect();
             const totalW = rectB.width || 1;
             const leftPx = Math.round(totalW * leftFrac);
@@ -356,7 +359,7 @@ export const initLeafSplitter: InitLeafSplitter = (container, splitter, key) => 
   const MIN_TOP = 120;
   const MIN_BOTTOM = 160;
   ensureMetaSplitSettings();
-  let frac = typeof renderState.metaLeafSplitState[key] === 'number' ? renderState.metaLeafSplitState[key] : 0.55;
+  let frac = typeof metaLeafSplitState[key] === 'number' ? metaLeafSplitState[key] : 0.55;
 
   const applyFromFrac = () => {
     const rect = container.getBoundingClientRect();
@@ -379,8 +382,8 @@ export const initLeafSplitter: InitLeafSplitter = (container, splitter, key) => 
     container.style.setProperty('--meta-leaf-top-height', `${Math.round(topPx)}px`);
     if (rect.height > 0) {
       frac = topPx / rect.height;
-      renderState.metaLeafSplitState[key] = frac;
-      const leftFrac = renderState.metaLeafBottomSplitState[key] ?? 0.5;
+      metaLeafSplitState[key] = frac;
+      const leftFrac = metaLeafBottomSplitState[key] ?? 0.5;
       try { sendMain(IpcSend.splitMetaSet, frac, leftFrac); } catch {}
     }
   };
@@ -401,7 +404,7 @@ export const initLeafBottomSplitter: InitLeafBottomSplitter = (container, splitt
   const MIN_LEFT = 160;
   const MIN_RIGHT = 160;
   ensureMetaSplitSettings();
-  let frac = typeof renderState.metaLeafBottomSplitState[key] === 'number' ? renderState.metaLeafBottomSplitState[key] : 0.5;
+  let frac = typeof metaLeafBottomSplitState[key] === 'number' ? metaLeafBottomSplitState[key] : 0.5;
 
   const applyFromFrac = () => {
     const rect = container.getBoundingClientRect();
@@ -424,8 +427,8 @@ export const initLeafBottomSplitter: InitLeafBottomSplitter = (container, splitt
     container.style.setProperty('--meta-leaf-left-width', `${Math.round(leftPx)}px`);
     if (rect.width > 0) {
       frac = leftPx / rect.width;
-      renderState.metaLeafBottomSplitState[key] = frac;
-      const topFrac = renderState.metaLeafSplitState[key] ?? 0.55;
+      metaLeafBottomSplitState[key] = frac;
+      const topFrac = metaLeafSplitState[key] ?? 0.55;
       try { sendMain(IpcSend.splitMetaSet, topFrac, frac); } catch {}
     }
   };

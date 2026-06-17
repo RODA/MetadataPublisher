@@ -1,7 +1,7 @@
 import type { Backend } from '../../backend';
-import { escapeForR } from '../../backend/rUtils';
 import { createLogger } from '../../../library/logger';
 import { runOrThrowNoUi } from '../runtime/rBackend';
+import { updateDatasetVarSignalsBatchCommand } from '../runtime/rCommands';
 import { deriveVarSignalsFromVarXmlJs, type VarSignalPayload } from '../mutations/codebookMutations';
 import { startVarXmlIndex, type VarXmlIndex } from './varXmlIndex';
 
@@ -25,10 +25,9 @@ export const updateDatasetVarSignalsBatchVoid = async (
 ) => {
     if (!items.length) return;
     try {
-        const payload = escapeForR(JSON.stringify({ vars: items }));
         await runOrThrowNoUi(
             backend,
-            `update_dataset_var_signals_batch("${payload}")`,
+            updateDatasetVarSignalsBatchCommand(items),
             { returnValue: false }
         );
     } catch (error) {

@@ -6,6 +6,9 @@ const {
     describeVariableStats,
 } = require('../dist/modules/metadata/runtime/rBackend');
 const {
+    serializeMetadataRCommand,
+} = require('../dist/modules/metadata/runtime/rCommands');
+const {
     updateDatasetVarSignalsBatchVoid,
 } = require('../dist/modules/metadata/fragments/backgroundVarIndex');
 
@@ -100,4 +103,24 @@ test('serializes variable signal batch update as one escaped JSON payload', asyn
             opts: { returnValue: false },
         },
     ]);
+});
+
+test('serializes typed metadata R command protocol requests', () => {
+    assert.equal(
+        serializeMetadataRCommand({
+            kind: 'describe-variable',
+            variableName: 'age"score\\raw',
+            weightVariableName: 'weight"main\\raw',
+        }),
+        'describe_variable("age\\"score/raw", wt = "weight\\"main/raw")'
+    );
+
+    assert.equal(
+        serializeMetadataRCommand({
+            kind: 'describe-variable-stats',
+            variableName: 'income',
+            weightVariableName: null,
+        }),
+        'describe_variable_stats("income", wt = NULL)'
+    );
 });
