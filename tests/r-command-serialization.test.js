@@ -6,6 +6,9 @@ const {
     describeVariableStats,
 } = require('../dist/modules/metadata/runtime/rBackend');
 const {
+    escapeForR,
+} = require('../dist/modules/backend/rUtils');
+const {
     describeVariableCommand,
     describeVariableStatsCommand,
     getVariableMetadataBatchCommand,
@@ -19,7 +22,14 @@ const {
 } = require('../dist/modules/metadata/fragments/backgroundVarIndex');
 
 const escapeForRCommand = (text) => {
-    return String(text).replace(/\\/g, '/').replace(/"/g, '\\"');
+    return String(text)
+        .replace(/\\/g, '\\\\')
+        .replace(/"/g, '\\"')
+        .replace(/\n/g, '\\n')
+        .replace(/\r/g, '\\r')
+        .replace(/\t/g, '\\t')
+        .replace(/\f/g, '\\f')
+        .replace(/\u0008/g, '\\b');
 };
 
 const makeBackend = () => {
@@ -38,6 +48,13 @@ const makeBackend = () => {
     };
 };
 
+test('escapes R string literals without rewriting user backslashes', () => {
+    assert.equal(
+        escapeForR('Income \\ tax "raw"\nnext\tcol'),
+        'Income \\\\ tax \\"raw\\"\\nnext\\tcol'
+    );
+});
+
 test('serializes describe-variable command with escaped names and weights', async () => {
     const { backend, calls } = makeBackend();
     const reloadLoadedDataset = async () => {
@@ -54,7 +71,7 @@ test('serializes describe-variable command with escaped names and weights', asyn
     assert.deepEqual(result, { ok: true });
     assert.deepEqual(calls, [
         {
-            cmd: 'describe_variable("age\\"score/raw", wt = "weight\\"main/raw")',
+            cmd: 'describe_variable("age\\"score\\\\raw", wt = "weight\\"main\\\\raw")',
             opts: { returnValue: undefined },
         },
     ]);
@@ -140,7 +157,7 @@ test('serializes typed metadata R command protocol requests', () => {
             kind: 'load-embedded-dataset-b64-file',
             filePath: '/tmp/raw"data\\file.b64',
         }),
-        'load_embedded_dataset_b64_file("/tmp/raw\\"data/file.b64")'
+        'load_embedded_dataset_b64_file("/tmp/raw\\"data\\\\file.b64")'
     );
 
     assert.equal(
@@ -148,7 +165,7 @@ test('serializes typed metadata R command protocol requests', () => {
             kind: 'convert-dataset',
             filePath: '/tmp/source"data\\file.sav',
         }),
-        'dataset <- DDIwR::convert("/tmp/source\\"data/file.sav")'
+        'dataset <- DDIwR::convert("/tmp/source\\"data\\\\file.sav")'
     );
 
     assert.equal(
@@ -185,7 +202,7 @@ test('serializes typed metadata R command protocol requests', () => {
             kind: 'get-variable-metadata-one',
             variableName: 'age"score\\raw',
         }),
-        'get_variable_meta("age\\"score/raw")'
+        'get_variable_meta("age\\"score\\\\raw")'
     );
 
     assert.equal(
@@ -194,7 +211,7 @@ test('serializes typed metadata R command protocol requests', () => {
             variableName: 'age"score\\raw',
             weightVariableName: 'weight"main\\raw',
         }),
-        'describe_variable("age\\"score/raw", wt = "weight\\"main/raw")'
+        'describe_variable("age\\"score\\\\raw", wt = "weight\\"main\\\\raw")'
     );
 
     assert.equal(
@@ -212,7 +229,7 @@ test('serializes typed metadata R command protocol requests', () => {
             variableName: 'age"score\\raw',
             patch: { label: 'Age "raw"', decimals: 2 },
         }),
-        `update_variable_meta("age\\"score/raw", "${escapeForRCommand(JSON.stringify({ label: 'Age "raw"', decimals: 2 }))}")`
+        `update_variable_meta("age\\"score\\\\raw", "${escapeForRCommand(JSON.stringify({ label: 'Age "raw"', decimals: 2 }))}")`
     );
 
     assert.equal(
