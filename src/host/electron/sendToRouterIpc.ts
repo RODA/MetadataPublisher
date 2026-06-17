@@ -165,14 +165,14 @@ export const registerSendToRouterIpc = (options: RegisterSendToRouterIpcOptions)
 
         if (window === 'all') {
             BrowserWindow.getAllWindows().forEach((win) => {
-                win.webContents.send(`message-from-main-${channel}`, ...args);
+                win.webContents.send(channel, ...args);
             });
             return;
         }
 
         const win = BrowserWindow.fromId(options.windowIds[window]);
         if (win && !win.isDestroyed() && !win.webContents.isDestroyed()) {
-            win.webContents.send(`message-from-main-${channel}`, ...args);
+            win.webContents.send(channel, ...args);
         }
     });
 };

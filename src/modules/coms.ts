@@ -21,17 +21,12 @@ const handlers: Record<string, string> = {
 const ensureIpcForwarders = (channel: string) => {
     if (ipcForwarders.has(channel)) return;
 
-    const responseChannel = `message-from-main-${channel}`;
-    const offResponse = onMain(responseChannel, (_event, ...args) => {
-        messenger.emit(channel, ...args);
-    });
-    const offClean = onMain(channel, (_event, ...args) => {
+    const off = onMain(channel, (_event, ...args) => {
         messenger.emit(channel, ...args);
     });
 
     ipcForwarders.set(channel, () => {
-        try { offResponse(); } catch {}
-        try { offClean(); } catch {}
+        try { off(); } catch {}
         ipcForwarders.delete(channel);
     });
 };
