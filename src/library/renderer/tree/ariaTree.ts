@@ -16,9 +16,13 @@ import {
   getLastRendererDatasetSelectedVariable,
   getRendererDatasetSelectedVariable,
   getRendererDatasetSelectionKind,
+  getRendererVariableMetadataCache,
+  getRendererVariableNamesCache,
   setLastRendererDatasetSelectedVariable,
   setRendererDatasetSelectedVariable,
   setRendererDatasetSelectionKind,
+  setRendererVariableMetadataCache,
+  setRendererVariableNamesCache,
   shouldSuppressCommit,
 } from '../rendererStore';
 import { loadVariableDetails } from '../stats';
@@ -86,10 +90,10 @@ export function mountAriaTree(
   let datasetSelectedVariable: string | null = prevDataset?.selectedVariable ?? getRendererDatasetSelectedVariable() ?? null;
   let cachedVariableNames: string[] | null = prevDataset?.variableNames
     ? [...prevDataset.variableNames]
-    : (renderState.cachedVariableNamesGlobal ? [...renderState.cachedVariableNamesGlobal] : null);
+    : getRendererVariableNamesCache();
   let cachedVariableMetadata: VariableMeta[] | null = prevDataset?.variableMetadata
     ? [...prevDataset.variableMetadata]
-    : (renderState.cachedVariableMetadataGlobal ? [...renderState.cachedVariableMetadataGlobal] as VariableMeta[] : null);
+    : getRendererVariableMetadataCache<VariableMeta>();
   let bottomTab: 'stats' | 'doc' = prevDataset?.bottomTab ?? 'stats';
 
   const snapshotDatasetState = (): DatasetTreeUiState => ({
@@ -242,8 +246,8 @@ export function mountAriaTree(
   const updateVariableCache = (variables: VariableMeta[]) => {
     cachedVariableMetadata = variables;
     cachedVariableNames = variables.map((v) => v.name);
-    renderState.cachedVariableMetadataGlobal = [...variables];
-    renderState.cachedVariableNamesGlobal = [...cachedVariableNames];
+    setRendererVariableMetadataCache([...variables]);
+    setRendererVariableNamesCache([...cachedVariableNames]);
   };
 
   const renderVariableTable = (vars: VariableMeta[]) => {
@@ -611,7 +615,7 @@ export function mountAriaTree(
                   const idx = cachedVariableMetadata.findIndex((x) => x.name === nextName || x.name === originalName);
                   if (idx >= 0) {
                     cachedVariableMetadata[idx] = { ...cachedVariableMetadata[idx], measure: nextMeasure, name: nextName };
-                    renderState.cachedVariableMetadataGlobal = [...cachedVariableMetadata];
+                    setRendererVariableMetadataCache([...cachedVariableMetadata]);
                   }
                 }
               } catch {}
@@ -670,7 +674,7 @@ export function mountAriaTree(
                       [key]: normalizedValue === '' ? null : Number(normalizedValue),
                       name: nextName,
                     } as VariableMeta;
-                    renderState.cachedVariableMetadataGlobal = [...cachedVariableMetadata];
+                    setRendererVariableMetadataCache([...cachedVariableMetadata]);
                   }
                 }
               } catch {}
@@ -814,7 +818,7 @@ export function mountAriaTree(
                 attemptedOneShot.add(name);
               }
               if (cachedVariableMetadata) {
-                renderState.cachedVariableMetadataGlobal = [...cachedVariableMetadata];
+                setRendererVariableMetadataCache([...cachedVariableMetadata]);
               }
             } catch {
               // Leave for retry on next probe if needed.
@@ -1045,8 +1049,9 @@ export function mountAriaTree(
         } else {
           await renderState.varsPrefetchPromise;
         }
-        const prefetched = renderState.cachedVariableMetadataGlobal
-          ? normalizeVariableMetadata(renderState.cachedVariableMetadataGlobal as unknown)
+        const cachedMetadata = getRendererVariableMetadataCache();
+        const prefetched = cachedMetadata
+          ? normalizeVariableMetadata(cachedMetadata as unknown)
           : [];
         if (prefetched.length) {
           varsLoaded = true;
@@ -1056,8 +1061,9 @@ export function mountAriaTree(
         }
         // Prefetch may have failed or produced empty output; fall through to direct load.
       }
-      if (renderState.cachedVariableMetadataGlobal) {
-        const cached = normalizeVariableMetadata(renderState.cachedVariableMetadataGlobal as unknown);
+      const cachedMetadata = getRendererVariableMetadataCache();
+      if (cachedMetadata) {
+        const cached = normalizeVariableMetadata(cachedMetadata as unknown);
         if (cached.length) {
           varsLoaded = true;
           populateVarsHost(cached);

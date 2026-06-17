@@ -62,8 +62,6 @@ export const renderState = {
     lastOpts: undefined,
   } as { currentVar: string | null; data: StatsTypes.VariableStatsDetails | null; lastOpts?: { loading?: boolean; error?: boolean } },
   variableDetailsNonce: 0,
-  cachedVariableNamesGlobal: null as string[] | null,
-  cachedVariableMetadataGlobal: null as any[] | null,
   varsLoading: false,
   varsPrefetchPromise: null as Promise<void> | null,
   pendingMetaLeafScroll: null as number | null,

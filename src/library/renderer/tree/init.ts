@@ -12,12 +12,15 @@ import { applyDatasetToolbarState, hideDatasetView } from '../dataset';
 import {
   getRendererDatasetSelectedVariable,
   getRendererDatasetSelectionKind,
+  getRendererVariableMetadataCache,
   isEnterCommitListenerInstalled,
   markEnterCommitListenerInstalled,
+  resetRendererVariableCache,
   setLastRendererDatasetSelectedVariable,
   setRendererDatasetSelectedVariable,
   setRendererDatasetSelectionKind,
   setRendererDatasetMissing,
+  setRendererVariableMetadataCache,
   suppressCommitFor,
 } from '../rendererStore';
 import {
@@ -1544,7 +1547,7 @@ export const initTree: InitTree = () => {
             const names: unknown = await invokeTypedMain(IpcInvoke.variableNames);
             const arr = Array.isArray(names) ? (names as string[]) : [];
             const variables = arr.map((name) => ({ name: String(name) }));
-            renderState.cachedVariableMetadataGlobal = [...variables];
+            setRendererVariableMetadataCache([...variables]);
             // Hot-hydrate first visible rows in background so opening Variables
             // shows metadata immediately for the top entries.
             const warmCount = Math.min(20, arr.length);
@@ -1563,14 +1566,12 @@ export const initTree: InitTree = () => {
                     }
                   }
                   if (!byName.size) return;
-                  const current = Array.isArray(renderState.cachedVariableMetadataGlobal)
-                    ? (renderState.cachedVariableMetadataGlobal as Array<Record<string, unknown>>)
-                    : [];
-                  renderState.cachedVariableMetadataGlobal = current.map((row) => {
+                  const current = getRendererVariableMetadataCache<Record<string, unknown>>() ?? [];
+                  setRendererVariableMetadataCache(current.map((row) => {
                     const name = typeof row?.name === 'string' ? row.name : '';
                     if (!name || !byName.has(name)) return row;
                     return { ...row, ...byName.get(name)! };
-                  });
+                  }));
                 } catch {
                   // Best effort warm-hydration only.
                 }
@@ -3551,8 +3552,7 @@ export const initTree: InitTree = () => {
 };
 
 const resetVariableCache = () => {
-  renderState.cachedVariableNamesGlobal = null;
-  renderState.cachedVariableMetadataGlobal = null;
+  resetRendererVariableCache();
   setRendererDatasetSelectionKind(null);
   setRendererDatasetSelectedVariable(null);
   setLastRendererDatasetSelectedVariable(null);

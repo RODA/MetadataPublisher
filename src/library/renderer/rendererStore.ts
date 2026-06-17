@@ -8,10 +8,19 @@ type RendererState = {
   fontScale: number;
   lastDatasetSelectedVariable: string | null;
   suppressCommitUntil: number;
+  variableMetadataCache: unknown[] | null;
+  variableNamesCache: string[] | null;
 };
 
 type RendererStateListener = (state: Readonly<RendererState>) => void;
 export type RendererDatasetSelectionKind = 'editor' | 'variable' | null;
+
+const copyCacheRow = <T = unknown>(row: T): T => {
+  if (row && typeof row === 'object' && !Array.isArray(row)) {
+    return { ...(row as Record<string, unknown>) } as T;
+  }
+  return row;
+};
 
 const createInitialState = (): RendererState => ({
   datasetMissing: false,
@@ -21,6 +30,8 @@ const createInitialState = (): RendererState => ({
   fontScale: FONT_SCALE_DEFAULT,
   lastDatasetSelectedVariable: null,
   suppressCommitUntil: 0,
+  variableMetadataCache: null,
+  variableNamesCache: null,
 });
 
 class RendererStore {
@@ -94,6 +105,37 @@ export const resetRendererDatasetSelection = (): void => {
     datasetSelectionKind: null,
     datasetSelectedVariable: null,
     lastDatasetSelectedVariable: null,
+  });
+};
+
+export const getRendererVariableNamesCache = (): string[] | null => {
+  const names = rendererStore.getState().variableNamesCache;
+  return names ? [...names] : null;
+};
+
+export const setRendererVariableNamesCache = (variableNamesCache: string[] | null): void => {
+  rendererStore.update({
+    variableNamesCache: Array.isArray(variableNamesCache) ? [...variableNamesCache] : null,
+  });
+};
+
+export const getRendererVariableMetadataCache = <T = unknown>(): T[] | null => {
+  const rows = rendererStore.getState().variableMetadataCache;
+  return rows ? rows.map((row) => copyCacheRow(row)) as T[] : null;
+};
+
+export const setRendererVariableMetadataCache = (variableMetadataCache: unknown[] | null): void => {
+  rendererStore.update({
+    variableMetadataCache: Array.isArray(variableMetadataCache)
+      ? variableMetadataCache.map((row) => copyCacheRow(row))
+      : null,
+  });
+};
+
+export const resetRendererVariableCache = (): void => {
+  rendererStore.update({
+    variableMetadataCache: null,
+    variableNamesCache: null,
   });
 };
 

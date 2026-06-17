@@ -14,7 +14,12 @@ import { docIdxPathToRelXpath, formatDocTreeNodeLabel, getCurrentDocTreeRoot, ge
 import { coms } from '../../modules/coms';
 import { renderLabelsArea } from './labels';
 import { extractVariableCategoriesFromVarXml } from './varXml';
-import { isRendererDatasetMissing, shouldSuppressCommit } from './rendererStore';
+import {
+  getRendererVariableMetadataCache,
+  isRendererDatasetMissing,
+  setRendererVariableMetadataCache,
+  shouldSuppressCommit,
+} from './rendererStore';
 
 export const renderDocMeta: RenderDocMeta = (elementName) => {
   if (!renderState.docMetaContext) return;
@@ -188,10 +193,17 @@ export const renderDocMeta: RenderDocMeta = (elementName) => {
             const nextLabel = cmd?.op === 'removeContent' ? '' : String(cmd?.value ?? '');
             // Update cached variable metadata, if present.
             try {
-              const cache = (renderState as any).cachedVariableMetadataGlobal as any[] | null;
+              const cache = getRendererVariableMetadataCache<Record<string, unknown>>();
               if (Array.isArray(cache)) {
-                const it = cache.find((x) => x && typeof x === 'object' && String((x as any).name ?? '') === varName);
-                if (it) (it as any).label = nextLabel;
+                let changed = false;
+                const next = cache.map((row) => {
+                  if (!row || typeof row !== 'object' || String((row as any).name ?? '') !== varName) return row;
+                  changed = true;
+                  return { ...row, label: nextLabel };
+                });
+                if (changed) {
+                  setRendererVariableMetadataCache(next);
+                }
               }
             } catch {}
             // Update the visible table cell for label.

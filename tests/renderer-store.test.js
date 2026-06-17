@@ -7,15 +7,20 @@ const {
     getRendererDatasetSelectedVariable,
     getRendererDatasetSelectionKind,
     getRendererFontScale,
+    getRendererVariableMetadataCache,
+    getRendererVariableNamesCache,
     isRendererDatasetMissing,
     isEnterCommitListenerInstalled,
     markEnterCommitListenerInstalled,
     rendererStore,
     resetRendererDatasetSelection,
+    resetRendererVariableCache,
     setLastRendererDatasetSelectedVariable,
     setRendererDatasetMissing,
     setRendererDatasetSelection,
     setRendererFontScale,
+    setRendererVariableMetadataCache,
+    setRendererVariableNamesCache,
     shouldSuppressCommit,
     suppressCommitFor,
 } = require('../dist/library/renderer/rendererStore');
@@ -87,6 +92,19 @@ resetRendererDatasetSelection();
 assert.equal(getRendererDatasetSelectionKind(), null);
 assert.equal(getRendererDatasetSelectedVariable(), null);
 assert.equal(getLastRendererDatasetSelectedVariable(), null);
+setRendererVariableNamesCache(['age', 'income']);
+setRendererVariableMetadataCache([{ name: 'age', label: 'Age' }]);
+const namesCache = getRendererVariableNamesCache();
+const metadataCache = getRendererVariableMetadataCache();
+assert.deepEqual(namesCache, ['age', 'income']);
+assert.deepEqual(metadataCache, [{ name: 'age', label: 'Age' }]);
+namesCache.push('mutated');
+metadataCache[0].label = 'Mutated';
+assert.deepEqual(getRendererVariableNamesCache(), ['age', 'income']);
+assert.deepEqual(getRendererVariableMetadataCache(), [{ name: 'age', label: 'Age' }]);
+resetRendererVariableCache();
+assert.equal(getRendererVariableNamesCache(), null);
+assert.equal(getRendererVariableMetadataCache(), null);
 assert.deepEqual(seen, [
     { datasetMissing: false, datasetSelectedVariable: null, datasetSelectionKind: null, enterCommitListenerInstalled: false, fontScale: 1.15, lastDatasetSelectedVariable: null, suppressCommitUntil: 0 },
     { datasetMissing: false, datasetSelectedVariable: null, datasetSelectionKind: null, enterCommitListenerInstalled: false, fontScale: 0.9, lastDatasetSelectedVariable: null, suppressCommitUntil: 0 },
