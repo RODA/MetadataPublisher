@@ -18,11 +18,14 @@ import {
   getRendererDatasetSelectionKind,
   getRendererVariableMetadataCache,
   getRendererVariableNamesCache,
+  getRendererVariablePrefetchPromise,
   setLastRendererDatasetSelectedVariable,
   setRendererDatasetSelectedVariable,
   setRendererDatasetSelectionKind,
+  setRendererVariableListLoading,
   setRendererVariableMetadataCache,
   setRendererVariableNamesCache,
+  setRendererVariablePrefetchPromise,
   shouldSuppressCommit,
 } from '../rendererStore';
 import { loadVariableDetails } from '../stats';
@@ -1042,12 +1045,13 @@ export function mountAriaTree(
 
     const loadVariables = async (withCover: boolean): Promise<void> => {
       if (varsLoaded) return;
-      if (renderState.varsPrefetchPromise) {
+      const prefetchPromise = getRendererVariablePrefetchPromise();
+      if (prefetchPromise) {
         if (withCover) {
           renderState.setDatasetLoading(true);
-          try { await renderState.varsPrefetchPromise; } finally { renderState.setDatasetLoading(false); }
+          try { await prefetchPromise; } finally { renderState.setDatasetLoading(false); }
         } else {
-          await renderState.varsPrefetchPromise;
+          await prefetchPromise;
         }
         const cachedMetadata = getRendererVariableMetadataCache();
         const prefetched = cachedMetadata
@@ -1071,7 +1075,7 @@ export function mountAriaTree(
           return;
         }
       }
-      renderState.varsLoading = true;
+      setRendererVariableListLoading(true);
       const runner = (async () => {
         if (withCover) renderState.setDatasetLoading(true);
         try {
@@ -1086,11 +1090,11 @@ export function mountAriaTree(
           renderLabelsArea(null, undefined, { error: true });
         } finally {
           if (withCover) renderState.setDatasetLoading(false);
-          renderState.varsLoading = false;
-          renderState.varsPrefetchPromise = null;
+          setRendererVariableListLoading(false);
+          setRendererVariablePrefetchPromise(null);
         }
       })();
-      renderState.varsPrefetchPromise = runner;
+      setRendererVariablePrefetchPromise(runner);
       await runner;
     };
 
@@ -1179,7 +1183,7 @@ export function mountAriaTree(
       if (docBtn) docBtn.disabled = false;
     }
     // Kick off background variable metadata load to avoid later cover flashes
-    if (!varsLoaded && !renderState.varsPrefetchPromise) {
+    if (!varsLoaded && !getRendererVariablePrefetchPromise()) {
       void loadVariables(false);
     }
   } catch {}

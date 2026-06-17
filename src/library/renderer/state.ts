@@ -62,8 +62,6 @@ export const renderState = {
     lastOpts: undefined,
   } as { currentVar: string | null; data: StatsTypes.VariableStatsDetails | null; lastOpts?: { loading?: boolean; error?: boolean } },
   variableDetailsNonce: 0,
-  varsLoading: false,
-  varsPrefetchPromise: null as Promise<void> | null,
   pendingMetaLeafScroll: null as number | null,
   // When Documentation refreshes the current variable (e.g. after an edit),
   // preserve scroll positions across re-render so the UI doesn't jump to top.

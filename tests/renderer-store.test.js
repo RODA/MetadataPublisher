@@ -9,8 +9,10 @@ const {
     getRendererFontScale,
     getRendererVariableMetadataCache,
     getRendererVariableNamesCache,
+    getRendererVariablePrefetchPromise,
     isRendererDatasetMissing,
     isEnterCommitListenerInstalled,
+    isRendererVariableListLoading,
     markEnterCommitListenerInstalled,
     rendererStore,
     resetRendererDatasetSelection,
@@ -19,8 +21,10 @@ const {
     setRendererDatasetMissing,
     setRendererDatasetSelection,
     setRendererFontScale,
+    setRendererVariableListLoading,
     setRendererVariableMetadataCache,
     setRendererVariableNamesCache,
+    setRendererVariablePrefetchPromise,
     shouldSuppressCommit,
     suppressCommitFor,
 } = require('../dist/library/renderer/rendererStore');
@@ -105,6 +109,16 @@ assert.deepEqual(getRendererVariableMetadataCache(), [{ name: 'age', label: 'Age
 resetRendererVariableCache();
 assert.equal(getRendererVariableNamesCache(), null);
 assert.equal(getRendererVariableMetadataCache(), null);
+assert.equal(isRendererVariableListLoading(), false);
+assert.equal(getRendererVariablePrefetchPromise(), null);
+const variablePrefetchPromise = Promise.resolve();
+setRendererVariableListLoading(true);
+setRendererVariablePrefetchPromise(variablePrefetchPromise);
+assert.equal(isRendererVariableListLoading(), true);
+assert.equal(getRendererVariablePrefetchPromise(), variablePrefetchPromise);
+resetRendererVariableCache();
+assert.equal(isRendererVariableListLoading(), false);
+assert.equal(getRendererVariablePrefetchPromise(), null);
 assert.deepEqual(seen, [
     { datasetMissing: false, datasetSelectedVariable: null, datasetSelectionKind: null, enterCommitListenerInstalled: false, fontScale: 1.15, lastDatasetSelectedVariable: null, suppressCommitUntil: 0 },
     { datasetMissing: false, datasetSelectedVariable: null, datasetSelectionKind: null, enterCommitListenerInstalled: false, fontScale: 0.9, lastDatasetSelectedVariable: null, suppressCommitUntil: 0 },

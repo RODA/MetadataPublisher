@@ -13,6 +13,7 @@ import {
   getRendererDatasetSelectedVariable,
   getRendererDatasetSelectionKind,
   getRendererVariableMetadataCache,
+  getRendererVariablePrefetchPromise,
   isEnterCommitListenerInstalled,
   markEnterCommitListenerInstalled,
   resetRendererVariableCache,
@@ -21,6 +22,7 @@ import {
   setRendererDatasetSelectionKind,
   setRendererDatasetMissing,
   setRendererVariableMetadataCache,
+  setRendererVariablePrefetchPromise,
   suppressCommitFor,
 } from '../rendererStore';
 import {
@@ -1540,8 +1542,8 @@ export const initTree: InitTree = () => {
       hideDatasetView();
       // Start variable metadata prefetch immediately after a full codebook load
       // so the Variables view is likely ready by the time users click it.
-      if (!state.datasetMissing && !renderState.varsPrefetchPromise) {
-        renderState.varsPrefetchPromise = (async () => {
+      if (!state.datasetMissing && !getRendererVariablePrefetchPromise()) {
+        const runner = (async () => {
           try {
             // Fast prefetch path: get all names first so Variables can render immediately.
             const names: unknown = await invokeTypedMain(IpcInvoke.variableNames);
@@ -1603,9 +1605,10 @@ export const initTree: InitTree = () => {
           } catch {
             // Best effort prefetch only.
           } finally {
-            renderState.varsPrefetchPromise = null;
+            setRendererVariablePrefetchPromise(null);
           }
         })();
+        setRendererVariablePrefetchPromise(runner);
       }
     }
     const prevSnap = container ? treeUiState.get(container) : null;
@@ -3556,6 +3559,4 @@ const resetVariableCache = () => {
   setRendererDatasetSelectionKind(null);
   setRendererDatasetSelectedVariable(null);
   setLastRendererDatasetSelectedVariable(null);
-  renderState.varsLoading = false;
-  renderState.varsPrefetchPromise = null;
 };

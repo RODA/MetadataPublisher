@@ -8,8 +8,10 @@ type RendererState = {
   fontScale: number;
   lastDatasetSelectedVariable: string | null;
   suppressCommitUntil: number;
+  variableListLoading: boolean;
   variableMetadataCache: unknown[] | null;
   variableNamesCache: string[] | null;
+  variablePrefetchPromise: Promise<void> | null;
 };
 
 type RendererStateListener = (state: Readonly<RendererState>) => void;
@@ -30,8 +32,10 @@ const createInitialState = (): RendererState => ({
   fontScale: FONT_SCALE_DEFAULT,
   lastDatasetSelectedVariable: null,
   suppressCommitUntil: 0,
+  variableListLoading: false,
   variableMetadataCache: null,
   variableNamesCache: null,
+  variablePrefetchPromise: null,
 });
 
 class RendererStore {
@@ -134,9 +138,27 @@ export const setRendererVariableMetadataCache = (variableMetadataCache: unknown[
 
 export const resetRendererVariableCache = (): void => {
   rendererStore.update({
+    variableListLoading: false,
     variableMetadataCache: null,
     variableNamesCache: null,
+    variablePrefetchPromise: null,
   });
+};
+
+export const isRendererVariableListLoading = (): boolean => {
+  return rendererStore.getState().variableListLoading;
+};
+
+export const setRendererVariableListLoading = (variableListLoading: boolean): void => {
+  rendererStore.update({ variableListLoading });
+};
+
+export const getRendererVariablePrefetchPromise = (): Promise<void> | null => {
+  return rendererStore.getState().variablePrefetchPromise;
+};
+
+export const setRendererVariablePrefetchPromise = (variablePrefetchPromise: Promise<void> | null): void => {
+  rendererStore.update({ variablePrefetchPromise });
 };
 
 export const isEnterCommitListenerInstalled = (): boolean => {
