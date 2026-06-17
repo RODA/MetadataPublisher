@@ -1,4 +1,5 @@
 import type * as DT from './docTree.types';
+import { getPendingDocScrollRestore } from './docRenderState';
 import { renderState } from './state';
 import { normalizeName } from './shared';
 import { renderDocMeta } from './docMeta';
@@ -511,9 +512,7 @@ export const renderDocTree: DT.RenderDocTree = (root) => {
   const resetDocScroll = () => {
     // When the doc tree/meta panels are being rebuilt due to an edit on the same variable,
     // init.ts will restore scroll positions. Avoid clobbering that here.
-    try {
-      if ((renderState as any).pendingDocScrollRestore) return;
-    } catch {}
+    if (getPendingDocScrollRestore()) return;
     try {
       document.getElementById('docMetaTop')?.scrollTo({ top: 0, behavior: 'auto' });
       document.getElementById('docMetaBottomRight')?.scrollTo({ top: 0, behavior: 'auto' });

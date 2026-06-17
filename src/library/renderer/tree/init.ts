@@ -70,6 +70,16 @@ import {
   setDocTreeContext,
 } from '../docTree';
 import { renderDocMeta } from '../docMeta';
+import {
+  captureDocScrollRestore,
+  captureMetaLeafScroll,
+  clearPendingDocScrollRestore,
+  clearPendingMetaLeafScroll,
+  getLastDocVarName,
+  getPendingMetaLeafScroll,
+  restorePendingDocScroll,
+  setLastDocVar,
+} from '../docRenderState';
 import { isLabelsCurrentVariable, renderLabelsArea, setLabelsArea } from '../labels';
 import { renderState } from '../state';
 import {
@@ -243,39 +253,11 @@ export const initTree: InitTree = () => {
   };
 
   const preserveDocScroll = () => {
-    try {
-      const topEl = document.getElementById('docMetaTop') as HTMLElement | null;
-      const descEl = document.getElementById('docMetaDesc') as HTMLElement | null;
-      const rightEl = document.getElementById('docMetaBottomRight') as HTMLElement | null;
-      const treeEl = document.getElementById('docTreeArea') as HTMLElement | null;
-      renderState.pendingDocScrollRestore = {
-        top: topEl?.scrollTop ?? 0,
-        desc: descEl?.scrollTop ?? 0,
-        right: rightEl?.scrollTop ?? 0,
-        tree: treeEl?.scrollTop ?? 0,
-      };
-    } catch {
-      renderState.pendingDocScrollRestore = null;
-    }
+    captureDocScrollRestore();
   };
 
   const restoreDocScroll = () => {
-    const pending = renderState.pendingDocScrollRestore;
-    if (!pending) return;
-    const restore = () => {
-      try {
-        const topEl = document.getElementById('docMetaTop') as HTMLElement | null;
-        const descEl = document.getElementById('docMetaDesc') as HTMLElement | null;
-        const rightEl = document.getElementById('docMetaBottomRight') as HTMLElement | null;
-        const treeEl = document.getElementById('docTreeArea') as HTMLElement | null;
-        if (topEl) topEl.scrollTop = pending.top;
-        if (descEl) descEl.scrollTop = pending.desc;
-        if (rightEl) rightEl.scrollTop = pending.right;
-        if (treeEl) treeEl.scrollTop = pending.tree;
-      } catch {}
-      renderState.pendingDocScrollRestore = null;
-    };
-    requestAnimationFrame(() => requestAnimationFrame(() => restore()));
+    restorePendingDocScroll();
   };
 
   const applyDocVarCmd = async (cmd: any) => {
@@ -2128,26 +2110,13 @@ export const initTree: InitTree = () => {
         await ensureDdiElementsLoaded();
         const varName = getRendererDatasetSelectedVariable();
         const key = getRendererDatasetSelectionKind() === 'variable' && varName ? String(varName) : '__default__';
-        const prevVarName = (renderState as any).lastDocVarName as string | undefined;
+        const prevVarName = getLastDocVarName() as string | undefined;
         const sameVar = !!(varName && prevVarName && String(prevVarName) === String(varName));
         // Preserve scroll only when refreshing the same variable (e.g. after edits).
         if (sameVar) {
-          try {
-            const topEl = document.getElementById('docMetaTop') as HTMLElement | null;
-            const descEl = document.getElementById('docMetaDesc') as HTMLElement | null;
-            const rightEl = document.getElementById('docMetaBottomRight') as HTMLElement | null;
-            const treeEl = document.getElementById('docTreeArea') as HTMLElement | null;
-            renderState.pendingDocScrollRestore = {
-              top: topEl?.scrollTop ?? 0,
-              desc: descEl?.scrollTop ?? 0,
-              right: rightEl?.scrollTop ?? 0,
-              tree: treeEl?.scrollTop ?? 0,
-            };
-          } catch {
-            renderState.pendingDocScrollRestore = null;
-          }
+          captureDocScrollRestore();
         } else {
-          renderState.pendingDocScrollRestore = null;
+          clearPendingDocScrollRestore();
         }
 
         if (getRendererDatasetSelectionKind() === 'variable' && varName) {
@@ -2161,8 +2130,10 @@ export const initTree: InitTree = () => {
           } catch {}
         }
 
-        (renderState as any).lastDocVarKey = key;
-        (renderState as any).lastDocVarName = (getRendererDatasetSelectionKind() === 'variable' && varName) ? String(varName) : undefined;
+        setLastDocVar(
+          key,
+          (getRendererDatasetSelectionKind() === 'variable' && varName) ? String(varName) : undefined
+        );
 
         // When switching to a different variable, default selection in the documentation tree to "var".
         // When refreshing the same variable (e.g. labels edits), keep current selection if possible.
@@ -2177,25 +2148,7 @@ export const initTree: InitTree = () => {
         void syncCurrentVariableDocState();
 
         // Restore scroll after the re-render settles.
-        const pending = renderState.pendingDocScrollRestore;
-        if (pending) {
-          const restore = () => {
-            try {
-              const topEl = document.getElementById('docMetaTop') as HTMLElement | null;
-              const descEl = document.getElementById('docMetaDesc') as HTMLElement | null;
-              const rightEl = document.getElementById('docMetaBottomRight') as HTMLElement | null;
-              const treeEl = document.getElementById('docTreeArea') as HTMLElement | null;
-              if (topEl) topEl.scrollTop = pending.top;
-              if (descEl) descEl.scrollTop = pending.desc;
-              if (rightEl) rightEl.scrollTop = pending.right;
-              if (treeEl) treeEl.scrollTop = pending.tree;
-            } catch {}
-            // Clear after restoring so normal selection clicks reset scroll as before.
-            renderState.pendingDocScrollRestore = null;
-          };
-          // Double-rAF so layout + scrollHeight are stable.
-          requestAnimationFrame(() => requestAnimationFrame(() => restore()));
-        }
+        restorePendingDocScroll();
       } catch {}
     })();
   });
@@ -2212,20 +2165,7 @@ export const initTree: InitTree = () => {
       if (getRendererDatasetSelectionKind() !== 'variable' || getRendererDatasetSelectedVariable() !== targetVar) return;
 
       // Preserve scroll while we patch + rerender tree labels.
-      try {
-        const topEl = document.getElementById('docMetaTop') as HTMLElement | null;
-        const descEl = document.getElementById('docMetaDesc') as HTMLElement | null;
-        const rightEl = document.getElementById('docMetaBottomRight') as HTMLElement | null;
-        const treeEl = document.getElementById('docTreeArea') as HTMLElement | null;
-        renderState.pendingDocScrollRestore = {
-          top: topEl?.scrollTop ?? 0,
-          desc: descEl?.scrollTop ?? 0,
-          right: rightEl?.scrollTop ?? 0,
-          tree: treeEl?.scrollTop ?? 0,
-        };
-      } catch {
-        renderState.pendingDocScrollRestore = null;
-      }
+      captureDocScrollRestore();
 
       const p = (obj.payload && typeof obj.payload === 'object') ? obj.payload as any : null;
       if (!p) return;
@@ -2325,23 +2265,7 @@ export const initTree: InitTree = () => {
       } catch {}
 
       // Restore scroll after the re-render settles.
-      const pending = renderState.pendingDocScrollRestore;
-      if (pending) {
-        const restore = () => {
-          try {
-            const topEl = document.getElementById('docMetaTop') as HTMLElement | null;
-            const descEl = document.getElementById('docMetaDesc') as HTMLElement | null;
-            const rightEl = document.getElementById('docMetaBottomRight') as HTMLElement | null;
-            const treeEl = document.getElementById('docTreeArea') as HTMLElement | null;
-            if (topEl) topEl.scrollTop = pending.top;
-            if (descEl) descEl.scrollTop = pending.desc;
-            if (rightEl) rightEl.scrollTop = pending.right;
-            if (treeEl) treeEl.scrollTop = pending.tree;
-          } catch {}
-          renderState.pendingDocScrollRestore = null;
-        };
-        requestAnimationFrame(() => requestAnimationFrame(() => restore()));
-      }
+      restorePendingDocScroll();
     } catch {}
   });
 
@@ -3190,10 +3114,7 @@ export const initTree: InitTree = () => {
         leafBottomRight.appendChild(contentRow);
 
         const applyContentToggle = async () => {
-          try {
-            const pane = document.querySelector('.meta-leaf-bottom-right') as HTMLElement | null;
-            if (pane) renderState.pendingMetaLeafScroll = pane.scrollTop;
-          } catch {}
+          captureMetaLeafScroll();
           const on = contentCb.getAttribute('aria-checked') === 'true';
           const prevOn = !on;
           const prevValue = node.value;
@@ -3285,10 +3206,7 @@ export const initTree: InitTree = () => {
             row.appendChild(label);
 
             const applyAttrToggle = () => {
-              try {
-                const pane = document.querySelector('.meta-leaf-bottom-right') as HTMLElement | null;
-                if (pane) renderState.pendingMetaLeafScroll = pane.scrollTop;
-              } catch {}
+              captureMetaLeafScroll();
               const on = cb.getAttribute('aria-checked') === 'true';
               const enablingRootXmlLang =
                 on &&
@@ -3519,14 +3437,14 @@ export const initTree: InitTree = () => {
         metaContent.appendChild(controls);
       }
 
-      if (renderState.pendingMetaLeafScroll !== null) {
+      if (getPendingMetaLeafScroll() !== null) {
         window.requestAnimationFrame(() => {
           try {
             const pane = document.querySelector('.meta-leaf-bottom-right') as HTMLElement | null;
-            if (pane) pane.scrollTop = renderState.pendingMetaLeafScroll!;
+            if (pane) pane.scrollTop = getPendingMetaLeafScroll()!;
           } catch {}
         });
-        renderState.pendingMetaLeafScroll = null;
+        clearPendingMetaLeafScroll();
       } else if (prevScroll) {
         // Preserve general metadata scroll when possible
         window.requestAnimationFrame(() => {
