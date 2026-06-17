@@ -28,6 +28,7 @@ import { createBackendBootController } from './host/electron/backendBootControll
 import { createMainProcessMainWindow } from './host/electron/mainProcessMainWindow';
 import { registerLayoutSettingsIpc } from './host/electron/layoutSettingsIpc';
 import { registerFontScaleIpc } from './host/electron/fontScaleIpc';
+import { registerDroppedFileIpc } from './host/electron/droppedFileIpc';
 
 app.setName('MetadataPublisher');
 
@@ -352,6 +353,15 @@ function setupIPC() {
         registerAboutInfoIpc({ app, ipcMain, mainDirname: __dirname });
         registerLayoutSettingsIpc({ ipcMain, settings });
         registerFontScaleIpc({ ipcMain, settings });
+        registerDroppedFileIpc({
+            ipcMain,
+            backendBoot,
+            codebookActions,
+            dropTempDir: DROP_TEMP_DIR,
+            getMainWindow: () => (mainWindow && !mainWindow.isDestroyed() ? mainWindow : null),
+            safeSend,
+            t: (key) => i18n.t(key),
+        });
 
         const broadcastLoadedCodebook = () => {
             try {
@@ -872,32 +882,6 @@ function setupIPC() {
             } catch {
                 return { ok: false, reason: 'apply-failed' };
             }
-        });
-        ipcMain.handle(IpcInvoke.loadDroppedFile, async (_event, name: string, data: Buffer) => {
-            if (backendBoot.isBooting()) {
-                try {
-                    safeSend(mainWindow, 'addCover', i18n.t('messages.app.initializing'));
-                } catch {}
-                try { await backendBoot.ensureBoot(); } catch { return ''; }
-            }
-            const payload = Buffer.isBuffer(data) ? data : Buffer.from(data);
-            // Show loader with filename
-            try {
-                const cleanName = utils.sanitizeFilename(name) || 'text-file';
-                console.log("[Main] handling dropped file", cleanName);
-                const msg = `${i18n.t('page.main.loader')} ${cleanName}`;
-                mainWindow?.webContents.send('addCover', msg);
-            } catch {}
-            const filePath = await utils.writeDroppedFile(DROP_TEMP_DIR, name, payload);
-            try {
-                await codebookActions.loadCodebookFile(filePath);
-                // await codebookActions.dumpLoadedCodebook();
-            } finally {
-                // Cleanup temp file immediately after reading
-                try { await fs.promises.unlink(filePath); } catch {}
-                try { mainWindow?.webContents.send('removeCover'); } catch {}
-            }
-            return filePath;
         });
     } catch { /* noop: handler may already be registered in some hot-reload flows */ }
 }
