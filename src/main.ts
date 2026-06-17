@@ -31,10 +31,9 @@ import { registerDdiLookupIpc } from './host/electron/ddiLookupIpc';
 import { registerDdiInsertElementIpc } from './host/electron/ddiInsertElementIpc';
 import { registerSendToRouterIpc } from './host/electron/sendToRouterIpc';
 import { registerVariableMetadataIpc } from './host/electron/variableMetadataIpc';
+import { registerVariableFragmentReadIpc } from './host/electron/variableFragmentReadIpc';
 
 app.setName('MetadataPublisher');
-
-let foregroundStatsRequests = 0;
 
 const reportStartupFailure = createStartupFailureReporter(dialog);
 configureLinuxRendering(app);
@@ -283,6 +282,12 @@ function setupIPC() {
             readVarMetaFromFragment,
             readVarXmlFragmentFast,
         });
+        registerVariableFragmentReadIpc({
+            fetchVarFragmentsFromBackendBatch,
+            getBackend,
+            ipcMain,
+            readVarXmlFragmentFast,
+        });
 
         ipcMain.handle(IpcInvoke.getXmlCodebook, () => cdb.getLoadedCodebook());
         ipcMain.handle(IpcInvoke.monolangGet, () => cdb.getMonolang());
@@ -377,103 +382,6 @@ function setupIPC() {
                 return { ok: false, reason: 'not-found' };
             } catch (e) {
                 return { ok: false, reason: 'read-failed', error: String((e as any)?.message ?? e) };
-            }
-        });
-        ipcMain.handle(IpcInvoke.primeVariableFragmentsBatch, async (_event, variableNames: unknown) => {
-            try {
-                const names = Array.isArray(variableNames)
-                    ? variableNames.map((x) => String(x ?? '').trim()).filter(Boolean)
-                    : [];
-                if (!names.length) return { ok: true, processed: [] as string[], remaining: [] as string[] };
-                const backend = getBackend();
-                const processed: string[] = [];
-                let stopAt = names.length;
-                let deferredReason: 'foreground' | 'user-active' | null = null;
-                const missingForBatch: string[] = [];
-                for (let i = 0; i < names.length; i += 1) {
-                    if (foregroundStatsRequests > 0) {
-                        stopAt = i;
-                        deferredReason = 'foreground';
-                        break;
-                    }
-                    if (cdb.isUserActive(1200)) {
-                        stopAt = i;
-                        deferredReason = 'user-active';
-                        break;
-                    }
-                    const name = names[i];
-                    const existing = await readVarXmlFragmentFast(name);
-                    if (existing?.xml) {
-                        processed.push(name);
-                        continue;
-                    }
-                    missingForBatch.push(name);
-                }
-                if (missingForBatch.length) {
-                    if (foregroundStatsRequests > 0) {
-                        const remaining = names.filter((n) => !processed.includes(n));
-                        return { ok: true, processed, remaining, deferred: 'foreground' };
-                    }
-                    const builtMap = await fetchVarFragmentsFromBackendBatch(backend, missingForBatch);
-                    for (const name of missingForBatch) {
-                        const built = builtMap.get(name) ?? '';
-                        if (!built) continue;
-                        try {
-                            cdb.setVarXmlFragment(name, built, '');
-                            await cdbact.persistVarFragmentShadowVoid(name, built);
-                            processed.push(name);
-                        } catch {}
-                    }
-                }
-                const remaining = names.slice(stopAt).filter((n) => !processed.includes(n));
-                return { ok: true, processed, remaining, deferred: deferredReason };
-            } catch (e) {
-                return { ok: false, error: String((e as any)?.message ?? e), processed: [] as string[], remaining: [] as string[] };
-            }
-        });
-        ipcMain.handle(IpcInvoke.variableCategoriesFromFragment, async (_event, variableName: unknown) => {
-            const name = typeof variableName === 'string' ? variableName.trim() : '';
-            if (!name) return null;
-            try {
-                const frag = await readVarXmlFragmentFast(name);
-                if (!frag?.xml) return null;
-                const signal = deriveVarSignalsFromVarXmlJs(frag.xml);
-                if (!signal) return null;
-                return {
-                    values: signal.categories.map((c) => String(c.value ?? '')),
-                    labels: signal.categories.map((c) => String(c.label ?? '')),
-                    na_values: Array.isArray(signal.missing_values) ? [...signal.missing_values] : [],
-                    na_range: signal.missing_range ?? null,
-                    possible_weight: true,
-                    type: [],
-                };
-            } catch {
-                return null;
-            }
-        });
-        ipcMain.handle(IpcInvoke.describeVariable, async (_event, variableName: string, weightVariableName?: string) => {
-            const name = typeof variableName === 'string' ? variableName : '';
-            if (!name) return null;
-
-            try {
-                const backend = getBackend();
-                return await cdbact.describeVariable(backend, name, weightVariableName);
-            } catch {
-                return null;
-            }
-        });
-        ipcMain.handle(IpcInvoke.describeVariableStats, async (_event, variableName: string, weightVariableName?: string) => {
-            const name = typeof variableName === 'string' ? variableName : '';
-            if (!name) return null;
-            foregroundStatsRequests += 1;
-            try {
-                const backend = getBackend();
-                // Stats endpoint is intentionally separate from labels rendering path in renderer.
-                return await cdbact.describeVariableStats(backend, name, weightVariableName);
-            } catch {
-                return null;
-            } finally {
-                foregroundStatsRequests = Math.max(0, foregroundStatsRequests - 1);
             }
         });
         ipcMain.handle(IpcInvoke.updateVariableMeta, async (_event, variableName: unknown, patch: unknown) => {
