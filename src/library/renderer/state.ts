@@ -27,7 +27,6 @@ export const renderState = {
   metaContent: null as HTMLElement | null,
   setDatasetLoading: ((visible: boolean) => {}) as (visible: boolean) => void,
   refreshTreeLabelsForLocaleFn: null as (() => void) | null,
-  weightVariableName: null as string | null,
   docMetaStateByVariable: {} as Record<string, Record<string, DocMetaTypes.DocMetaState>>,
   metaUiStateByPath: {} as Record<string, MetaUiState>,
   labelsState: {

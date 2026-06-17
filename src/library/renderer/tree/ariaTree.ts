@@ -19,6 +19,7 @@ import {
   getRendererVariableMetadataCache,
   getRendererVariableNamesCache,
   getRendererVariablePrefetchPromise,
+  getRendererWeightVariableName,
   setLastRendererDatasetSelectedVariable,
   setRendererDatasetSelectedVariable,
   setRendererDatasetSelectionKind,
@@ -26,6 +27,7 @@ import {
   setRendererVariableMetadataCache,
   setRendererVariableNamesCache,
   setRendererVariablePrefetchPromise,
+  setRendererWeightVariableName,
   shouldSuppressCommit,
 } from '../rendererStore';
 import { loadVariableDetails } from '../stats';
@@ -453,7 +455,7 @@ export function mountAriaTree(
 
         const weightCell = document.createElement('div');
         weightCell.className = 'vars-table__cell vars-table__cell--weight';
-        const weightCheckbox = utils.makeCheckbox(renderState.weightVariableName === v.name);
+        const weightCheckbox = utils.makeCheckbox(getRendererWeightVariableName() === v.name);
         const weightAllowed = v.possible_weight === true;
         if (!weightAllowed) {
           weightCell.classList.add('vars-table__cell--readonly');
@@ -466,7 +468,8 @@ export function mountAriaTree(
           const next = weightCheckbox.getAttribute('aria-checked') === 'true';
           const newState = !next;
           weightCheckbox.setAttribute('aria-checked', newState ? 'true' : 'false');
-          renderState.weightVariableName = newState ? v.name : (renderState.weightVariableName === v.name ? null : renderState.weightVariableName);
+          const currentWeightVariableName = getRendererWeightVariableName();
+          setRendererWeightVariableName(newState ? v.name : (currentWeightVariableName === v.name ? null : currentWeightVariableName));
           if (renderState.statsState.currentVar) {
             void loadVariableDetails(renderState.statsState.currentVar, { statsOnly: true });
           }
@@ -713,8 +716,8 @@ export function mountAriaTree(
                 return;
               }
               // Keep selection in sync with rename
-              if (renderState.weightVariableName === originalName) {
-                renderState.weightVariableName = r.name;
+              if (getRendererWeightVariableName() === originalName) {
+                setRendererWeightVariableName(r.name);
               }
               void refreshVariableList(r.name);
             };

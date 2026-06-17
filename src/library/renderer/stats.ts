@@ -21,6 +21,7 @@ import * as utils from '../utils';
 import { renderState } from './state';
 import { renderLabelsArea } from './labels';
 import { coms } from '../../modules/coms';
+import { getRendererWeightVariableName } from './rendererStore';
 import {
   createOptionCheckbox,
   normalizeSummaryDetails,
@@ -227,7 +228,8 @@ export const renderStatsArea: RenderStatsArea = (
     renderState.statsState.data = statsData;
     renderState.statsState.lastOpts = undefined;
 
-    const weightModeAllowed = !!(renderState.weightVariableName && varName && renderState.weightVariableName !== varName);
+    const weightVariableName = getRendererWeightVariableName();
+    const weightModeAllowed = !!(weightVariableName && varName && weightVariableName !== varName);
     if (renderState.statsOptions.weighted && !weightModeAllowed) renderState.statsOptions.weighted = false;
 
     const layout = document.createElement('div');
@@ -661,7 +663,7 @@ export const loadVariableDetails: LoadVariableDetails = async (varName, opts) =>
     }
   }
   try {
-    const payload: unknown = await invokeTypedMain(IpcInvoke.describeVariableStats, varName, renderState.weightVariableName);
+    const payload: unknown = await invokeTypedMain(IpcInvoke.describeVariableStats, varName, getRendererWeightVariableName());
     if (nonce !== renderState.variableDetailsNonce) return;
     let categories: VariableCategories | null = null;
     let statsDetails: VariableStatsDetails | null = null;

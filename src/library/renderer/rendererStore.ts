@@ -12,6 +12,7 @@ type RendererState = {
   variableMetadataCache: unknown[] | null;
   variableNamesCache: string[] | null;
   variablePrefetchPromise: Promise<void> | null;
+  weightVariableName: string | null;
 };
 
 type RendererStateListener = (state: Readonly<RendererState>) => void;
@@ -36,6 +37,7 @@ const createInitialState = (): RendererState => ({
   variableMetadataCache: null,
   variableNamesCache: null,
   variablePrefetchPromise: null,
+  weightVariableName: null,
 });
 
 class RendererStore {
@@ -159,6 +161,14 @@ export const getRendererVariablePrefetchPromise = (): Promise<void> | null => {
 
 export const setRendererVariablePrefetchPromise = (variablePrefetchPromise: Promise<void> | null): void => {
   rendererStore.update({ variablePrefetchPromise });
+};
+
+export const getRendererWeightVariableName = (): string | null => {
+  return rendererStore.getState().weightVariableName;
+};
+
+export const setRendererWeightVariableName = (weightVariableName: string | null): void => {
+  rendererStore.update({ weightVariableName });
 };
 
 export const isEnterCommitListenerInstalled = (): boolean => {
