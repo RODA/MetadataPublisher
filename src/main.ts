@@ -30,6 +30,7 @@ import { registerDroppedFileIpc } from './host/electron/droppedFileIpc';
 import { registerDdiLookupIpc } from './host/electron/ddiLookupIpc';
 import { registerDdiInsertElementIpc } from './host/electron/ddiInsertElementIpc';
 import { registerSendToRouterIpc } from './host/electron/sendToRouterIpc';
+import { registerVariableMetadataIpc } from './host/electron/variableMetadataIpc';
 
 app.setName('MetadataPublisher');
 
@@ -276,6 +277,12 @@ function setupIPC() {
             getMainWindow: () => (mainWindow && !mainWindow.isDestroyed() ? mainWindow : null),
             safeSend,
         });
+        registerVariableMetadataIpc({
+            getBackend,
+            ipcMain,
+            readVarMetaFromFragment,
+            readVarXmlFragmentFast,
+        });
 
         ipcMain.handle(IpcInvoke.getXmlCodebook, () => cdb.getLoadedCodebook());
         ipcMain.handle(IpcInvoke.monolangGet, () => cdb.getMonolang());
@@ -370,80 +377,6 @@ function setupIPC() {
                 return { ok: false, reason: 'not-found' };
             } catch (e) {
                 return { ok: false, reason: 'read-failed', error: String((e as any)?.message ?? e) };
-            }
-        });
-        ipcMain.handle(IpcInvoke.variableNames, async () => {
-            try {
-                const backend = getBackend();
-                return await cdbact.listVariableNames(backend);
-            } catch {
-                return [] as string[];
-            }
-        });
-        ipcMain.handle(IpcInvoke.variableMetadata, async () => {
-            try {
-                const backend = getBackend();
-                return await cdbact.listVariableMetadata(backend);
-            } catch {
-                return [] as unknown[];
-            }
-        });
-        ipcMain.handle(IpcInvoke.variableOrderSet, async (_event, names: unknown) => {
-            try {
-                const list = Array.isArray(names) ? names.map((x) => String(x ?? '')).filter(Boolean) : [];
-                if (!list.length) return { ok: false, reason: 'invalid-order' };
-                await (cdbact as any).setVarFragmentOrderAndPersistVoid?.(list);
-                try { cdb.setDataDscrTouched(true); } catch {}
-                return { ok: true };
-            } catch (e) {
-                return { ok: false, reason: String((e as any)?.message ?? e) };
-            }
-        });
-        ipcMain.handle(IpcInvoke.variableMetaBatch, async (_event, variableNames: unknown) => {
-            try {
-                const names = Array.isArray(variableNames)
-                    ? variableNames.map((x) => String(x ?? '').trim()).filter(Boolean)
-                    : [];
-                if (!names.length) return [] as unknown[];
-                const out: Array<Record<string, unknown>> = [];
-                const pending = new Set<string>(names);
-                // Fast batch from backend (native R path can use makeXMLvars(data = dataset[, batch], MetadataPublisher=TRUE)).
-                try {
-                    const backend = getBackend();
-                    const rows = await (cdbact as any).getVariableMetadataBatch?.(backend, names);
-                    if (Array.isArray(rows)) {
-                        for (const row of rows) {
-                            if (!row || typeof row !== 'object') continue;
-                            const nm = String((row as any).name ?? '').trim();
-                            if (!nm) continue;
-                            const cleaned = { ...(row as Record<string, unknown>) };
-                            delete (cleaned as any).var_xml;
-                            out.push(cleaned);
-                            pending.delete(nm);
-                        }
-                    }
-                } catch {}
-                // Fallback for any missing names.
-                for (const name of Array.from(pending)) {
-                    try {
-                        const frag = await readVarXmlFragmentFast(name);
-                        if (frag?.xml) {
-                            const fromFrag = readVarMetaFromFragment(name, frag.xml);
-                            if (fromFrag) {
-                                out.push(fromFrag as Record<string, unknown>);
-                                continue;
-                            }
-                        }
-                    } catch {}
-                    try {
-                        const backend = getBackend();
-                        const one = await cdbact.getVariableMetadataOne(backend, name);
-                        if (one && typeof one === 'object') out.push(one as Record<string, unknown>);
-                    } catch {}
-                }
-                return out;
-            } catch {
-                return [] as unknown[];
             }
         });
         ipcMain.handle(IpcInvoke.primeVariableFragmentsBatch, async (_event, variableNames: unknown) => {
