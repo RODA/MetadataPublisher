@@ -10,7 +10,7 @@ import {
     getVarXmlIndex,
     setVarFragmentOrder,
     setVarXmlFragment
-} from './codebook';
+} from '../codebook';
 
 let varFragWriteQueue: Promise<void> = Promise.resolve();
 

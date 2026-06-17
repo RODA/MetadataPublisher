@@ -1,4 +1,4 @@
-import type { Backend } from '../backend';
+import type { Backend } from '../../backend';
 
 export const schedulePostLoadMetadataWork = (opts: {
     backend: Backend;

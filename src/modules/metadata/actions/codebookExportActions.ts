@@ -1,5 +1,5 @@
-import type { Backend } from '../backend';
-import * as appEnvironment from '../../host/electron/appEnvironment';
+import type { Backend } from '../../backend';
+import * as appEnvironment from '../../../host/electron/appEnvironment';
 import {
     getAllVarXmlFragments,
     getAllVarXmlOverrides,
@@ -13,14 +13,14 @@ import {
     isCodebookDirty,
     isDataDscrTouched,
     setVarXmlFragment,
-} from './codebook';
+} from '../codebook';
 import {
     persistVarFragmentAndOrder,
     setVarFragmentOrderAndPersistVoid,
     varFragFileName,
 } from './codebookFragmentActions';
-import { exportDdiXmlToPathWithDeps } from './codebookExport';
-import * as metadataRBackend from './rBackend';
+import { exportDdiXmlToPathWithDeps } from '../io/codebookExport';
+import * as metadataRBackend from '../runtime/rBackend';
 
 type CodebookExportActionsDeps = {
     listVariableNames: (backend: Backend) => Promise<string[]>;

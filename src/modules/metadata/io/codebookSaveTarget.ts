@@ -1,5 +1,5 @@
 import * as path from 'path';
-import type { CodebookImportSource } from './codebook.store';
+import type { CodebookImportSource } from '../core/codebook.store';
 
 export const resolveDdiSaveDialogDefaults = (opts: {
     sourcePath: string | null;

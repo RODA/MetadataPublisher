@@ -1,5 +1,5 @@
 import * as fs from 'fs';
-import type { JsonValue } from './dditree.types';
+import type { JsonValue } from '../dditree.types';
 
 type NodeLike = {
   name: string;

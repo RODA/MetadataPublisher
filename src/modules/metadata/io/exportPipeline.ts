@@ -1,7 +1,7 @@
 import * as fs from 'fs';
 import { spliceTopLevelSection } from './ddiXmlSplice';
-import { rebuildShadowXml, type VarOverride } from './shadowXml';
-import type { VarXmlIndex } from './varXmlIndex';
+import { rebuildShadowXml, type VarOverride } from '../fragments/shadowXml';
+import type { VarXmlIndex } from '../fragments/varXmlIndex';
 
 const CODEBOOK_TOP_LEVEL_ORDER = ['docDscr', 'stdyDscr', 'fileDscr', 'dataDscr', 'otherMat'];
 const CODEBOOK_PATCHABLE_TOP_SECTIONS = ['docDscr', 'stdyDscr', 'fileDscr', 'otherMat'];

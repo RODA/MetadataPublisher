@@ -6,8 +6,8 @@ import * as cdbact from '../../modules/metadata/codebookActions';
 import {
     applyCommandToVarXmlJs,
     deriveVarSignalsFromVarXmlJs,
-} from '../../modules/metadata/codebookMutations';
-import { prefixXmlFragment } from '../../modules/metadata/shadowXml';
+} from '../../modules/metadata/mutations/codebookMutations';
+import { prefixXmlFragment } from '../../modules/metadata/fragments/shadowXml';
 
 type VarXmlFragment = {
     xml: string;

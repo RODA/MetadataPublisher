@@ -1,8 +1,8 @@
 import * as os from 'os';
 import * as path from 'path';
 
-import { i18n } from '../../i18n';
-import { getBackend } from '../backend';
+import { i18n } from '../../../i18n';
+import { getBackend } from '../../backend';
 import {
     getLoadedCodebook,
     getLoadedCodebookExportHintPath,
@@ -12,12 +12,12 @@ import {
     getVarXmlIndex,
     setCodebookDirty,
     setLoadedCodebookSavePath,
-} from './codebook';
+} from '../codebook';
 import { ensureVarFragmentStoreComplete } from './codebookFragmentActions';
-import { saveDdiXmlDocument } from './codebookSave';
-import { resolveDdiSaveDialogDefaults } from './codebookSaveTarget';
-import * as hostDialogs from '../../host/electron/codebookFileDialogs';
-import * as hostView from '../../host/electron/codebookHostView';
+import { saveDdiXmlDocument } from '../io/codebookSave';
+import { resolveDdiSaveDialogDefaults } from '../io/codebookSaveTarget';
+import * as hostDialogs from '../../../host/electron/codebookFileDialogs';
+import * as hostView from '../../../host/electron/codebookHostView';
 
 type CodebookSaveActionsDeps = {
     getWindow: () => hostView.CodebookHostWindow | null;

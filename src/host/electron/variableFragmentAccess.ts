@@ -3,8 +3,8 @@ import * as path from 'path';
 import type { Backend } from '../../modules/backend';
 import * as cdb from '../../modules/metadata/codebook';
 import * as cdbact from '../../modules/metadata/codebookActions';
-import { deriveVarSignalsFromVarXmlJs } from '../../modules/metadata/codebookMutations';
-import { readFragment, varFragFileName } from '../../modules/metadata/varFragmentStore';
+import { deriveVarSignalsFromVarXmlJs } from '../../modules/metadata/mutations/codebookMutations';
+import { readFragment, varFragFileName } from '../../modules/metadata/fragments/varFragmentStore';
 
 export type VarXmlFragment = {
     xml: string;

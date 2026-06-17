@@ -1,8 +1,8 @@
 import * as Types from './codebook.types';
-import type { VarXmlIndex } from './varXmlIndex';
-import { codebookStore } from './codebook.store';
-import type { CodebookImportSource } from './codebook.store';
-import { buildChildOrder, buildElementIndex, normalizeAttrName } from './codebookDdiIndex';
+import type { VarXmlIndex } from './fragments/varXmlIndex';
+import { codebookStore } from './core/codebook.store';
+import type { CodebookImportSource } from './core/codebook.store';
+import { buildChildOrder, buildElementIndex, normalizeAttrName } from './core/codebookDdiIndex';
 
 export const setLoadedCodebookSourcePath = (path: string | null) => {
     codebookStore.update({

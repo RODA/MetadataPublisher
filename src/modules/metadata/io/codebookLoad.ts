@@ -1,11 +1,11 @@
 import * as fs from 'fs';
 import * as os from 'os';
 import * as path from 'path';
-import type { Backend } from '../backend';
-import { escapeForR } from '../backend/rUtils';
-import type * as Types from './codebook.types';
-import type { JsonValue } from './dditree.types';
-import * as metadataRBackend from './rBackend';
+import type { Backend } from '../../backend';
+import { escapeForR } from '../../backend/rUtils';
+import type * as Types from '../codebook.types';
+import type { JsonValue } from '../dditree.types';
+import * as metadataRBackend from '../runtime/rBackend';
 import { parseCodebookXmlJs } from './xmlLoad';
 import { readEmbeddedDatasetBase64FromXmlFile } from './embeddedDatasetXml';
 import {

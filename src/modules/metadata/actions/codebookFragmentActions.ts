@@ -5,7 +5,7 @@ import {
     readFragment,
     setVarFragmentOrderAndPersistVoid,
     varFragFileName,
-} from './varFragmentStore';
+} from '../fragments/varFragmentStore';
 
 export {
     ensureVarFragmentStoreComplete,

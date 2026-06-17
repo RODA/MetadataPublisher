@@ -1,8 +1,8 @@
 import * as fs from 'fs';
 
-import type { Backend } from '../backend';
-import * as Types from './codebook.types';
-import * as metadataRBackend from './rBackend';
+import type { Backend } from '../../backend';
+import * as Types from '../codebook.types';
+import * as metadataRBackend from '../runtime/rBackend';
 
 type CodebookRuntimeActionsDeps = {
     getSourcePath: () => string | null;

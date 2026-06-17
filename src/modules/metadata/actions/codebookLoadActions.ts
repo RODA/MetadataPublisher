@@ -1,9 +1,9 @@
 import * as path from 'path';
 
-import { i18n } from '../../i18n';
-import * as utils from '../../library/utils';
-import { getBackend } from '../backend';
-import { SUPPORTED_CODEBOOK_EXTENSIONS } from './codebook.constants';
+import { i18n } from '../../../i18n';
+import * as utils from '../../../library/utils';
+import { getBackend } from '../../backend';
+import { SUPPORTED_CODEBOOK_EXTENSIONS } from '../codebook.constants';
 import {
     clearVarFragmentStore,
     clearVarXmlFragments,
@@ -19,20 +19,20 @@ import {
     setShadowXmlPath,
     setVarFragmentOrder,
     setVarFragmentStoreDir,
-} from './codebook';
-import * as Types from './codebook.types';
-import { loadWithReconnectRetry } from './codebookLoadRetry';
-import { schedulePostLoadMetadataWork } from './codebookPostLoad';
-import { commitLoadedCodebookSession } from './codebookSession';
-import * as appEnvironment from '../../host/electron/appEnvironment';
-import * as hostDialogs from '../../host/electron/codebookFileDialogs';
-import * as hostView from '../../host/electron/codebookHostView';
-import { createStableImportSource } from './codebookPaths';
+} from '../codebook';
+import * as Types from '../codebook.types';
+import { loadWithReconnectRetry } from '../io/codebookLoadRetry';
+import { schedulePostLoadMetadataWork } from '../io/codebookPostLoad';
+import { commitLoadedCodebookSession } from '../io/codebookSession';
+import * as appEnvironment from '../../../host/electron/appEnvironment';
+import * as hostDialogs from '../../../host/electron/codebookFileDialogs';
+import * as hostView from '../../../host/electron/codebookHostView';
+import { createStableImportSource } from '../io/codebookPaths';
 import {
     invalidateForeignDataDscrCache,
     scheduleForeignDataDscrPrebuild,
-} from './dataDscrExport';
-import { isUserActive } from './codebook';
+} from '../io/dataDscrExport';
+import { isUserActive } from '../codebook';
 
 type CodebookLoadActionsDeps = {
     getWindow: () => hostView.CodebookHostWindow | null;

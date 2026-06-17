@@ -1,4 +1,4 @@
-import * as Types from './codebook.types';
+import * as Types from '../codebook.types';
 
 export const normalizeAttrName: Types.NormalizeAttrName = (name) => {
     const lower = name.toLowerCase();

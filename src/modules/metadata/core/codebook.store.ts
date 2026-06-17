@@ -1,6 +1,6 @@
-import type { JsonValue } from './dditree.types';
-import type { ElementIndex } from './codebook.types';
-import type { VarXmlIndex } from './varXmlIndex';
+import type { JsonValue } from '../dditree.types';
+import type { ElementIndex } from '../codebook.types';
+import type { VarXmlIndex } from '../fragments/varXmlIndex';
 
 export type CodebookImportSource = 'menu' | 'dragdrop' | 'unknown';
 

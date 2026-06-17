@@ -1,4 +1,4 @@
-import { i18n } from '../../i18n';
+import { i18n } from '../../../i18n';
 import {
     clearVarFragmentStore,
     clearVarXmlFragments,
@@ -14,10 +14,10 @@ import {
     setLoadedCodebookSourcePath,
     setShadowXmlPath,
     setVarXmlIndex,
-} from './codebook';
-import { dumpCodebookJson } from './codebookDiagnostics';
-import { commitNewCodebookSession } from './codebookSession';
-import * as hostView from '../../host/electron/codebookHostView';
+} from '../codebook';
+import { dumpCodebookJson } from '../core/codebookDiagnostics';
+import { commitNewCodebookSession } from '../io/codebookSession';
+import * as hostView from '../../../host/electron/codebookHostView';
 
 type CodebookSessionActionsDeps = {
     getWindow: () => hostView.CodebookHostWindow | null;

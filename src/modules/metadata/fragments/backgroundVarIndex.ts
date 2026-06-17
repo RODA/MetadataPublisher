@@ -1,7 +1,7 @@
-import type { Backend } from '../backend';
-import { escapeForR } from '../backend/rUtils';
-import { runOrThrowNoUi } from './rBackend';
-import { deriveVarSignalsFromVarXmlJs, type VarSignalPayload } from './codebookMutations';
+import type { Backend } from '../../backend';
+import { escapeForR } from '../../backend/rUtils';
+import { runOrThrowNoUi } from '../runtime/rBackend';
+import { deriveVarSignalsFromVarXmlJs, type VarSignalPayload } from '../mutations/codebookMutations';
 import { startVarXmlIndex, type VarXmlIndex } from './varXmlIndex';
 
 export type VarSignalsBatchItem = { name: string; signal: VarSignalPayload };

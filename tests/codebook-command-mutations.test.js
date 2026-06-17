@@ -8,7 +8,7 @@ const {
     applyVariableCategoriesPatchToVarXmlJs,
     applyVariableMetaPatchToVarXmlJs,
     deriveVarSignalsFromVarXmlJs,
-} = require('../dist/modules/metadata/codebookMutations');
+} = require('../dist/modules/metadata/mutations/codebookMutations');
 
 const tests = [];
 

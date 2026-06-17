@@ -1,7 +1,7 @@
 import * as fs from 'fs';
 import * as path from 'path';
-import type { Backend } from '../backend';
-import type { GetDDIElement } from './codebook.types';
+import type { Backend } from '../../backend';
+import type { GetDDIElement } from '../codebook.types';
 import {
     patchCodebookTopSectionsFromState,
     readBaseExportXml,
@@ -16,8 +16,8 @@ import {
     getForeignDataDscrSectionXml,
     writeDataDscrRowsToXml,
 } from './dataDscrExport';
-import type { VarXmlIndex } from './varXmlIndex';
-import type { VarOverride } from './shadowXml';
+import type { VarXmlIndex } from '../fragments/varXmlIndex';
+import type { VarOverride } from '../fragments/shadowXml';
 
 type ExportDeps = {
     appVersion: string;

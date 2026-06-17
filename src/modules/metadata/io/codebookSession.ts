@@ -1,6 +1,6 @@
 import * as fs from 'fs';
 import * as path from 'path';
-import type { JsonValue } from './dditree.types';
+import type { JsonValue } from '../dditree.types';
 import { serializeJsonNodeToXml } from './exportPipeline';
 import { makeShadowPathForSource } from './codebookPaths';
 

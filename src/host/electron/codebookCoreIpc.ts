@@ -2,7 +2,7 @@ import type { IpcMain } from 'electron';
 import { IpcInvoke } from '../../transport/ipcRoutes';
 import * as cdb from '../../modules/metadata/codebook';
 import * as cdbact from '../../modules/metadata/codebookActions';
-import { applyCodebookCommandJs } from '../../modules/metadata/codebookMutations';
+import { applyCodebookCommandJs } from '../../modules/metadata/mutations/codebookMutations';
 import * as hostView from './codebookHostView';
 
 export type ApplyCodebookMutation = (payload: string) => {

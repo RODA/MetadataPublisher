@@ -1,7 +1,7 @@
 import * as fs from 'fs';
 import * as os from 'os';
 import * as path from 'path';
-import type { Backend } from '../backend';
+import type { Backend } from '../../backend';
 import { writeDataDscrXmlFromPayload } from './dataDscrWriter';
 
 export type DataDscrExportRow = {

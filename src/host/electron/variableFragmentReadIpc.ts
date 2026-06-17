@@ -3,7 +3,7 @@ import type { Backend } from '../../modules/backend';
 import { IpcInvoke } from '../../transport/ipcRoutes';
 import * as cdb from '../../modules/metadata/codebook';
 import * as cdbact from '../../modules/metadata/codebookActions';
-import { deriveVarSignalsFromVarXmlJs } from '../../modules/metadata/codebookMutations';
+import { deriveVarSignalsFromVarXmlJs } from '../../modules/metadata/mutations/codebookMutations';
 
 type VarXmlFragment = {
     xml: string;

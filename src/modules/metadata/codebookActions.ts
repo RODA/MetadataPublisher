@@ -11,24 +11,24 @@ import {
 } from './codebook';
 import { isUserActive } from './codebook';
 import * as Types from './codebook.types';
-import { createCodebookBackendActions } from './codebookBackendActions';
-import { createCodebookExportActions } from './codebookExportActions';
-import { createCodebookLoadActions } from './codebookLoadActions';
-import { createCodebookRuntimeActions } from './codebookRuntimeActions';
-import { createCodebookSaveActions } from './codebookSaveActions';
-import { createCodebookSessionActions } from './codebookSessionActions';
+import { createCodebookBackendActions } from './actions/codebookBackendActions';
+import { createCodebookExportActions } from './actions/codebookExportActions';
+import { createCodebookLoadActions } from './actions/codebookLoadActions';
+import { createCodebookRuntimeActions } from './actions/codebookRuntimeActions';
+import { createCodebookSaveActions } from './actions/codebookSaveActions';
+import { createCodebookSessionActions } from './actions/codebookSessionActions';
 import {
     persistVarFragmentAndOrder,
     persistVarFragmentShadowVoid,
     readFragment,
     setVarFragmentOrderAndPersistVoid,
-} from './codebookFragmentActions';
-import { loadCodebookWithDeps } from './codebookLoad';
+} from './actions/codebookFragmentActions';
+import { loadCodebookWithDeps } from './io/codebookLoad';
 import * as appEnvironment from '../../host/electron/appEnvironment';
 import * as hostView from '../../host/electron/codebookHostView';
-import { createShadowRebuildController } from './shadowXml';
-import { createBackgroundVarIndexController } from './backgroundVarIndex';
-import { invalidateForeignDataDscrCache } from './dataDscrExport';
+import { createShadowRebuildController } from './fragments/shadowXml';
+import { createBackgroundVarIndexController } from './fragments/backgroundVarIndex';
+import { invalidateForeignDataDscrCache } from './io/dataDscrExport';
 
 const TIMING_LOGS = false; // process.env.MP_TIMING_LOGS === '1' || process.env.NODE_ENV === 'development';
 const ENABLE_FOREIGN_DATADSCR_PREBUILD = process.env.MP_ENABLE_FOREIGN_DATADSCR_PREBUILD === '1';
@@ -41,7 +41,7 @@ const timingLog = (label: string, details?: Record<string, unknown>) => {
     } catch {}
 };
 
-export { updateDatasetVarSignalsBatchVoid } from './backgroundVarIndex';
+export { updateDatasetVarSignalsBatchVoid } from './fragments/backgroundVarIndex';
 export const loadCodebook: Types.LoadCodebook = (backend, hostFilePath, opts) => {
     return loadCodebookWithDeps(
         backend,

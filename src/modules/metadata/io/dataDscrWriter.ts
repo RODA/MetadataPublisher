@@ -1,6 +1,6 @@
 import * as fs from 'fs';
 import * as path from 'path';
-import { normalizeVarXmlFragmentJs } from './codebookMutations';
+import { normalizeVarXmlFragmentJs } from '../mutations/codebookMutations';
 
 type PayloadFreq = { value?: unknown; freq?: unknown };
 type PayloadLabel = { value?: unknown; label?: unknown };

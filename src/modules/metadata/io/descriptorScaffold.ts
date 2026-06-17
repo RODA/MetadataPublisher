@@ -1,7 +1,7 @@
 import * as path from 'path';
-import type { Backend } from '../backend';
-import type { ElementIndexEntry } from './codebook.types';
-import type { JsonValue } from './dditree.types';
+import type { Backend } from '../../backend';
+import type { ElementIndexEntry } from '../codebook.types';
+import type { JsonValue } from '../dditree.types';
 import { spliceTopLevelSection } from './ddiXmlSplice';
 
 type GetDdiElement = (name: string) => ElementIndexEntry | null;

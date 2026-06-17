@@ -1,4 +1,4 @@
-import { prefixXmlFragment } from './shadowXml';
+import { prefixXmlFragment } from '../fragments/shadowXml';
 
 const detectNewline = (s: string): string => (s.includes('\r\n') ? '\r\n' : '\n');
 

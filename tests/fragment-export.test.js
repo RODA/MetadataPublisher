@@ -13,12 +13,12 @@ const {
     readVarMetaFromFragment,
     readVarXmlFragmentFast,
 } = require('../dist/host/electron/variableFragmentAccess');
-const { varFragFileName } = require('../dist/modules/metadata/varFragmentStore');
-const { writeDataDscrXmlFromPayload } = require('../dist/modules/metadata/dataDscrWriter');
+const { varFragFileName } = require('../dist/modules/metadata/fragments/varFragmentStore');
+const { writeDataDscrXmlFromPayload } = require('../dist/modules/metadata/io/dataDscrWriter');
 const {
     buildForeignFragmentDataDscrRows,
     buildIndexedDataDscrRows,
-} = require('../dist/modules/metadata/dataDscrExport');
+} = require('../dist/modules/metadata/io/dataDscrExport');
 
 const tests = [];
 const test = (name, fn) => {

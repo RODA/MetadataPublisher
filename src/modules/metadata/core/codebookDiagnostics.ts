@@ -1,5 +1,5 @@
-import * as utils from '../../library/utils';
-import type { JsonValue } from './dditree.types';
+import * as utils from '../../../library/utils';
+import type { JsonValue } from '../dditree.types';
 
 export const dumpCodebookJson = async (opts: {
     codebook: JsonValue | null;
