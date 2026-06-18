@@ -45,6 +45,29 @@ test('web backend delegates commands to an injected runner', async () => {
     ]);
 });
 
+test('web backend delegates typed metadata commands to an injected runner', async () => {
+    const calls = [];
+    const backend = createWebBackend({
+        runMetadataCommand: async (request, opts) => {
+            calls.push({ request, opts });
+            return { ok: true, result: ['age'] };
+        },
+    });
+
+    assert.equal(await backend.ensureReady(), 'ready');
+    assert.equal(typeof backend.runMetadataCommand, 'function');
+    assert.deepEqual(
+        await backend.runMetadataCommand({ kind: 'list-variable-names' }, { returnValue: true }),
+        { ok: true, result: ['age'] }
+    );
+    assert.deepEqual(calls, [
+        {
+            request: { kind: 'list-variable-names' },
+            opts: { returnValue: true },
+        },
+    ]);
+});
+
 test('web backend normalizes plain runner values and caught failures', async () => {
     const valueBackend = createWebBackend({
         runCommand: async () => 42,

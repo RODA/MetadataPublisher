@@ -3,6 +3,7 @@ import * as fs from 'fs';
 import type { Backend } from '../../backend';
 import * as Types from '../codebook.types';
 import * as metadataRBackend from '../runtime/rBackend';
+import type { MetadataRCommand } from '../runtime/rCommands';
 
 type CodebookRuntimeActionsDeps = {
     getSourcePath: () => string | null;
@@ -43,9 +44,25 @@ export const createCodebookRuntimeActions = (deps: CodebookRuntimeActionsDeps) =
         );
     };
 
+    const runMetadataCommandOrRecoverLoadedDataset = async (
+        backend: Backend,
+        request: MetadataRCommand,
+        fallbackCommand: string,
+        opts?: { returnValue?: boolean }
+    ): Promise<unknown> => {
+        return metadataRBackend.runMetadataCommandOrRecoverLoadedDataset(
+            backend,
+            request,
+            fallbackCommand,
+            reloadCurrentDatasetIntoBackend,
+            opts
+        );
+    };
+
     return {
         reconnectBackend,
         reloadCurrentDatasetIntoBackend,
+        runMetadataCommandOrRecoverLoadedDataset,
         runOrRecoverLoadedDataset,
     };
 };

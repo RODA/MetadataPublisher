@@ -25,10 +25,17 @@ import {
     exportDdiXmlToPathWithDeps,
 } from '../io/codebookExport';
 import * as metadataRBackend from '../runtime/rBackend';
+import type { MetadataRCommand } from '../runtime/rCommands';
 
 type CodebookExportActionsDeps = {
     listVariableNames: (backend: Backend) => Promise<string[]>;
     getVariableMetadataBatch: (backend: Backend, names: string[]) => Promise<unknown[]>;
+    runMetadataCommandOrRecoverLoadedDataset: (
+        backend: Backend,
+        request: MetadataRCommand,
+        fallbackCommand: string,
+        opts?: { returnValue?: boolean }
+    ) => Promise<unknown>;
     runOrRecoverLoadedDataset: (
         backend: Backend,
         cmd: string,
@@ -56,6 +63,7 @@ export const createCodebookExportActions = (deps: CodebookExportActionsDeps) => 
         setVarFragmentOrderAndPersist: setVarFragmentOrderAndPersistVoid,
         listVariableNames: deps.listVariableNames,
         getVariableMetadataBatch: deps.getVariableMetadataBatch,
+        runMetadataCommandOrRecoverLoadedDataset: deps.runMetadataCommandOrRecoverLoadedDataset,
         runOrRecoverLoadedDataset: deps.runOrRecoverLoadedDataset,
         runCommand: metadataRBackend.runOrThrowNoUi,
     });

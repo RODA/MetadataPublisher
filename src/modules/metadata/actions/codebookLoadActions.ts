@@ -33,6 +33,7 @@ import {
     scheduleForeignDataDscrPrebuild,
 } from '../io/dataDscrExport';
 import { isUserActive } from '../codebook';
+import type { MetadataRCommand } from '../runtime/rCommands';
 
 type CodebookLoadActionsDeps = {
     getWindow: () => hostView.CodebookHostWindow | null;
@@ -42,6 +43,12 @@ type CodebookLoadActionsDeps = {
     runOrRecoverLoadedDataset: (
         backend: ReturnType<typeof getBackend>,
         cmd: string,
+        opts?: { returnValue?: boolean }
+    ) => Promise<unknown>;
+    runMetadataCommandOrRecoverLoadedDataset: (
+        backend: ReturnType<typeof getBackend>,
+        request: MetadataRCommand,
+        fallbackCommand: string,
         opts?: { returnValue?: boolean }
     ) => Promise<unknown>;
     scheduleXmlIndex: (hostFilePath: string, delayMs?: number) => void;
@@ -151,6 +158,7 @@ export const createCodebookLoadActions = (deps: CodebookLoadActionsDeps) => {
                 enableForeignDataDscrPrebuild: deps.enableForeignDataDscrPrebuild,
                 scheduleXmlIndex: deps.scheduleXmlIndex,
                 scheduleForeignDataDscrPrebuild,
+                runMetadataCommandOrRecoverLoadedDataset: deps.runMetadataCommandOrRecoverLoadedDataset,
                 runOrRecoverLoadedDataset: deps.runOrRecoverLoadedDataset,
                 isUserActive,
             });

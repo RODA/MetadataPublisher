@@ -7,10 +7,15 @@ import type { JsonValue } from '../dditree.types';
 import * as metadataRBackend from '../runtime/rBackend';
 import {
     convertDatasetCommand,
+    convertDatasetRequest,
     loadEmbeddedDatasetB64Command,
+    loadEmbeddedDatasetB64Request,
     loadEmbeddedDatasetB64FileCommand,
+    loadEmbeddedDatasetB64FileRequest,
     normalizeCodebookCommand,
+    normalizeCodebookRequest,
     setDatasetOriginCommand,
+    setDatasetOriginRequest,
 } from '../runtime/rCommands';
 import { createLogger } from '../../../library/logger';
 import { parseCodebookXmlJs, parseCodebookXmlJsFromStream } from './xmlLoad';
@@ -52,8 +57,9 @@ const sendEmbeddedDatasetB64ToR = async (
 ): Promise<void> => {
     const payload = (b64 || '').replace(/\s+/g, '');
     if (!payload) {
-        await metadataRBackend.runOrThrowNoUi(
+        await metadataRBackend.runMetadataCommandOrThrowNoUi(
             backend,
+            loadEmbeddedDatasetB64Request(''),
             loadEmbeddedDatasetB64Command(''),
             { returnValue: false }
         );
@@ -83,8 +89,9 @@ const sendEmbeddedDatasetB64ToR = async (
                 log.debug('timing logger failed for embedded dataset mount', { error });
             }
             const loadStart = tnow();
-            await metadataRBackend.runOrThrowNoUi(
+            await metadataRBackend.runMetadataCommandOrThrowNoUi(
                 backend,
+                loadEmbeddedDatasetB64FileRequest(`/hosttmpb64/${fileName}`),
                 loadEmbeddedDatasetB64FileCommand(`/hosttmpb64/${fileName}`),
                 { returnValue: false }
             );
@@ -97,8 +104,9 @@ const sendEmbeddedDatasetB64ToR = async (
         }
 
         const loadStart = tnow();
-        await metadataRBackend.runOrThrowNoUi(
+        await metadataRBackend.runMetadataCommandOrThrowNoUi(
             backend,
+            loadEmbeddedDatasetB64FileRequest(hostPath),
             loadEmbeddedDatasetB64FileCommand(hostPath),
             { returnValue: false }
         );
@@ -151,8 +159,9 @@ export const loadCodebookWithDeps = async (
         let parsedFromJs: JsonValue | null = null;
         let embeddedB64: string | null = null;
         try {
-            await metadataRBackend.runOrThrowNoUi(
+            await metadataRBackend.runMetadataCommandOrThrowNoUi(
                 backend,
+                setDatasetOriginRequest(isXmlInput ? 'xml' : 'foreign'),
                 setDatasetOriginCommand(isXmlInput ? 'xml' : 'foreign'),
                 { returnValue: false }
             );
@@ -173,8 +182,9 @@ export const loadCodebookWithDeps = async (
             if (!parsedFromJs) return null;
         } else {
             opts?.onStage?.('loading-file');
-            await metadataRBackend.runOrThrowNoUi(
+            await metadataRBackend.runMetadataCommandOrThrowNoUi(
                 backend,
+                convertDatasetRequest(filePath),
                 convertDatasetCommand(filePath),
                 { returnValue: false }
             );
@@ -188,8 +198,9 @@ export const loadCodebookWithDeps = async (
             if (embeddedB64 && embeddedB64.length) {
                 await sendEmbeddedDatasetB64ToR(backend, embeddedB64, deps.timingLog);
             } else {
-                await metadataRBackend.runOrThrowNoUi(
+                await metadataRBackend.runMetadataCommandOrThrowNoUi(
                     backend,
+                    loadEmbeddedDatasetB64Request(''),
                     loadEmbeddedDatasetB64Command(''),
                     { returnValue: false }
                 );
@@ -207,8 +218,9 @@ export const loadCodebookWithDeps = async (
                 normalized = createMinimalCodebookRoot(deps.getDdiElement);
             } else {
                 const normalizeStart = tnow();
-                normalized = await metadataRBackend.runOrThrowNoUi(
+                normalized = await metadataRBackend.runMetadataCommandOrThrowNoUi(
                     backend,
+                    normalizeCodebookRequest(),
                     normalizeCodebookCommand()
                 ) as JsonValue;
                 logTiming(deps, 'loadCodebook:normalize_codebook', { ms: tnow() - normalizeStart });
@@ -258,8 +270,9 @@ export const loadCodebookXmlStreamWithDeps = async (
     try {
         opts?.onStage?.('loading-file');
         try {
-            await metadataRBackend.runOrThrowNoUi(
+            await metadataRBackend.runMetadataCommandOrThrowNoUi(
                 backend,
+                setDatasetOriginRequest('xml'),
                 setDatasetOriginCommand('xml'),
                 { returnValue: false }
             );
@@ -283,8 +296,9 @@ export const loadCodebookXmlStreamWithDeps = async (
         if (parsed.embeddedB64 && parsed.embeddedB64.length) {
             await sendEmbeddedDatasetB64ToR(backend, parsed.embeddedB64, deps.timingLog);
         } else {
-            await metadataRBackend.runOrThrowNoUi(
+            await metadataRBackend.runMetadataCommandOrThrowNoUi(
                 backend,
+                loadEmbeddedDatasetB64Request(''),
                 loadEmbeddedDatasetB64Command(''),
                 { returnValue: false }
             );

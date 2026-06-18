@@ -20,7 +20,10 @@ import type { VarXmlIndex } from '../fragments/varXmlIndex';
 import type { VarOverride } from '../fragments/shadowXml';
 import {
     getDataDscrFromConvertCommand,
+    getDataDscrFromConvertRequest,
     getEmbeddedDatasetB64Command,
+    getEmbeddedDatasetB64Request,
+    type MetadataRCommand,
 } from '../runtime/rCommands';
 
 type ExportDeps = {
@@ -42,6 +45,12 @@ type ExportDeps = {
     setVarFragmentOrderAndPersist: (order: string[]) => Promise<void>;
     listVariableNames: (backend: Backend) => Promise<string[]>;
     getVariableMetadataBatch: (backend: Backend, names: string[]) => Promise<unknown[]>;
+    runMetadataCommandOrRecoverLoadedDataset: (
+        backend: Backend,
+        request: MetadataRCommand,
+        fallbackCommand: string,
+        opts?: { returnValue?: boolean }
+    ) => Promise<unknown>;
     runOrRecoverLoadedDataset: (
         backend: Backend,
         cmd: string,
@@ -117,8 +126,9 @@ export const buildDdiXmlForExportWithDeps = async (
 
             if (canUseConvertFastPath) {
                 try {
-                    const fromConvert = await deps.runOrRecoverLoadedDataset(
+                    const fromConvert = await deps.runMetadataCommandOrRecoverLoadedDataset(
                         backend,
+                        getDataDscrFromConvertRequest(),
                         getDataDscrFromConvertCommand()
                     );
                     if (typeof fromConvert === 'string' && fromConvert.trim()) {
@@ -152,6 +162,7 @@ export const buildDdiXmlForExportWithDeps = async (
                     String(sourcePath || ''),
                     {
                         canUseCache: !deps.isCodebookDirty(),
+                        runMetadataCommandOrRecoverLoadedDataset: deps.runMetadataCommandOrRecoverLoadedDataset,
                         runOrRecoverLoadedDataset: deps.runOrRecoverLoadedDataset,
                     }
                 );
@@ -177,8 +188,9 @@ export const buildDdiXmlForExportWithDeps = async (
     } catch {}
 
     try {
-        const embedded = await deps.runOrRecoverLoadedDataset(
+        const embedded = await deps.runMetadataCommandOrRecoverLoadedDataset(
             backend,
+            getEmbeddedDatasetB64Request(),
             getEmbeddedDatasetB64Command()
         );
         if (typeof embedded === 'string' && embedded.trim()) {

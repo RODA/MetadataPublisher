@@ -4,12 +4,14 @@ const test = require('node:test');
 const {
     describeVariable,
     describeVariableStats,
+    runMetadataCommandOrThrowNoUi,
 } = require('../dist/modules/metadata/runtime/rBackend');
 const {
     escapeForR,
 } = require('../dist/modules/backend/rUtils');
 const {
     describeVariableCommand,
+    describeVariableRequest,
     describeVariableStatsCommand,
     getVariableMetadataBatchCommand,
     updateVariableCategoriesCommand,
@@ -95,6 +97,66 @@ test('serializes describe-variable-stats command with null weight', async () => 
         {
             cmd: 'describe_variable_stats("income", wt = NULL)',
             opts: { returnValue: undefined },
+        },
+    ]);
+});
+
+test('metadata runtime prefers typed backend command protocol', async () => {
+    const calls = [];
+    const backend = {
+        mode: 'nativer',
+        capabilities: { supportsHostMounts: false, supportsLocalFilesystem: true },
+        ensureReady: async () => 'ready',
+        run: async () => assert.fail('legacy run should not be called when typed protocol is available'),
+        runMetadataCommand: async (request, opts) => {
+            calls.push({ request, opts });
+            return { ok: true, result: { ok: true, name: 'age' } };
+        },
+    };
+
+    const result = await runMetadataCommandOrThrowNoUi(
+        backend,
+        describeVariableRequest('age"score\\raw', 'weight"main\\raw'),
+        describeVariableCommand('age"score\\raw', 'weight"main\\raw')
+    );
+
+    assert.deepEqual(result, { ok: true, name: 'age' });
+    assert.deepEqual(calls, [
+        {
+            request: {
+                kind: 'describe-variable',
+                variableName: 'age"score\\raw',
+                weightVariableName: 'weight"main\\raw',
+            },
+            opts: { returnValue: undefined },
+        },
+    ]);
+});
+
+test('metadata runtime falls back to legacy expression for old backends', async () => {
+    const calls = [];
+    const backend = {
+        mode: 'nativer',
+        capabilities: { supportsHostMounts: false, supportsLocalFilesystem: true },
+        ensureReady: async () => 'ready',
+        run: async (cmd, opts) => {
+            calls.push({ cmd, opts });
+            return { ok: true, result: { ok: true } };
+        },
+    };
+
+    const result = await runMetadataCommandOrThrowNoUi(
+        backend,
+        describeVariableRequest('age"score\\raw', null),
+        describeVariableCommand('age"score\\raw', null),
+        { returnValue: true }
+    );
+
+    assert.deepEqual(result, { ok: true });
+    assert.deepEqual(calls, [
+        {
+            cmd: 'describe_variable("age\\"score\\\\raw", wt = NULL)',
+            opts: { returnValue: true },
         },
     ]);
 });

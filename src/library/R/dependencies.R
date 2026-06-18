@@ -29,10 +29,11 @@ if (any(missing)) {
                 auto_unbox = TRUE
             ),
             "\n",
+            file = stderr(),
             sep = ""
         )
     } else {
-        cat("{\"type\":\"init\",\"status\":\"error\",\"missing\":[\"jsonlite\"]}\n", sep = "")
+        cat("{\"type\":\"init\",\"status\":\"error\",\"missing\":[\"jsonlite\"]}\n", file = stderr(), sep = "")
     }
 } else {
     suppressPackageStartupMessages({
@@ -84,6 +85,7 @@ if (any(missing)) {
                 auto_unbox = TRUE
             ),
             "\n",
+            file = stderr(),
             sep = ""
         )
     } else {
@@ -96,6 +98,7 @@ if (any(missing)) {
                 auto_unbox = TRUE
             ),
             "\n",
+            file = stderr(),
             sep = ""
         )
     }
@@ -103,5 +106,5 @@ if (any(missing)) {
 
 rm(packages, missing)
 
-flush(stdout())
+flush(stderr())
 invisible(NULL)

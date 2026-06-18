@@ -95,7 +95,8 @@ const buildRuntimeEnv = (
 
 class NativeRWorker {
     private proc: ChildProcess | null = null;
-    private reader: readline.Interface | null = null;
+    private stdoutReader: readline.Interface | null = null;
+    private stderrReader: readline.Interface | null = null;
     private pending = new Map<number, { resolve: (value: unknown) => void; reject: (error: Error) => void }>();
     private nextId = 1;
     private readyPromise: Promise<void> | null = null;
@@ -121,15 +122,21 @@ class NativeRWorker {
         });
         const proc = this.proc!;
         const stdout = proc.stdout!;
-        const rl = readline.createInterface({ input: stdout });
-        this.reader = rl;
+        const stderr = proc.stderr!;
+        const stdoutReader = readline.createInterface({ input: stdout });
+        const stderrReader = readline.createInterface({ input: stderr });
+        this.stdoutReader = stdoutReader;
+        this.stderrReader = stderrReader;
         let stderrBuf = '';
-        rl.on('line', (line: string) => this.handleLine(line));
-        proc.stderr!.on('data', (chunk: Buffer) => {
-            const msg = chunk.toString();
-            stderrBuf += msg;
-            if (/^\s*$/.test(msg)) return;
-            logger.warn('native R stderr', { stderr: msg.trim() });
+        stdoutReader.on('line', (line: string) => {
+            this.handleLine(line);
+        });
+        stderrReader.on('line', (line: string) => {
+            if (this.handleLine(line)) return;
+            const msg = line.trim();
+            if (!msg) return;
+            stderrBuf += `${msg}\n`;
+            logger.warn('native R stderr', { stderr: msg });
         });
         proc.on('exit', (code: number | null, signal: NodeJS.Signals | null) => {
             if (this.proc !== proc) return;
@@ -186,13 +193,13 @@ class NativeRWorker {
         return this.readyPromise;
     }
 
-    private handleLine(line: string) {
-        if (!line) return;
+    private handleLine(line: string): boolean {
+        if (!line) return false;
         let payload: NativeWorkerResponse;
         try {
             payload = JSON.parse(line);
         } catch {
-            return;
+            return false;
         }
         if (!this.initialized && payload.type === 'init') {
             if (payload.status === 'ok') {
@@ -209,19 +216,21 @@ class NativeRWorker {
                 this.readyReject?.(err);
                 this.stop();
             }
-            return;
+            return true;
         }
-        if (!this.initialized) return;
+        if (!this.initialized) return false;
+        if (payload.type !== 'mp-result') return false;
         const id = payload.id;
-        if (typeof id !== 'number') return;
+        if (typeof id !== 'number') return false;
         const pending = this.pending.get(id);
-        if (!pending) return;
+        if (!pending) return true;
         this.pending.delete(id);
         if (payload.status === 'ok') {
             pending.resolve(payload.result);
         } else {
             pending.reject(new Error(payload.message || 'Data processing error'));
         }
+        return true;
     }
 
     // Execute a bare R expression, ignore its value
@@ -232,7 +241,7 @@ class NativeRWorker {
         const id = this.nextId++;
         return new Promise((resolve, reject) => {
             this.pending.set(id, { resolve: (_v: unknown) => resolve(), reject });
-            const wrapped = `try(({ ${expr} ; cat(jsonlite::toJSON(list(id=${id},status = "ok"), auto_unbox=TRUE),"\\n") }), silent=TRUE)`;
+            const wrapped = `try(({ ${expr} ; cat(jsonlite::toJSON(list(type="mp-result",id=${id},status = "ok"), auto_unbox=TRUE),"\\n", file=stderr()) }), silent=TRUE)`;
             const ok = this.proc!.stdin!.write(wrapped + '\n');
             if (!ok) {
                 this.pending.delete(id);
@@ -249,7 +258,7 @@ class NativeRWorker {
         const id = this.nextId++;
         return new Promise((resolve, reject) => {
             this.pending.set(id, { resolve: (res) => resolve(String(res ?? '')), reject });
-            const wrapped = `try(({ .mp_res <- ( ${expr} ) ; cat(jsonlite::toJSON(list(id=${id},status="ok",result=.mp_res), auto_unbox=TRUE),"\\n") }), silent=TRUE)`;
+            const wrapped = `try(({ .mp_res <- ( ${expr} ) ; cat(jsonlite::toJSON(list(type="mp-result",id=${id},status="ok",result=.mp_res), auto_unbox=TRUE),"\\n", file=stderr()) }), silent=TRUE)`;
             const ok = this.proc!.stdin!.write(wrapped + '\n');
             if (!ok) {
                 this.pending.delete(id);
@@ -268,7 +277,7 @@ class NativeRWorker {
         const id = this.nextId++;
         return new Promise<T>((resolve, reject) => {
             this.pending.set(id, { resolve: (res) => resolve(res as T), reject });
-            const wrapped = `try(({ .mp_res <- ( ${expr} ) ; cat(jsonlite::toJSON(list(id=${id},status=\"ok\",result=.mp_res), auto_unbox=TRUE),"\\n") }), silent=TRUE)`;
+            const wrapped = `try(({ .mp_res <- ( ${expr} ) ; cat(jsonlite::toJSON(list(type=\"mp-result\",id=${id},status=\"ok\",result=.mp_res), auto_unbox=TRUE),"\\n", file=stderr()) }), silent=TRUE)`;
             const ok = this.proc!.stdin!.write(wrapped + '\n');
             if (!ok) {
                 this.pending.delete(id);
@@ -321,9 +330,13 @@ class NativeRWorker {
         this.readyPromise = null;
         this.readyResolve = null;
         this.readyReject = null;
-        if (this.reader) {
-            this.reader.close();
-            this.reader = null;
+        if (this.stdoutReader) {
+            this.stdoutReader.close();
+            this.stdoutReader = null;
+        }
+        if (this.stderrReader) {
+            this.stderrReader.close();
+            this.stderrReader = null;
         }
     }
 
@@ -380,6 +393,13 @@ const runCmd = (cmd: string, opts?: BackendRunOptions): Promise<BackendRunResult
         // Use JSON encoding to safely embed arbitrary text as an R string literal.
         // This avoids quoting/escaping issues when `cmd` itself contains quotes/backslashes.
         .evalRString(`run_cmd(${JSON.stringify(cmd)}, return = ${returnFlag})`)
+        .then((raw) => parseRunResult(raw));
+};
+
+const runMetadataCommand = (request: unknown, opts?: BackendRunOptions): Promise<BackendRunResult> => {
+    const returnFlag = opts?.returnValue === false ? 'FALSE' : 'TRUE';
+    return nativeRWorker
+        .evalRString(`run_metadata_command(${JSON.stringify(JSON.stringify(request))}, return = ${returnFlag})`)
         .then((raw) => parseRunResult(raw));
 };
 
@@ -543,6 +563,25 @@ const run = async (cmd: string, opts?: BackendRunOptions): Promise<BackendRunRes
     });
 };
 
+const runTypedMetadataCommand = async (
+    request: unknown,
+    opts?: BackendRunOptions
+): Promise<BackendRunResult> => {
+    return enqueueBackendRun(async () => {
+        const init = await ensureReady();
+        if (init !== 'ready') {
+            return { ok: false, error: 'Backend not ready' };
+        }
+        try {
+            return await runMetadataCommand(request, opts);
+        } catch (error) {
+            resetNativeReadyState();
+            const message = error instanceof Error ? error.message : String(error);
+            return { ok: false, error: message || 'Backend not ready' };
+        }
+    });
+};
+
 const restart = async (): Promise<BackendInitStatus> => {
     nativeRWorker.stop();
     resetNativeReadyState();
@@ -561,6 +600,7 @@ export const nativeBackend: Backend = {
     ensureReady,
     restart,
     run,
+    runMetadataCommand: runTypedMetadataCommand,
     getExecutablePath: () => nativeRscriptPath,
     resetNotifications: () => {
         nativeNotFoundNotified = false;

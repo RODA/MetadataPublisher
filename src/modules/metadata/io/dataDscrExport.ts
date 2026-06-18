@@ -4,7 +4,11 @@ import * as path from 'path';
 import type { Backend } from '../../backend';
 import { createLogger } from '../../../library/logger';
 import { writeDataDscrXmlFromPayload } from './dataDscrWriter';
-import { getDataDscrPayloadCommand } from '../runtime/rCommands';
+import {
+    getDataDscrPayloadCommand,
+    getDataDscrPayloadRequest,
+    type MetadataRCommand,
+} from '../runtime/rCommands';
 
 export type DataDscrExportRow = {
     name: string;
@@ -33,7 +37,15 @@ type RunDatasetCommand = (
     opts?: { returnValue?: boolean }
 ) => Promise<unknown>;
 
+type RunMetadataDatasetCommand = (
+    backend: Backend,
+    request: MetadataRCommand,
+    fallbackCommand: string,
+    opts?: { returnValue?: boolean }
+) => Promise<unknown>;
+
 type ForeignDataDscrDeps = {
+    runMetadataCommandOrRecoverLoadedDataset: RunMetadataDatasetCommand;
     runOrRecoverLoadedDataset: RunDatasetCommand;
     isUserActive?: (idleMs: number) => boolean;
 };
@@ -247,10 +259,11 @@ export const invalidateForeignDataDscrCache = (sourcePath?: string) => {
 export const buildForeignDataDscrSectionXml = async (
     backend: Backend,
     sourcePath: string,
-    deps: Pick<ForeignDataDscrDeps, 'runOrRecoverLoadedDataset'>
+    deps: Pick<ForeignDataDscrDeps, 'runMetadataCommandOrRecoverLoadedDataset' | 'runOrRecoverLoadedDataset'>
 ): Promise<string | null> => {
-    const payload = await deps.runOrRecoverLoadedDataset(
+    const payload = await deps.runMetadataCommandOrRecoverLoadedDataset(
         backend,
+        getDataDscrPayloadRequest(),
         getDataDscrPayloadCommand()
     ) as Record<string, unknown> | null;
 
@@ -276,7 +289,7 @@ export const getForeignDataDscrSectionXml = async (
     sourcePath: string,
     opts: {
         canUseCache: boolean;
-    } & Pick<ForeignDataDscrDeps, 'runOrRecoverLoadedDataset'>
+    } & Pick<ForeignDataDscrDeps, 'runMetadataCommandOrRecoverLoadedDataset' | 'runOrRecoverLoadedDataset'>
 ): Promise<string | null> => {
     const src = String(sourcePath || '');
 

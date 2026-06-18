@@ -2,7 +2,11 @@ import * as path from 'path';
 import type { Backend } from '../../backend';
 import type { ElementIndexEntry } from '../codebook.types';
 import type { JsonValue } from '../dditree.types';
-import { readDatasetDimensionsCommand } from '../runtime/rCommands';
+import { runMetadataCommandOrThrowNoUi } from '../runtime/rBackend';
+import {
+    readDatasetDimensionsCommand,
+    readDatasetDimensionsRequest,
+} from '../runtime/rCommands';
 import { spliceTopLevelSection } from './ddiXmlSplice';
 
 type GetDdiElement = (name: string) => ElementIndexEntry | null;
@@ -174,10 +178,14 @@ export const readDatasetDimensions = async (
     let caseQnty: number | null = null;
     let varQnty: number | null = null;
     try {
-        const dims = await deps.runCommand(
+        const dims = await runMetadataCommandOrThrowNoUi(
+            backend,
+            readDatasetDimensionsRequest(),
+            readDatasetDimensionsCommand()
+        ).catch(() => deps.runCommand(
             backend,
             readDatasetDimensionsCommand()
-        );
+        ));
         if (dims && typeof dims === 'object') {
             const d = dims as Record<string, unknown>;
             const cq = Number((d as any).caseQnty);

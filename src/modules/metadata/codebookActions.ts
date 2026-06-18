@@ -99,6 +99,7 @@ export const updateVariableDocState = backendActions.updateVariableDocState;
 const exportActions = createCodebookExportActions({
     listVariableNames,
     getVariableMetadataBatch,
+    runMetadataCommandOrRecoverLoadedDataset: runtimeActions.runMetadataCommandOrRecoverLoadedDataset,
     runOrRecoverLoadedDataset: runtimeActions.runOrRecoverLoadedDataset,
 });
 
@@ -160,6 +161,7 @@ export const createCodebookActions = (deps: CodebookActionsDeps) => {
         dropTempDir: deps.dropTempDir,
         loadCodebook,
         reconnectBackend: runtimeActions.reconnectBackend,
+        runMetadataCommandOrRecoverLoadedDataset: runtimeActions.runMetadataCommandOrRecoverLoadedDataset,
         runOrRecoverLoadedDataset: runtimeActions.runOrRecoverLoadedDataset,
         scheduleXmlIndex: backgroundVarIndex.schedule,
         broadcastMonolang: sessionActions.broadcastMonolang,
