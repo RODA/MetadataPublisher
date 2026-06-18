@@ -1,4 +1,5 @@
 import type { Backend } from '../../backend';
+import type { MetadataRCommand } from '../runtime/rCommands';
 
 export const schedulePostLoadMetadataWork = (opts: {
     backend: Backend;
@@ -10,10 +11,22 @@ export const schedulePostLoadMetadataWork = (opts: {
         backend: Backend,
         sourcePath: string,
         deps: {
+            runMetadataCommandOrRecoverLoadedDataset: (
+                backend: Backend,
+                request: MetadataRCommand,
+                fallbackCommand: string,
+                opts?: { returnValue?: boolean }
+            ) => Promise<unknown>;
             runOrRecoverLoadedDataset: (backend: Backend, cmd: string, opts?: { returnValue?: boolean }) => Promise<unknown>;
             isUserActive: (idleMs?: number) => boolean;
         }
     ) => void;
+    runMetadataCommandOrRecoverLoadedDataset: (
+        backend: Backend,
+        request: MetadataRCommand,
+        fallbackCommand: string,
+        opts?: { returnValue?: boolean }
+    ) => Promise<unknown>;
     runOrRecoverLoadedDataset: (backend: Backend, cmd: string, opts?: { returnValue?: boolean }) => Promise<unknown>;
     isUserActive: (idleMs?: number) => boolean;
 }) => {
@@ -30,6 +43,7 @@ export const schedulePostLoadMetadataWork = (opts: {
         opts.backend,
         opts.effectiveLoadPath,
         {
+            runMetadataCommandOrRecoverLoadedDataset: opts.runMetadataCommandOrRecoverLoadedDataset,
             runOrRecoverLoadedDataset: opts.runOrRecoverLoadedDataset,
             isUserActive: opts.isUserActive,
         }

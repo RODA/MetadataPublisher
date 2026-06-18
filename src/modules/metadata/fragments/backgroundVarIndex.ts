@@ -1,7 +1,10 @@
 import type { Backend } from '../../backend';
 import { createLogger } from '../../../library/logger';
-import { runOrThrowNoUi } from '../runtime/rBackend';
-import { updateDatasetVarSignalsBatchCommand } from '../runtime/rCommands';
+import { runMetadataCommandOrThrowNoUi } from '../runtime/rBackend';
+import {
+    updateDatasetVarSignalsBatchCommand,
+    updateDatasetVarSignalsBatchRequest,
+} from '../runtime/rCommands';
 import { deriveVarSignalsFromVarXmlJs, type VarSignalPayload } from '../mutations/codebookMutations';
 import { startVarXmlIndex, type VarXmlIndex } from './varXmlIndex';
 
@@ -25,8 +28,9 @@ export const updateDatasetVarSignalsBatchVoid = async (
 ) => {
     if (!items.length) return;
     try {
-        await runOrThrowNoUi(
+        await runMetadataCommandOrThrowNoUi(
             backend,
+            updateDatasetVarSignalsBatchRequest(items),
             updateDatasetVarSignalsBatchCommand(items),
             { returnValue: false }
         );

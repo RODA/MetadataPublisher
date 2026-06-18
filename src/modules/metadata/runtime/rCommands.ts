@@ -167,11 +167,22 @@ export const loadDdiBundleCommand = (): string => {
     return serializeMetadataRCommand({ kind: 'load-ddi-bundle' });
 };
 
+export const loadDdiBundleRequest = (): MetadataRCommand => {
+    return { kind: 'load-ddi-bundle' };
+};
+
 export const setDatasetOriginCommand = (origin: string): string => {
     return serializeMetadataRCommand({
         kind: 'set-dataset-origin',
         origin
     });
+};
+
+export const setDatasetOriginRequest = (origin: string): MetadataRCommand => {
+    return {
+        kind: 'set-dataset-origin',
+        origin
+    };
 };
 
 export const loadEmbeddedDatasetB64Command = (payload: string): string => {
@@ -181,11 +192,25 @@ export const loadEmbeddedDatasetB64Command = (payload: string): string => {
     });
 };
 
+export const loadEmbeddedDatasetB64Request = (payload: string): MetadataRCommand => {
+    return {
+        kind: 'load-embedded-dataset-b64',
+        payload
+    };
+};
+
 export const loadEmbeddedDatasetB64FileCommand = (filePath: string): string => {
     return serializeMetadataRCommand({
         kind: 'load-embedded-dataset-b64-file',
         filePath
     });
+};
+
+export const loadEmbeddedDatasetB64FileRequest = (filePath: string): MetadataRCommand => {
+    return {
+        kind: 'load-embedded-dataset-b64-file',
+        filePath
+    };
 };
 
 export const convertDatasetCommand = (filePath: string): string => {
@@ -195,16 +220,35 @@ export const convertDatasetCommand = (filePath: string): string => {
     });
 };
 
+export const convertDatasetRequest = (filePath: string): MetadataRCommand => {
+    return {
+        kind: 'convert-dataset',
+        filePath
+    };
+};
+
 export const normalizeCodebookCommand = (): string => {
     return serializeMetadataRCommand({ kind: 'normalize-codebook' });
+};
+
+export const normalizeCodebookRequest = (): MetadataRCommand => {
+    return { kind: 'normalize-codebook' };
 };
 
 export const readDatasetDimensionsCommand = (): string => {
     return serializeMetadataRCommand({ kind: 'read-dataset-dimensions' });
 };
 
+export const readDatasetDimensionsRequest = (): MetadataRCommand => {
+    return { kind: 'read-dataset-dimensions' };
+};
+
 export const listVariableNamesCommand = (): string => {
     return serializeMetadataRCommand({ kind: 'list-variable-names' });
+};
+
+export const listVariableNamesRequest = (): MetadataRCommand => {
+    return { kind: 'list-variable-names' };
 };
 
 export const getVariableMetadataBatchCommand = (variableNames: string[]): string => {
@@ -214,11 +258,25 @@ export const getVariableMetadataBatchCommand = (variableNames: string[]): string
     });
 };
 
+export const getVariableMetadataBatchRequest = (variableNames: string[]): MetadataRCommand => {
+    return {
+        kind: 'get-variable-metadata-batch',
+        variableNames
+    };
+};
+
 export const getVariableMetadataOneCommand = (variableName: string): string => {
     return serializeMetadataRCommand({
         kind: 'get-variable-metadata-one',
         variableName
     });
+};
+
+export const getVariableMetadataOneRequest = (variableName: string): MetadataRCommand => {
+    return {
+        kind: 'get-variable-metadata-one',
+        variableName
+    };
 };
 
 export const describeVariableCommand = (
@@ -232,6 +290,17 @@ export const describeVariableCommand = (
     });
 };
 
+export const describeVariableRequest = (
+    variableName: string,
+    weightVariableName?: WeightVariableName
+): MetadataRCommand => {
+    return {
+        kind: 'describe-variable',
+        variableName,
+        weightVariableName
+    };
+};
+
 export const describeVariableStatsCommand = (
     variableName: string,
     weightVariableName?: WeightVariableName
@@ -241,6 +310,17 @@ export const describeVariableStatsCommand = (
         variableName,
         weightVariableName
     });
+};
+
+export const describeVariableStatsRequest = (
+    variableName: string,
+    weightVariableName?: WeightVariableName
+): MetadataRCommand => {
+    return {
+        kind: 'describe-variable-stats',
+        variableName,
+        weightVariableName
+    };
 };
 
 export const updateVariableMetaCommand = (
@@ -254,6 +334,17 @@ export const updateVariableMetaCommand = (
     });
 };
 
+export const updateVariableMetaRequest = (
+    variableName: string,
+    patch: Record<string, unknown>
+): MetadataRCommand => {
+    return {
+        kind: 'update-variable-meta',
+        variableName,
+        patch
+    };
+};
+
 export const updateVariableCategoriesCommand = (
     variableName: string,
     payload: Record<string, unknown>
@@ -263,6 +354,17 @@ export const updateVariableCategoriesCommand = (
         variableName,
         payload
     });
+};
+
+export const updateVariableCategoriesRequest = (
+    variableName: string,
+    payload: Record<string, unknown>
+): MetadataRCommand => {
+    return {
+        kind: 'update-variable-categories',
+        variableName,
+        payload
+    };
 };
 
 export const updateVariableDocStateCommand = (
@@ -276,6 +378,17 @@ export const updateVariableDocStateCommand = (
     });
 };
 
+export const updateVariableDocStateRequest = (
+    variableName: string,
+    docState: Record<string, unknown>
+): MetadataRCommand => {
+    return {
+        kind: 'update-variable-doc-state',
+        variableName,
+        docState
+    };
+};
+
 export const updateDatasetVarSignalsBatchCommand = (
     items: VariableSignalBatchItem[]
 ): string => {
@@ -285,14 +398,35 @@ export const updateDatasetVarSignalsBatchCommand = (
     });
 };
 
+export const updateDatasetVarSignalsBatchRequest = (
+    items: VariableSignalBatchItem[]
+): MetadataRCommand => {
+    return {
+        kind: 'update-dataset-var-signals-batch',
+        items
+    };
+};
+
 export const getDataDscrFromConvertCommand = (): string => {
     return serializeMetadataRCommand({ kind: 'get-dataDscr-from-convert' });
+};
+
+export const getDataDscrFromConvertRequest = (): MetadataRCommand => {
+    return { kind: 'get-dataDscr-from-convert' };
 };
 
 export const getDataDscrPayloadCommand = (): string => {
     return serializeMetadataRCommand({ kind: 'get-dataDscr-payload' });
 };
 
+export const getDataDscrPayloadRequest = (): MetadataRCommand => {
+    return { kind: 'get-dataDscr-payload' };
+};
+
 export const getEmbeddedDatasetB64Command = (): string => {
     return serializeMetadataRCommand({ kind: 'get-embedded-dataset-b64' });
+};
+
+export const getEmbeddedDatasetB64Request = (): MetadataRCommand => {
+    return { kind: 'get-embedded-dataset-b64' };
 };

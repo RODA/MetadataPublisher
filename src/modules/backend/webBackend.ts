@@ -10,8 +10,14 @@ export type WebBackendCommandRunner = (
     opts?: BackendRunOptions
 ) => Promise<BackendRunResult | unknown>;
 
+export type WebBackendMetadataCommandRunner = (
+    request: unknown,
+    opts?: BackendRunOptions
+) => Promise<BackendRunResult | unknown>;
+
 export type WebBackendOptions = {
     runCommand?: WebBackendCommandRunner;
+    runMetadataCommand?: WebBackendMetadataCommandRunner;
 };
 
 const normalizeRunResult = (value: BackendRunResult | unknown): BackendRunResult => {
@@ -27,10 +33,10 @@ const normalizeRunResult = (value: BackendRunResult | unknown): BackendRunResult
 
 export const createWebBackend = (options: WebBackendOptions = {}): Backend => {
     const ensureReady = async (): Promise<BackendInitStatus> => {
-        return options.runCommand ? 'ready' : 'refused';
+        return options.runCommand || options.runMetadataCommand ? 'ready' : 'refused';
     };
 
-    return {
+    const backend: Backend = {
         mode: 'web',
         capabilities: {
             supportsHostMounts: false,
@@ -55,6 +61,24 @@ export const createWebBackend = (options: WebBackendOptions = {}): Backend => {
             }
         },
     };
+
+    if (options.runMetadataCommand) {
+        backend.runMetadataCommand = async (
+            request: unknown,
+            opts?: BackendRunOptions
+        ): Promise<BackendRunResult> => {
+            try {
+                return normalizeRunResult(await options.runMetadataCommand!(request, opts));
+            } catch (error) {
+                return {
+                    ok: false,
+                    error: error instanceof Error ? error.message : String(error),
+                };
+            }
+        };
+    }
+
+    return backend;
 };
 
 export const webBackend = createWebBackend();

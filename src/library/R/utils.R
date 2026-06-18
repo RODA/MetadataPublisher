@@ -1674,6 +1674,118 @@ env$get_dataDscr_from_convert <- function() {
     as.character(tc$value)[1]
 }
 
+env$run_metadata_command <- local({
+    mp_env <- as.environment("MetadataPublisher")
+
+    scalar_string <- function(value, default = "") {
+        if (is.null(value) || length(value) < 1) return(default)
+        as.character(value)[1]
+    }
+
+    optional_string <- function(value) {
+        if (is.null(value) || length(value) < 1) return(NULL)
+        value <- as.character(value)[1]
+        if (!nzchar(value)) return(NULL)
+        value
+    }
+
+    json_arg <- function(value) {
+        jsonlite::toJSON(
+            value,
+            auto_unbox = TRUE,
+            null = "null"
+        )
+    }
+
+    eval_request <- function(request) {
+        if (is.null(request) || !is.list(request)) {
+            admisc::stopError("Invalid metadata command request.")
+        }
+
+        kind <- scalar_string(request$kind)
+        if (!nzchar(kind)) {
+            admisc::stopError("Metadata command kind is missing.")
+        }
+
+        switch(
+            kind,
+            "load-ddi-bundle" = ddi_tree_elements(),
+            "set-dataset-origin" = set_dataset_origin(scalar_string(request$origin)),
+            "load-embedded-dataset-b64" = load_embedded_dataset_b64(scalar_string(request$payload)),
+            "load-embedded-dataset-b64-file" = load_embedded_dataset_b64_file(scalar_string(request$filePath)),
+            "convert-dataset" = {
+                assign(
+                    "dataset",
+                    DDIwR::convert(scalar_string(request$filePath)),
+                    envir = mp_env
+                )
+                invisible(NULL)
+            },
+            "normalize-codebook" = normalize_codebook(codeBook),
+            "read-dataset-dimensions" = {
+                if (exists("dataset", envir = .GlobalEnv)) {
+                    list(caseQnty = nrow(dataset), varQnty = ncol(dataset))
+                } else {
+                    list(caseQnty = NA_integer_, varQnty = NA_integer_)
+                }
+            },
+            "list-variable-names" = variable_names(),
+            "get-variable-metadata-batch" = get_dataDscr_payload_batch(json_arg(request$variableNames)),
+            "get-variable-metadata-one" = get_variable_meta(scalar_string(request$variableName)),
+            "describe-variable" = describe_variable(
+                scalar_string(request$variableName),
+                wt = optional_string(request$weightVariableName)
+            ),
+            "describe-variable-stats" = describe_variable_stats(
+                scalar_string(request$variableName),
+                wt = optional_string(request$weightVariableName)
+            ),
+            "update-variable-meta" = update_variable_meta(
+                scalar_string(request$variableName),
+                json_arg(request$patch)
+            ),
+            "update-variable-categories" = update_variable_categories(
+                scalar_string(request$variableName),
+                json_arg(request$payload)
+            ),
+            "update-variable-doc-state" = update_variable_doc_state(
+                scalar_string(request$variableName),
+                json_arg(request$docState)
+            ),
+            "update-dataset-var-signals-batch" = update_dataset_var_signals_batch(
+                json_arg(list(vars = request$items))
+            ),
+            "get-dataDscr-from-convert" = get_dataDscr_from_convert(),
+            "get-dataDscr-payload" = get_dataDscr_payload(),
+            "get-embedded-dataset-b64" = get_embedded_dataset_b64(),
+            admisc::stopError(paste("Unknown metadata command kind:", kind))
+        )
+    }
+
+    function(request_json, return = TRUE) {
+        tc <- admisc::tryCatchWEM({
+            request <- jsonlite::fromJSON(request_json, simplifyVector = FALSE)
+            val <- eval_request(request)
+            if (!isTRUE(return)) val <- NULL
+            list(ok = TRUE, result = val)
+        }, capture = TRUE)
+
+        if (!is.null(tc$error)) {
+            tc <- list(ok = FALSE, error = as.character(tc$error)[1])
+        } else if (is.null(tc)) {
+            tc <- list(ok = TRUE, result = NULL)
+        } else {
+            tc <- tc$value
+        }
+
+        jsonlite::toJSON(
+            tc,
+            auto_unbox = TRUE,
+            null = "null"
+        )
+    }
+})
+
 env$run_cmd <- local({
     mp_env <- as.environment("MetadataPublisher")
     function(cmd, return = TRUE) {

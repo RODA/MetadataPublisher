@@ -22,6 +22,7 @@ export interface Backend {
     ensureReady(): Promise<BackendInitStatus>;
     restart?(): Promise<BackendInitStatus>;
     run(cmd: string, opts?: BackendRunOptions): Promise<BackendRunResult>;
+    runMetadataCommand?: (request: unknown, opts?: BackendRunOptions) => Promise<BackendRunResult>;
     mount?: (obj: { what: string; where: string }) => Promise<void>;
     getExecutablePath?: () => string | null;
     resetNotifications?: () => void;
