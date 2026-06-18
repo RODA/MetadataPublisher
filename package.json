@@ -4,7 +4,7 @@
   "description": "A metadata publishing tool",
   "main": "dist/main.js",
   "scripts": {
-    "build": "tsc",
+    "build": "tsc && node scripts/build-renderer.js",
     "watch": "tsc -w",
     "test": "npm run test:unit",
     "test:unit": "npm run build && node --test tests/*.test.js",

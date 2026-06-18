@@ -35,7 +35,7 @@ export const createMainProcessMainWindow = (
         show: true,
         webPreferences: {
             contextIsolation: true,
-            nodeIntegration: true,
+            nodeIntegration: false,
             preload: path.join(options.hostDirname, 'preload/preloadMain.js'),
             sandbox: false,
         },
