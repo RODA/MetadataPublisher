@@ -87,7 +87,7 @@ export const prefixXmlFragment = (xml: string, prefix: string): string => {
     if (!p) return xml;
     // Prefix all element tag names that do not already have a namespace prefix.
     // Avoid touching processing instructions and comments.
-    return String(xml || '').replace(/<\s*(\/?)([A-Za-z_][\w.-]*)(?=\b)/g, (m, slash, tag) => {
+    return String(xml || '').replace(/<\s*(\/?)([A-Za-z_][\w.:-]*)(?=\b)/g, (m, slash, tag) => {
         if (!tag || typeof tag !== 'string') return m;
         if (tag.includes(':')) return m;
         if (tag === 'xml') return m;

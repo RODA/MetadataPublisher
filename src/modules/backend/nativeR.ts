@@ -1,13 +1,21 @@
 import * as fs from 'fs';
+import * as os from 'os';
 import * as path from 'path';
 import { spawn, spawnSync } from 'child_process';
 import type { ChildProcess } from 'child_process';
+import { Readable } from 'stream';
 import * as readline from 'readline';
 import { i18n } from '../../i18n';
 import { createLogger } from '../../library/logger';
 import * as hostDialogs from '../../host/electron/codebookFileDialogs';
 import { R_HELPER_REQUIRED_FILES, resolveBundledRDir, resolveBundledRscriptPath } from '../appPaths';
-import type { Backend, BackendInitStatus, BackendRunOptions, BackendRunResult } from './types';
+import type {
+    Backend,
+    BackendBinaryResult,
+    BackendInitStatus,
+    BackendRunOptions,
+    BackendRunResult,
+} from './types';
 import { parseRunResult } from './rUtils';
 
 const logger = createLogger('backend:r');
@@ -403,6 +411,101 @@ const runMetadataCommand = (request: unknown, opts?: BackendRunOptions): Promise
         .then((raw) => parseRunResult(raw));
 };
 
+const binaryTempPath = (label: string): string => {
+    return path.join(
+        os.tmpdir(),
+        `mp-${label}-${Date.now()}-${Math.random().toString(36).slice(2)}.bin`
+    );
+};
+
+const writeBinaryStreamToFile = async (
+    stream: ReadableStream<Uint8Array>,
+    filePath: string
+): Promise<void> => {
+    const reader = stream.getReader();
+    const writer = fs.createWriteStream(filePath);
+    try {
+        while (true) {
+            const next = await reader.read();
+            if (next.done) break;
+            await new Promise<void>((resolve, reject) => {
+                writer.write(next.value, (error) => error ? reject(error) : resolve());
+            });
+        }
+    } finally {
+        reader.releaseLock();
+        await new Promise<void>((resolve, reject) => {
+            writer.end((error?: Error | null) => error ? reject(error) : resolve());
+        });
+    }
+};
+
+const readableBinaryFile = (filePath: string): ReadableStream<Uint8Array> => {
+    const nodeStream = fs.createReadStream(filePath);
+    const removeFile = () => {
+        fs.promises.unlink(filePath).catch((error) => {
+            logger.warn('failed to remove backend binary payload', { filePath, error });
+        });
+    };
+    nodeStream.once('close', removeFile);
+    return Readable.toWeb(nodeStream) as ReadableStream<Uint8Array>;
+};
+
+const loadEmbeddedDataset = async (
+    stream: ReadableStream<Uint8Array>
+): Promise<BackendRunResult> => {
+    return enqueueBackendRun(async () => {
+        const init = await ensureReady();
+        if (init !== 'ready') return { ok: false, error: 'Backend not ready' };
+        const filePath = binaryTempPath('dataset-load');
+        try {
+            await writeBinaryStreamToFile(stream, filePath);
+            return await runMetadataCommand({
+                kind: 'load-embedded-dataset-binary-file',
+                filePath,
+            }, { returnValue: true });
+        } catch (error) {
+            const message = error instanceof Error ? error.message : String(error);
+            return { ok: false, error: message };
+        } finally {
+            try { await fs.promises.unlink(filePath); } catch {}
+        }
+    });
+};
+
+const getEmbeddedDataset = async (): Promise<BackendBinaryResult> => {
+    return enqueueBackendRun(async () => {
+        const init = await ensureReady();
+        if (init !== 'ready') return { ok: false, error: 'Backend not ready' };
+        const filePath = binaryTempPath('dataset-export');
+        try {
+            const result = await runMetadataCommand({
+                kind: 'write-embedded-dataset-binary-file',
+                filePath,
+            }, { returnValue: true });
+            if (!result.ok) {
+                try { await fs.promises.unlink(filePath); } catch {}
+                return { ok: false, error: result.error || 'Embedded dataset export failed' };
+            }
+            if (!fs.existsSync(filePath)) {
+                return {
+                    ok: true,
+                    stream: new ReadableStream<Uint8Array>({
+                        start(controller) { controller.close(); },
+                    }),
+                };
+            }
+            return { ok: true, stream: readableBinaryFile(filePath) };
+        } catch (error) {
+            try { await fs.promises.unlink(filePath); } catch {}
+            return {
+                ok: false,
+                error: error instanceof Error ? error.message : String(error),
+            };
+        }
+    });
+};
+
 const resetNativeReadyState = () => {
     nativeRInitialized = false;
 };
@@ -596,11 +699,14 @@ export const nativeBackend: Backend = {
     capabilities: {
         supportsHostMounts: false,
         supportsLocalFilesystem: true,
+        supportsBinaryPayloads: true,
     },
     ensureReady,
     restart,
     run,
     runMetadataCommand: runTypedMetadataCommand,
+    loadEmbeddedDataset,
+    getEmbeddedDataset,
     getExecutablePath: () => nativeRscriptPath,
     resetNotifications: () => {
         nativeNotFoundNotified = false;

@@ -224,6 +224,22 @@ test('serializes typed metadata R command protocol requests', () => {
 
     assert.equal(
         serializeMetadataRCommand({
+            kind: 'load-embedded-dataset-binary-file',
+            filePath: '/tmp/dataset.bin',
+        }),
+        'load_embedded_dataset_binary_file("/tmp/dataset.bin")'
+    );
+
+    assert.equal(
+        serializeMetadataRCommand({
+            kind: 'write-embedded-dataset-binary-file',
+            filePath: '/tmp/dataset.bin',
+        }),
+        'write_embedded_dataset_binary_file("/tmp/dataset.bin")'
+    );
+
+    assert.equal(
+        serializeMetadataRCommand({
             kind: 'convert-dataset',
             filePath: '/tmp/source"data\\file.sav',
         }),
@@ -318,20 +334,6 @@ test('serializes typed metadata R command protocol requests', () => {
             items: [{ name: 'income', signal: { label: 'Income "net"' } }],
         }),
         `update_dataset_var_signals_batch("${escapeForRCommand(JSON.stringify({ vars: [{ name: 'income', signal: { label: 'Income "net"' } }] }))}")`
-    );
-
-    assert.equal(
-        serializeMetadataRCommand({
-            kind: 'get-dataDscr-from-convert',
-        }),
-        'get_dataDscr_from_convert()'
-    );
-
-    assert.equal(
-        serializeMetadataRCommand({
-            kind: 'get-dataDscr-payload',
-        }),
-        'get_dataDscr_payload()'
     );
 
     assert.equal(

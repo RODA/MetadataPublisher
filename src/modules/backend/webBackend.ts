@@ -1,5 +1,6 @@
 import type {
     Backend,
+    BackendBinaryResult,
     BackendInitStatus,
     BackendRunOptions,
     BackendRunResult,
@@ -18,6 +19,8 @@ export type WebBackendMetadataCommandRunner = (
 export type WebBackendOptions = {
     runCommand?: WebBackendCommandRunner;
     runMetadataCommand?: WebBackendMetadataCommandRunner;
+    loadEmbeddedDataset?: (stream: ReadableStream<Uint8Array>) => Promise<BackendRunResult | unknown>;
+    getEmbeddedDataset?: () => Promise<BackendBinaryResult>;
 };
 
 const normalizeRunResult = (value: BackendRunResult | unknown): BackendRunResult => {
@@ -33,7 +36,12 @@ const normalizeRunResult = (value: BackendRunResult | unknown): BackendRunResult
 
 export const createWebBackend = (options: WebBackendOptions = {}): Backend => {
     const ensureReady = async (): Promise<BackendInitStatus> => {
-        return options.runCommand || options.runMetadataCommand ? 'ready' : 'refused';
+        return options.runCommand
+            || options.runMetadataCommand
+            || options.loadEmbeddedDataset
+            || options.getEmbeddedDataset
+            ? 'ready'
+            : 'refused';
     };
 
     const backend: Backend = {
@@ -41,6 +49,7 @@ export const createWebBackend = (options: WebBackendOptions = {}): Backend => {
         capabilities: {
             supportsHostMounts: false,
             supportsLocalFilesystem: false,
+            supportsBinaryPayloads: !!options.loadEmbeddedDataset && !!options.getEmbeddedDataset,
         },
         ensureReady,
         run: async (cmd: string, opts?: BackendRunOptions): Promise<BackendRunResult> => {
@@ -69,6 +78,32 @@ export const createWebBackend = (options: WebBackendOptions = {}): Backend => {
         ): Promise<BackendRunResult> => {
             try {
                 return normalizeRunResult(await options.runMetadataCommand!(request, opts));
+            } catch (error) {
+                return {
+                    ok: false,
+                    error: error instanceof Error ? error.message : String(error),
+                };
+            }
+        };
+    }
+
+    if (options.loadEmbeddedDataset) {
+        backend.loadEmbeddedDataset = async (stream): Promise<BackendRunResult> => {
+            try {
+                return normalizeRunResult(await options.loadEmbeddedDataset!(stream));
+            } catch (error) {
+                return {
+                    ok: false,
+                    error: error instanceof Error ? error.message : String(error),
+                };
+            }
+        };
+    }
+
+    if (options.getEmbeddedDataset) {
+        backend.getEmbeddedDataset = async (): Promise<BackendBinaryResult> => {
+            try {
+                return await options.getEmbeddedDataset!();
             } catch (error) {
                 return {
                     ok: false,

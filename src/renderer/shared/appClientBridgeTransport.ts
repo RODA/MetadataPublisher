@@ -1,18 +1,18 @@
 import { installAppClientTransport } from '../../transport/appClient';
 import type { AppClientTransport } from '../../transport/appClient';
 
-type MainWindowAppClientBridge = AppClientTransport;
+type RendererAppClientBridge = AppClientTransport;
 
-const getBridge = (): MainWindowAppClientBridge => {
-    const win = window as typeof window & { metadataPublisherAppClient?: MainWindowAppClientBridge };
+const getBridge = (): RendererAppClientBridge => {
+    const win = window as typeof window & { metadataPublisherAppClient?: RendererAppClientBridge };
     const bridge = win.metadataPublisherAppClient;
     if (!bridge) {
-        throw new Error('Main window application client bridge is not available');
+        throw new Error('Renderer application client bridge is not available');
     }
     return bridge;
 };
 
-export const installMainWindowBridgeTransport = () => {
+export const installRendererAppClientBridgeTransport = () => {
     const bridge = getBridge();
     installAppClientTransport({
         invokeMain: (route, ...args) => bridge.invokeMain(route, ...args),

@@ -187,11 +187,31 @@ The first browser adapter can move ordinary save/export flows through text or
 Blob-based `FileStorage`, and the storage contract also exposes readable and
 writable stream operations for larger files. DDI XML import/export now has
 stream-aware entry points for browser/web callers, so file handles can flow
-through readable and writable streams at the storage boundary. Full
-large-codebook readiness still requires the XML parser and serializer internals
-to become incremental, rather than building avoidable duplicate full XML strings
-in memory. Portal deployments should also provide a server/workspace-blob
-fallback when browser file-system writable streams are unavailable.
+through readable and writable streams at the storage boundary. The XML parser
+now tokenizes incoming chunks directly, skips `dataDscr` without materializing
+it in the codebook tree, and no longer creates stripped copies of the complete
+source document. XML-source exports stream the source or shadow file through a
+top-level section splicer, while `dataDscr` and JSON-tree serialization emit
+bounded chunks. Foreign dataset exports use the same path and now require a
+complete variable fragment set; incomplete fragments fail explicitly instead of
+falling back to a monolithic `dataDscr` section. Embedded R datasets now cross
+the backend boundary as streams of compressed binary bytes. Incremental base64
+codecs translate only at the DDI XML boundary, so neither native R nor a web
+backend has to place the complete base64 payload inside a JSON command. Native R
+implements this through short-lived binary files; web backends receive injected
+upload/download stream handlers. The older base64 commands remain compatibility
+fallbacks for backends that do not advertise binary payload support. Portal
+deployments should also provide a server/workspace-blob fallback when browser
+file-system writable streams are unavailable.
+
+The portal fallback is implemented as a `workspace-blob` storage adapter behind
+the same `FileStorage` contract. `portalFileStorage` routes native browser
+file-handle operations to the browser adapter when those capabilities exist and
+routes open/save streams to the workspace gateway otherwise. Workspace handles
+are opaque IDs, so a portal server can own authorization, persistence, and blob
+lifetime without leaking server paths into metadata code. The gateway remains a
+deployment boundary: each portal supplies its authenticated HTTP or websocket
+implementation and its workspace chooser UI.
 
 ### 3. Runtime Session Instead Of Local R Process
 

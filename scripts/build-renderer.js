@@ -37,16 +37,62 @@ const aliasPlugin = {
     },
 };
 
-esbuild.build({
-    entryPoints: [path.join(root, 'src/renderer/main/mainApp.ts')],
+const rendererBundles = [
+    {
+        entry: 'src/renderer/main/mainBootstrap.ts',
+        outfile: 'dist/renderer/mainApp.js',
+    },
+    {
+        entry: 'src/renderer/picker/pickerApp.ts',
+        outfile: 'dist/renderer/pickerApp.js',
+    },
+    {
+        entry: 'src/renderer/about/aboutApp.ts',
+        outfile: 'dist/renderer/aboutApp.js',
+    },
+];
+
+const preloadBundles = [
+    {
+        entry: 'src/preload/preloadMain.ts',
+        outfile: 'dist/preload/preloadMain.js',
+    },
+    {
+        entry: 'src/preload/preloadPicker.ts',
+        outfile: 'dist/preload/preloadPicker.js',
+    },
+    {
+        entry: 'src/preload/preloadAbout.ts',
+        outfile: 'dist/preload/preloadAbout.js',
+    },
+];
+
+const buildRendererBundles = rendererBundles.map((bundle) => esbuild.build({
+    entryPoints: [path.join(root, bundle.entry)],
     bundle: true,
-    outfile: path.join(root, 'dist/renderer/mainApp.js'),
+    outfile: path.join(root, bundle.outfile),
     format: 'iife',
     platform: 'browser',
     target: ['es2022'],
     sourcemap: 'inline',
     plugins: [aliasPlugin],
-}).catch((error) => {
+}));
+
+const buildPreloadBundles = preloadBundles.map((bundle) => esbuild.build({
+    entryPoints: [path.join(root, bundle.entry)],
+    bundle: true,
+    outfile: path.join(root, bundle.outfile),
+    format: 'cjs',
+    platform: 'node',
+    target: ['es2022'],
+    sourcemap: 'inline',
+    external: ['electron'],
+}));
+
+Promise.all([
+    ...buildRendererBundles,
+    ...buildPreloadBundles,
+]).catch((error) => {
     console.error(error);
     process.exit(1);
 });

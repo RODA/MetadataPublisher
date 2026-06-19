@@ -29,10 +29,8 @@ import * as appEnvironment from '../../host/electron/appEnvironment';
 import * as hostView from '../../host/electron/codebookHostView';
 import { createShadowRebuildController } from './fragments/shadowXml';
 import { createBackgroundVarIndexController } from './fragments/backgroundVarIndex';
-import { invalidateForeignDataDscrCache } from './io/dataDscrExport';
 
 const timingLogger = createLogger('metadata:timing');
-const ENABLE_FOREIGN_DATADSCR_PREBUILD = process.env.MP_ENABLE_FOREIGN_DATADSCR_PREBUILD === '1';
 const tnow = () => Date.now();
 const timingLog = (label: string, details?: Record<string, unknown>) => {
     timingLogger.debug(label, details);
@@ -165,7 +163,6 @@ export const createCodebookActions = (deps: CodebookActionsDeps) => {
         runOrRecoverLoadedDataset: runtimeActions.runOrRecoverLoadedDataset,
         scheduleXmlIndex: backgroundVarIndex.schedule,
         broadcastMonolang: sessionActions.broadcastMonolang,
-        enableForeignDataDscrPrebuild: ENABLE_FOREIGN_DATADSCR_PREBUILD,
         timingLog,
         now: tnow,
     });
@@ -173,7 +170,6 @@ export const createCodebookActions = (deps: CodebookActionsDeps) => {
     return {
         broadcastMonolang: sessionActions.broadcastMonolang,
         dumpLoadedCodebook: sessionActions.dumpLoadedCodebook,
-        invalidateForeignDataDscrCache,
         loadCodebookFile: loadActions.loadCodebookFile,
         newCodebook: sessionActions.newCodebook,
         persistVarFragmentShadowVoid,

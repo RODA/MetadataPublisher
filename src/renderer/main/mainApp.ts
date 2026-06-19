@@ -3,13 +3,13 @@ import { cover } from '../../modules/cover';
 import { renderer } from '../../library/renderer';
 import { IpcEvent } from '../../transport/ipcRoutes';
 import { onMain } from '../../transport/appClient';
-import { installMainWindowBridgeTransport } from './bridgeTransport';
+import { i18n, setBrowserLocale } from './browserI18n';
 
 const log = createLogger('renderer:main');
 
 const translatePage = () => {
     try {
-        (window as typeof window & { i18n?: { translatePage: () => void } }).i18n?.translatePage();
+        i18n.translateDocument(document);
     } catch (error) {
         log.warn('failed to translate main window page', { error });
     }
@@ -56,15 +56,12 @@ const installMainWindowEventHandlers = () => {
 
     onMain(IpcEvent.i18nLanguageChanged, (_event, langUnknown: unknown) => {
         try {
-            const bridge = (window as typeof window & {
-                i18n?: { setLocale: (lang: string) => void; translatePage: () => void };
-            }).i18n;
-            bridge?.setLocale(String(langUnknown));
-            bridge?.translatePage();
+            setBrowserLocale(String(langUnknown));
+            i18n.translateDocument(document);
             const statsBtn = document.getElementById('btnBottomStats') as HTMLButtonElement | null;
             const docBtn = document.getElementById('btnBottomDoc') as HTMLButtonElement | null;
-            if (statsBtn && bridge) statsBtn.title = String((window as any).i18n?.t?.('page.bottom.tabs.stats') ?? statsBtn.title);
-            if (docBtn && bridge) docBtn.title = String((window as any).i18n?.t?.('page.bottom.tabs.doc') ?? docBtn.title);
+            if (statsBtn) statsBtn.title = i18n.t('page.bottom.tabs.stats');
+            if (docBtn) docBtn.title = i18n.t('page.bottom.tabs.doc');
             renderer.refreshTreeLabelsForLocale();
             renderer.rerenderStatsAreaContent();
             renderer.rerenderLabelsAreaContent();
@@ -76,8 +73,9 @@ const installMainWindowEventHandlers = () => {
 
 export const startMainWindowApp = () => {
     try {
-        installMainWindowBridgeTransport();
         installMainWindowEventHandlers();
+        (window as typeof window & { metadataPublisherRendererReady?: string })
+            .metadataPublisherRendererReady = 'main';
         if (document.readyState === 'loading') {
             document.addEventListener('DOMContentLoaded', scheduleInitialUI);
         } else {

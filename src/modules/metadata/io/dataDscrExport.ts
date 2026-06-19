@@ -4,11 +4,6 @@ import * as path from 'path';
 import type { Backend } from '../../backend';
 import { createLogger } from '../../../library/logger';
 import { writeDataDscrXmlFromPayload } from './dataDscrWriter';
-import {
-    getDataDscrPayloadCommand,
-    getDataDscrPayloadRequest,
-    type MetadataRCommand,
-} from '../runtime/rCommands';
 
 export type DataDscrExportRow = {
     name: string;
@@ -31,27 +26,6 @@ export type VarXmlOverrideLike = {
     prefix?: string;
 };
 
-type RunDatasetCommand = (
-    backend: Backend,
-    cmd: string,
-    opts?: { returnValue?: boolean }
-) => Promise<unknown>;
-
-type RunMetadataDatasetCommand = (
-    backend: Backend,
-    request: MetadataRCommand,
-    fallbackCommand: string,
-    opts?: { returnValue?: boolean }
-) => Promise<unknown>;
-
-type ForeignDataDscrDeps = {
-    runMetadataCommandOrRecoverLoadedDataset: RunMetadataDatasetCommand;
-    runOrRecoverLoadedDataset: RunDatasetCommand;
-    isUserActive?: (idleMs: number) => boolean;
-};
-
-let foreignDataDscrCache: { sourcePath: string; sectionXml: string; builtAt: number } | null = null;
-let foreignDataDscrBuildPromise: Promise<string | null> | null = null;
 const log = createLogger('metadata:dataDscr');
 
 export const writeDataDscrRowsToXml = async (
@@ -247,101 +221,4 @@ export const buildForeignFragmentDataDscrRows = async (opts: {
     }
 
     return { complete, rows };
-};
-
-export const invalidateForeignDataDscrCache = (sourcePath?: string) => {
-    if (!foreignDataDscrCache) return;
-    if (!sourcePath || foreignDataDscrCache.sourcePath === String(sourcePath || '')) {
-        foreignDataDscrCache = null;
-    }
-};
-
-export const buildForeignDataDscrSectionXml = async (
-    backend: Backend,
-    sourcePath: string,
-    deps: Pick<ForeignDataDscrDeps, 'runMetadataCommandOrRecoverLoadedDataset' | 'runOrRecoverLoadedDataset'>
-): Promise<string | null> => {
-    const payload = await deps.runMetadataCommandOrRecoverLoadedDataset(
-        backend,
-        getDataDscrPayloadRequest(),
-        getDataDscrPayloadCommand()
-    ) as Record<string, unknown> | null;
-
-    const varsRaw = (payload && Array.isArray((payload as any).vars))
-        ? ((payload as any).vars as Array<Record<string, unknown>>)
-        : [];
-    const vars: DataDscrExportRow[] = varsRaw.map((v) => ({
-        ...v,
-        preserve_xml: typeof (v as any)?.var_xml === 'string' && !!String((v as any).var_xml).trim(),
-    })) as DataDscrExportRow[];
-
-    const dataDscrXml = await writeDataDscrRowsToXml(vars);
-    foreignDataDscrCache = {
-        sourcePath: String(sourcePath || ''),
-        sectionXml: dataDscrXml || '',
-        builtAt: Date.now(),
-    };
-    return dataDscrXml || null;
-};
-
-export const getForeignDataDscrSectionXml = async (
-    backend: Backend,
-    sourcePath: string,
-    opts: {
-        canUseCache: boolean;
-    } & Pick<ForeignDataDscrDeps, 'runMetadataCommandOrRecoverLoadedDataset' | 'runOrRecoverLoadedDataset'>
-): Promise<string | null> => {
-    const src = String(sourcePath || '');
-
-    if (
-        opts.canUseCache &&
-        foreignDataDscrCache &&
-        foreignDataDscrCache.sourcePath === src &&
-        foreignDataDscrCache.sectionXml
-    ) {
-        return foreignDataDscrCache.sectionXml;
-    }
-
-    if (opts.canUseCache && foreignDataDscrBuildPromise) {
-        try { await foreignDataDscrBuildPromise; } catch (error) {
-            log.warn('foreign dataDscr prebuild failed', { sourcePath: src, error });
-        }
-        if (
-            foreignDataDscrCache &&
-            foreignDataDscrCache.sourcePath === src &&
-            foreignDataDscrCache.sectionXml
-        ) {
-            return foreignDataDscrCache.sectionXml;
-        }
-    }
-
-    return buildForeignDataDscrSectionXml(backend, src, opts);
-};
-
-export const scheduleForeignDataDscrPrebuild = (
-    backend: Backend,
-    sourcePath: string,
-    deps: ForeignDataDscrDeps
-) => {
-    const src = String(sourcePath || '');
-    if (!src) return;
-
-    setTimeout(() => {
-        if (foreignDataDscrBuildPromise) return;
-        if (deps.isUserActive?.(1500)) {
-            setTimeout(() => scheduleForeignDataDscrPrebuild(backend, src, deps), 1000);
-            return;
-        }
-
-        foreignDataDscrBuildPromise = (async () => {
-            try {
-                return await buildForeignDataDscrSectionXml(backend, src, deps);
-            } catch (error) {
-                log.warn('foreign dataDscr prebuild failed', { sourcePath: src, error });
-                return null;
-            } finally {
-                foreignDataDscrBuildPromise = null;
-            }
-        })();
-    }, 700);
 };

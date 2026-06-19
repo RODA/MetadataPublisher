@@ -1,4 +1,4 @@
-import i18n from '../../i18n';
+import i18n from '../main/browserI18n';
 
 export type AboutInfo = {
     version?: string;
@@ -6,7 +6,7 @@ export type AboutInfo = {
     authorUrl?: string;
 };
 
-export const createAboutView = (i18nBase: string) => {
+export const createAboutView = () => {
     let appVersion: string | null = null;
     let authorName: string | null = null;
     let authorUrl: string | null = null;
@@ -59,7 +59,7 @@ export const createAboutView = (i18nBase: string) => {
 
     const translatePage = () => {
         try {
-            i18n.translateDocument(document, i18nBase);
+            i18n.translateDocument(document);
         } catch {}
 
         if (appVersion) setVersion(appVersion);

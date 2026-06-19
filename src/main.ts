@@ -19,11 +19,13 @@ import { createBackendBootController } from './host/electron/backendBootControll
 import { createMainProcessMainWindow } from './host/electron/mainProcessMainWindow';
 import { buildMainMenuTemplate, ensureDefaultTreeLabelMode } from './host/electron/mainProcessMenu';
 import { registerMainProcessIpc } from './host/electron/mainProcessIpc';
+import { runPackagedSecuritySmoke } from './host/electron/packagedSecuritySmoke';
 
 app.setName('MetadataPublisher');
 
 const log = createLogger('main');
 const reportStartupFailure = createStartupFailureReporter(dialog);
+const packagedSecuritySmokeOutput = process.env.MP_PACKAGED_SECURITY_SMOKE_OUTPUT || '';
 configureLinuxRendering(app);
 registerMainProcessDiagnostics(app, reportStartupFailure);
 
@@ -112,7 +114,11 @@ function createMainWindow() {
         safeSend,
         reportStartupFailure,
         rebuildApplicationMenu,
-        markBackendReady: () => backendBoot.markMainWindowReady(),
+        markBackendReady: () => {
+            if (!packagedSecuritySmokeOutput) {
+                backendBoot.markMainWindowReady();
+            }
+        },
     });
 }
 
@@ -176,6 +182,14 @@ app.whenReady().then(async () => {
     setupIPC();
 
     ensureDefaultTreeLabelMode(settings);
+
+    if (packagedSecuritySmokeOutput) {
+        void runPackagedSecuritySmoke({
+            mainWindow,
+            auxiliaryWindows,
+            outputPath: packagedSecuritySmokeOutput,
+        });
+    }
 });
 
 app.on('window-all-closed', () => {

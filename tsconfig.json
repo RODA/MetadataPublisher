@@ -4,6 +4,7 @@
     "lib": ["ES2022", "DOM"],
     "target": "ES2022",
     "module": "commonjs",
+    "resolveJsonModule": true,
     "strict": true,
     "noImplicitAny": true,
     "inlineSourceMap": true,

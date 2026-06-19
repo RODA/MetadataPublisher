@@ -25,12 +25,6 @@ type RegisterVariableUpdateIpcOptions = {
 
 const log = createLogger('host:ipc:variable-update');
 
-const invalidateForeignDataDscrCache = (): void => {
-    try { (cdbact as any).invalidateForeignDataDscrCache?.(cdb.getLoadedCodebookSourcePath()); } catch (error) {
-        log.warn('failed to invalidate foreign dataDscr cache', { error });
-    }
-};
-
 export const registerVariableUpdateIpc = (options: RegisterVariableUpdateIpcOptions): void => {
     const { ensureVarFragmentFromBackend, getBackend, ipcMain, readVarXmlFragmentFast } = options;
 
@@ -51,7 +45,6 @@ export const registerVariableUpdateIpc = (options: RegisterVariableUpdateIpcOpti
             try { cdb.setCodebookDirty(true); } catch (error) {
                 log.warn('failed to mark codebook dirty after metadata update', { name, error });
             }
-            invalidateForeignDataDscrCache();
             try {
                 const index = cdb.getVarXmlIndex();
                 const entry = index?.vars.get(name) ?? null;
@@ -102,7 +95,6 @@ export const registerVariableUpdateIpc = (options: RegisterVariableUpdateIpcOpti
             try { cdb.setCodebookDirty(true); } catch (error) {
                 log.warn('failed to mark codebook dirty after category update', { name, error });
             }
-            invalidateForeignDataDscrCache();
             try {
                 const index = cdb.getVarXmlIndex();
                 const entry = index?.vars.get(name) ?? null;
@@ -153,7 +145,6 @@ export const registerVariableUpdateIpc = (options: RegisterVariableUpdateIpcOpti
             try { cdb.setCodebookDirty(true); } catch (error) {
                 log.warn('failed to mark codebook dirty after doc-state update', { name, error });
             }
-            invalidateForeignDataDscrCache();
             return { ok: true };
         } catch {
             return { ok: false, reason: 'apply-failed' };

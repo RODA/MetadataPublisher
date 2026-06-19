@@ -217,3 +217,12 @@ Removes text content.
 - The R backend applies each command transactionally.
 - On failure, `codeBook` is rolled back to its previous state.
 - The IPC response returns `{ ok: true }` or `{ ok: false, reason: "..." }`.
+
+## Embedded Dataset Transport
+
+Embedded datasets are not mutation commands. They cross the backend boundary as
+compressed binary streams through `Backend.loadEmbeddedDataset()` and
+`Backend.getEmbeddedDataset()`. Base64 encoding and decoding belongs only to the
+DDI `<notes ID="rawdata">` XML boundary. The typed base64 commands remain for
+compatibility with older backends and must not be the preferred transport when
+`supportsBinaryPayloads` is available.

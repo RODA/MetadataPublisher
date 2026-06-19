@@ -19,7 +19,8 @@ import {
 } from '../runtime/rCommands';
 import { createLogger } from '../../../library/logger';
 import { parseCodebookXmlJs, parseCodebookXmlJsFromStream } from './xmlLoad';
-import { readEmbeddedDatasetBase64FromXmlFile } from './embeddedDatasetXml';
+import type { ParsedCodebookXml, ParseCodebookXmlOptions } from './xmlLoad';
+import { createBase64DecodeStream } from './base64Streams';
 import {
     createMinimalCodebookRoot,
     ensureForeignDescriptorsInCodebookTree,
@@ -122,6 +123,39 @@ const sendEmbeddedDatasetB64ToR = async (
     }
 };
 
+const parseAndLoadEmbeddedDataset = async (
+    backend: Backend,
+    parse: (options: ParseCodebookXmlOptions) => Promise<ParsedCodebookXml>,
+    timingLog?: TimingLogger
+): Promise<ParsedCodebookXml> => {
+    if (!backend.capabilities?.supportsBinaryPayloads || !backend.loadEmbeddedDataset) {
+        const parsed = await parse({});
+        await sendEmbeddedDatasetB64ToR(backend, parsed.embeddedB64 || '', timingLog);
+        return parsed;
+    }
+
+    const decoder = createBase64DecodeStream();
+    const writer = decoder.writable.getWriter();
+    const loadPromise = backend.loadEmbeddedDataset(decoder.readable);
+    try {
+        const parsed = await parse({
+            onEmbeddedBase64Chunk: (chunk) => writer.write(chunk),
+        });
+        await writer.close();
+        const loaded = await loadPromise;
+        if (!loaded.ok) {
+            throw new Error(loaded.error || 'Embedded dataset load failed');
+        }
+        return parsed;
+    } catch (error) {
+        try { await writer.abort(error); } catch {}
+        await loadPromise.catch(() => {});
+        throw error;
+    } finally {
+        writer.releaseLock();
+    }
+};
+
 export const loadCodebookWithDeps = async (
     backend: Backend,
     hostFilePath: string,
@@ -175,7 +209,11 @@ export const loadCodebookWithDeps = async (
         if (isXmlInput) {
             const jsParseStart = tnow();
             opts?.onStage?.('loading-file');
-            const parsed = await parseCodebookXmlJs(hostFilePath);
+            const parsed = await parseAndLoadEmbeddedDataset(
+                backend,
+                (options) => parseCodebookXmlJs(hostFilePath, options),
+                deps.timingLog
+            );
             parsedFromJs = parsed.tree;
             embeddedB64 = parsed.embeddedB64;
             logTiming(deps, 'loadCodebook:parseCodebookXmlJs', { ms: tnow() - jsParseStart, ok: !!parsedFromJs });
@@ -191,24 +229,9 @@ export const loadCodebookWithDeps = async (
         }
 
         if (isXmlInput) {
-            const datasetStart = tnow();
-            if (!embeddedB64) {
-                embeddedB64 = await readEmbeddedDatasetBase64FromXmlFile(hostFilePath);
-            }
-            if (embeddedB64 && embeddedB64.length) {
-                await sendEmbeddedDatasetB64ToR(backend, embeddedB64, deps.timingLog);
-            } else {
-                await metadataRBackend.runMetadataCommandOrThrowNoUi(
-                    backend,
-                    loadEmbeddedDatasetB64Request(''),
-                    loadEmbeddedDatasetB64Command(''),
-                    { returnValue: false }
-                );
-            }
-            logTiming(deps, 'loadCodebook:load_embedded_dataset_b64', {
-                ms: tnow() - datasetStart,
-                found: !!embeddedB64,
-                b64_len: embeddedB64 ? embeddedB64.length : 0,
+            logTiming(deps, 'loadCodebook:load_embedded_dataset', {
+                found: !(parsedFromJs as any)?.dataset_missing,
+                transport: backend.capabilities?.supportsBinaryPayloads ? 'binary-stream' : 'base64',
             });
         }
 
@@ -284,7 +307,11 @@ export const loadCodebookXmlStreamWithDeps = async (
         }
 
         const jsParseStart = tnow();
-        const parsed = await parseCodebookXmlJsFromStream(xmlStream);
+        const parsed = await parseAndLoadEmbeddedDataset(
+            backend,
+            (options) => parseCodebookXmlJsFromStream(xmlStream, options),
+            deps.timingLog
+        );
         const parsedFromJs = parsed.tree;
         logTiming(deps, 'loadCodebookXmlStream:parseCodebookXmlJs', {
             ms: tnow() - jsParseStart,
@@ -292,21 +319,9 @@ export const loadCodebookXmlStreamWithDeps = async (
         });
         if (!parsedFromJs) return null;
 
-        const datasetStart = tnow();
-        if (parsed.embeddedB64 && parsed.embeddedB64.length) {
-            await sendEmbeddedDatasetB64ToR(backend, parsed.embeddedB64, deps.timingLog);
-        } else {
-            await metadataRBackend.runMetadataCommandOrThrowNoUi(
-                backend,
-                loadEmbeddedDatasetB64Request(''),
-                loadEmbeddedDatasetB64Command(''),
-                { returnValue: false }
-            );
-        }
-        logTiming(deps, 'loadCodebookXmlStream:load_embedded_dataset_b64', {
-            ms: tnow() - datasetStart,
-            found: !!parsed.embeddedB64,
-            b64_len: parsed.embeddedB64 ? parsed.embeddedB64.length : 0,
+        logTiming(deps, 'loadCodebookXmlStream:load_embedded_dataset', {
+            found: !(parsedFromJs as any)?.dataset_missing,
+            transport: backend.capabilities?.supportsBinaryPayloads ? 'binary-stream' : 'base64',
         });
 
         logTiming(deps, 'loadCodebookXmlStream:done', { ms: tnow() - totalStart });
