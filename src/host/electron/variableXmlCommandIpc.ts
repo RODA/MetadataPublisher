@@ -25,12 +25,6 @@ type RegisterVariableXmlCommandIpcOptions = {
     readVarXmlFragmentFast: (varName: string) => Promise<VarXmlFragment | null>;
 };
 
-const invalidateForeignDataDscrCache = (): void => {
-    try { (cdbact as any).invalidateForeignDataDscrCache?.(cdb.getLoadedCodebookSourcePath()); } catch (error) {
-        logger.warn('failed to invalidate foreign dataDscr cache', { error });
-    }
-};
-
 export const registerVariableXmlCommandIpc = (options: RegisterVariableXmlCommandIpcOptions): void => {
     const { ensureVarFragmentFromBackend, getBackend, ipcMain, readVarXmlFragmentFast } = options;
 
@@ -103,7 +97,6 @@ export const registerVariableXmlCommandIpc = (options: RegisterVariableXmlComman
             }
 
             cdbact.scheduleShadowRebuild();
-            invalidateForeignDataDscrCache();
             return { ok: true, xml: outPrefixed };
         } catch (e) {
             logger.error('apply variable doc command failed', { error: e });

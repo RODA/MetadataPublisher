@@ -26,12 +26,7 @@ import type {
   PickerTreeLabelMode,
 } from './pickerTypes';
 
-let I18N_BASE = __dirname;
 const logger = createLogger('renderer:picker');
-
-export const setPickerI18nBase = (i18nBase: string) => {
-  I18N_BASE = i18nBase;
-};
 
 const ddiApi = {
   searchElements: (query: string, opts?: SearchOptions): Promise<SearchResult[]> =>
@@ -46,7 +41,7 @@ const formatPathsForDisplay = (entry: PickerElement | null, selectedPath?: strin
     entry,
     selectedPath,
     parentContext,
-    i18n.t('picker.multipleLineagesHint', undefined, I18N_BASE),
+    i18n.t('picker.multipleLineagesHint'),
   );
 
 let pickerRawElements: Record<string, any> | null = null;
@@ -54,7 +49,7 @@ const localizedCodebookTitle = (elementName: string, fallback?: string): string 
   getLocalizedCodebookTitle(
     elementName,
     fallback,
-    (key) => i18n.t(key, undefined, I18N_BASE),
+    (key) => i18n.t(key),
   );
 
 const loadEntriesByNames = async (names: string[]): Promise<PickerElement[]> => {
@@ -69,7 +64,7 @@ const loadEntriesByNames = async (names: string[]): Promise<PickerElement[]> => 
 };
 
 export const initPickerView = () => {
-  try { i18n.translateDocument(document, I18N_BASE); } catch {}
+  try { i18n.translateDocument(document); } catch {}
   initRendererFontScale(pickerBridge);
   const api = ddiApi;
 
@@ -383,16 +378,16 @@ export const initPickerView = () => {
       globalAttributes,
       monolang,
       labels: {
-        noAttributes: i18n.t('picker.noAttributes', undefined, I18N_BASE),
-        elementAttributes: i18n.t('page.metadata.elementAttributes', undefined, I18N_BASE),
-        globalAttributes: i18n.t('page.metadata.globalAttributes', undefined, I18N_BASE),
-        noExamples: i18n.t('picker.noExamples', undefined, I18N_BASE),
-        description: i18n.t('picker.scope.description', undefined, I18N_BASE),
-        examples: i18n.t('picker.scope.examples', undefined, I18N_BASE),
-        tabDetails: i18n.t('picker.tab.details', undefined, I18N_BASE),
-        tabTree: i18n.t('picker.tab.tree', undefined, I18N_BASE),
-        noDescription: i18n.t('picker.noDescription', undefined, I18N_BASE),
-        contentToggle: i18n.t('picker.contentToggleLabel', undefined, I18N_BASE),
+        noAttributes: i18n.t('picker.noAttributes'),
+        elementAttributes: i18n.t('page.metadata.elementAttributes'),
+        globalAttributes: i18n.t('page.metadata.globalAttributes'),
+        noExamples: i18n.t('picker.noExamples'),
+        description: i18n.t('picker.scope.description'),
+        examples: i18n.t('picker.scope.examples'),
+        tabDetails: i18n.t('picker.tab.details'),
+        tabTree: i18n.t('picker.tab.tree'),
+        noDescription: i18n.t('picker.noDescription'),
+        contentToggle: i18n.t('picker.contentToggleLabel'),
       },
     });
 
@@ -421,7 +416,7 @@ export const initPickerView = () => {
     if (treeContainer) {
       treeContainer.innerHTML = '';
       if (!treePaths.length) {
-        treeContainer.textContent = i18n.t('picker.noTreeInfo', undefined, I18N_BASE);
+        treeContainer.textContent = i18n.t('picker.noTreeInfo');
       } else {
         type PathNode = { name: string; children: Map<string, PathNode>; fullPath?: string[] };
         const root: PathNode = { name: '(root)', children: new Map() };
@@ -601,7 +596,7 @@ export const initPickerView = () => {
     resultsEl.innerHTML = '';
     if (!ddiTreeRoot) {
       resultsEl.innerHTML = '<div class="picker__empty" data-i18n="picker.noResults"></div>';
-      try { i18n.translateDocument(resultsEl as unknown as Document, I18N_BASE); } catch {}
+      try { i18n.translateDocument(resultsEl as unknown as Document); } catch {}
       selectedTreeItem = null;
       renderDetail(null);
       return;
@@ -652,7 +647,7 @@ export const initPickerView = () => {
     resultsEl.innerHTML = '';
     if (!list || list.length === 0) {
       resultsEl.innerHTML = '<div class="picker__empty" data-i18n="picker.noResults"></div>';
-      try { i18n.translateDocument(resultsEl as unknown as Document, I18N_BASE); } catch {}
+      try { i18n.translateDocument(resultsEl as unknown as Document); } catch {}
       selectedRow = null;
       renderDetail(null);
       return;
@@ -696,7 +691,7 @@ export const initPickerView = () => {
       return;
     }
     resultsEl.innerHTML = '<div class="picker__empty" data-i18n="picker.searching"></div>';
-    try { i18n.translateDocument(resultsEl as unknown as Document, I18N_BASE); } catch {}
+    try { i18n.translateDocument(resultsEl as unknown as Document); } catch {}
     try {
       const opts: SearchOptions = {
         includeDeprecated: false,
@@ -716,7 +711,7 @@ export const initPickerView = () => {
     } catch (err) {
       logger.error('picker search failed', { error: err, query });
       resultsEl.innerHTML = '<div class="picker__empty" data-i18n="picker.searchFailed"></div>';
-      try { i18n.translateDocument(resultsEl as unknown as Document, I18N_BASE); } catch {}
+      try { i18n.translateDocument(resultsEl as unknown as Document); } catch {}
     }
   };
 
@@ -789,7 +784,7 @@ export const initPickerView = () => {
           attrs: orderedAttrs,
         };
         try { pickerBridge.sendDocInsertVarElement(payload); } catch {}
-        showToast(i18n.t('picker.toast.inserted', undefined, I18N_BASE));
+        showToast(i18n.t('picker.toast.inserted'));
         try { pickerBridge.closePicker(); } catch {}
         return;
       }
@@ -798,23 +793,23 @@ export const initPickerView = () => {
       const res = await api.insertElement(selectedElement.name, orderedAttrs, includeContent, allowExisting, explicitPath);
 
       if (res && res.ok) {
-        showToast(i18n.t('picker.toast.inserted', undefined, I18N_BASE));
+        showToast(i18n.t('picker.toast.inserted'));
         try { pickerBridge.closePicker(); } catch {}
       } else if (res && res.reason === 'exists') {
-        showToast(i18n.t('picker.toast.exists', undefined, I18N_BASE));
+        showToast(i18n.t('picker.toast.exists'));
       } else {
-        showToast(i18n.t('picker.toast.notAvailable', undefined, I18N_BASE));
+        showToast(i18n.t('picker.toast.notAvailable'));
       }
     } catch {
-      showToast(i18n.t('picker.toast.failed', undefined, I18N_BASE));
+      showToast(i18n.t('picker.toast.failed'));
     }
   });
 
   // Re-translate dynamic content when the UI language changes
   pickerBridge.onLanguageChanged((lang: unknown) => {
     try {
-      i18n.setLocale(String(lang), I18N_BASE);
-      i18n.translateDocument(document, I18N_BASE);
+      i18n.setLocale(String(lang));
+      i18n.translateDocument(document);
       if (selectedElement) {
         renderDetail(selectedElement);
       }
@@ -871,5 +866,5 @@ export const initPickerView = () => {
       <div data-i18n="picker.searchHint.examples"></div>
     </div>
   `;
-  try { i18n.translateDocument(resultsEl as unknown as Document, I18N_BASE); } catch {}
+  try { i18n.translateDocument(resultsEl as unknown as Document); } catch {}
 };

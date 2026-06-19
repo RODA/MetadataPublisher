@@ -28,11 +28,6 @@ import * as appEnvironment from '../../../host/electron/appEnvironment';
 import * as hostDialogs from '../../../host/electron/codebookFileDialogs';
 import * as hostView from '../../../host/electron/codebookHostView';
 import { createStableImportSource } from '../io/codebookPaths';
-import {
-    invalidateForeignDataDscrCache,
-    scheduleForeignDataDscrPrebuild,
-} from '../io/dataDscrExport';
-import { isUserActive } from '../codebook';
 import type { MetadataRCommand } from '../runtime/rCommands';
 
 type CodebookLoadActionsDeps = {
@@ -53,7 +48,6 @@ type CodebookLoadActionsDeps = {
     ) => Promise<unknown>;
     scheduleXmlIndex: (hostFilePath: string, delayMs?: number) => void;
     broadcastMonolang: () => void;
-    enableForeignDataDscrPrebuild: boolean;
     timingLog: (label: string, details?: Record<string, unknown>) => void;
     now: () => number;
 };
@@ -142,7 +136,6 @@ export const createCodebookLoadActions = (deps: CodebookLoadActionsDeps) => {
                 setLoadedCodebookSavePath,
                 setCodebookDirty,
                 setDataDscrTouched,
-                invalidateForeignDataDscrCache,
                 clearVarXmlOverrides,
                 clearVarXmlFragments,
                 clearVarFragmentStore,
@@ -152,15 +145,9 @@ export const createCodebookLoadActions = (deps: CodebookLoadActionsDeps) => {
             });
             deps.timingLog('loadCodebookFile:shadow-copy', { ms: deps.now() - shadowStart });
             schedulePostLoadMetadataWork({
-                backend,
                 effectiveLoadPath,
                 isXmlInput,
-                enableForeignDataDscrPrebuild: deps.enableForeignDataDscrPrebuild,
                 scheduleXmlIndex: deps.scheduleXmlIndex,
-                scheduleForeignDataDscrPrebuild,
-                runMetadataCommandOrRecoverLoadedDataset: deps.runMetadataCommandOrRecoverLoadedDataset,
-                runOrRecoverLoadedDataset: deps.runOrRecoverLoadedDataset,
-                isUserActive,
             });
             deps.broadcastMonolang();
             hostView.broadcastLoadedCodebook(getLoadedCodebook());

@@ -69,7 +69,7 @@ export const createAuxiliaryWindowManager = (
                 contextIsolation: true,
                 nodeIntegration: false,
                 preload: path.join(options.hostDirname, 'preload/preloadPicker.js'),
-                sandbox: false,
+                sandbox: true,
             },
         });
         try {
@@ -137,7 +137,7 @@ export const createAuxiliaryWindowManager = (
                 contextIsolation: true,
                 nodeIntegration: false,
                 preload: path.join(options.hostDirname, 'preload/preloadAbout.js'),
-                sandbox: false,
+                sandbox: true,
             },
         });
 

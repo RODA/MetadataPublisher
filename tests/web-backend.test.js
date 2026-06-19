@@ -11,6 +11,7 @@ test('web backend refuses when no command runner is configured', async () => {
     assert.deepEqual(webBackend.capabilities, {
         supportsHostMounts: false,
         supportsLocalFilesystem: false,
+        supportsBinaryPayloads: false,
     });
     assert.equal(await webBackend.ensureReady(), 'refused');
 
@@ -86,4 +87,23 @@ test('web backend normalizes plain runner values and caught failures', async () 
         ok: false,
         error: 'remote unavailable',
     });
+});
+
+test('web backend delegates embedded dataset binary streams', async () => {
+    const input = new Blob([Uint8Array.from([1, 2, 3])]).stream();
+    const output = new Blob([Uint8Array.from([4, 5, 6])]).stream();
+    const calls = [];
+    const backend = createWebBackend({
+        loadEmbeddedDataset: async (stream) => {
+            calls.push(stream);
+            return { ok: true, result: 'loaded' };
+        },
+        getEmbeddedDataset: async () => ({ ok: true, stream: output }),
+    });
+
+    assert.equal(await backend.ensureReady(), 'ready');
+    assert.equal(backend.capabilities.supportsBinaryPayloads, true);
+    assert.deepEqual(await backend.loadEmbeddedDataset(input), { ok: true, result: 'loaded' });
+    assert.equal(calls[0], input);
+    assert.deepEqual(await backend.getEmbeddedDataset(), { ok: true, stream: output });
 });

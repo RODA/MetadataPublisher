@@ -32,15 +32,15 @@ export const localName = function(name: unknown): string {
     return (index >= 0 ? value.slice(index + 1) : value).toLowerCase();
 };
 
-export const serializeJsonNodeToXml = function(
+export const serializeJsonNodeToXmlChunks = function* (
     node: unknown,
     level = 0
-): string {
+): Generator<string> {
     const obj = toNodeRecord(node);
-    if (!obj) return '';
+    if (!obj) return;
 
     const name = typeof obj.name === 'string' ? obj.name : '';
-    if (!name) return '';
+    if (!name) return;
 
     const indent = '  '.repeat(level);
     const attrsObj = toNodeRecord(obj.attributes) || toNodeRecord(obj.attrs);
@@ -49,32 +49,64 @@ export const serializeJsonNodeToXml = function(
             return ` ${String(key)}="${escapeXmlAttr(String(value ?? ''))}"`;
         }).join('')
         : '';
-    const kidsRaw = Array.isArray(obj.children) ? obj.children : [];
-    const kids = kidsRaw
-        .map((child) => {
-            return serializeJsonNodeToXml(child, level + 1);
-        })
-        .filter((text) => {
-            return !!text;
-        });
+    const kids = (Array.isArray(obj.children) ? obj.children : []).filter((child) => {
+        const record = toNodeRecord(child);
+        return !!record && typeof record.name === 'string' && !!record.name;
+    });
     const hasValue = Object.prototype.hasOwnProperty.call(obj, 'value');
     const value = hasValue ? String(obj.value ?? '') : '';
 
     if (!kids.length && !hasValue) {
-        return `${indent}<${name}${attrs}/>`;
+        yield `${indent}<${name}${attrs}/>`;
+        return;
     }
 
     if (!kids.length) {
-        return `${indent}<${name}${attrs}>${escapeXmlText(value)}</${name}>`;
+        yield `${indent}<${name}${attrs}>${escapeXmlText(value)}</${name}>`;
+        return;
     }
 
-    const body = kids.join('\n');
+    yield `${indent}<${name}${attrs}>`;
+    if (hasValue && value) {
+        yield escapeXmlText(value);
+    }
+    yield '\n';
 
-    if (!hasValue || !value) {
-        return `${indent}<${name}${attrs}>\n${body}\n${indent}</${name}>`;
+    for (let index = 0; index < kids.length; index += 1) {
+        yield* serializeJsonNodeToXmlChunks(kids[index], level + 1);
+        if (index < kids.length - 1) {
+            yield '\n';
+        }
     }
 
-    return `${indent}<${name}${attrs}>${escapeXmlText(value)}\n${body}\n${indent}</${name}>`;
+    yield `\n${indent}</${name}>`;
+};
+
+export const serializeJsonNodeToXml = function(
+    node: unknown,
+    level = 0
+): string {
+    return Array.from(serializeJsonNodeToXmlChunks(node, level)).join('');
+};
+
+export const serializeJsonNodeToXmlStream = function(
+    node: unknown,
+    level = 0
+): ReadableStream<BlobPart> {
+    const chunks = serializeJsonNodeToXmlChunks(node, level);
+    return new ReadableStream<BlobPart>({
+        pull(controller) {
+            const next = chunks.next();
+            if (next.done) {
+                controller.close();
+                return;
+            }
+            controller.enqueue(next.value);
+        },
+        cancel() {
+            chunks.return(undefined);
+        },
+    });
 };
 
 export const findCodebookRoot = function(book: unknown): Record<string, unknown> | null {
@@ -191,6 +223,29 @@ export const readBaseExportXml = async function(params: {
         }
     }
 
+    const prepared = await prepareBaseExportPath({
+        sourcePath,
+        shadowPath,
+        isForeignSource,
+        index,
+        overrides,
+    });
+    if (!prepared.ok) return prepared;
+    if (!prepared.path) return { ok: false, error: 'missing-source' };
+    const xml = await fs.promises.readFile(prepared.path, 'utf8');
+
+    return { ok: true, xml };
+};
+
+export const prepareBaseExportPath = async function(params: {
+    sourcePath: string | null;
+    shadowPath: string | null;
+    isForeignSource: boolean;
+    index: VarXmlIndex | null;
+    overrides: Map<string, VarOverride>;
+}): Promise<{ ok: true; path: string | null } | { ok: false; error: string }> {
+    const { sourcePath, shadowPath, isForeignSource, index, overrides } = params;
+
     if (!isForeignSource && shadowPath && index) {
         try {
             const sourceForRebuild = sourcePath || shadowPath;
@@ -213,8 +268,5 @@ export const readBaseExportXml = async function(params: {
     }
 
     const basePath: string | null = isForeignSource ? shadowPath : (shadowPath || sourcePath);
-    if (!basePath) return { ok: false, error: 'missing-source' };
-    const xml = await fs.promises.readFile(basePath, 'utf8');
-
-    return { ok: true, xml };
+    return { ok: true, path: basePath };
 };

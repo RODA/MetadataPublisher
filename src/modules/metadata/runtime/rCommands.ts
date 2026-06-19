@@ -25,6 +25,14 @@ export type MetadataRCommand =
         filePath: string;
     }
     | {
+        kind: 'load-embedded-dataset-binary-file';
+        filePath: string;
+    }
+    | {
+        kind: 'write-embedded-dataset-binary-file';
+        filePath: string;
+    }
+    | {
         kind: 'convert-dataset';
         filePath: string;
     }
@@ -75,12 +83,6 @@ export type MetadataRCommand =
         items: VariableSignalBatchItem[];
     }
     | {
-        kind: 'get-dataDscr-from-convert';
-    }
-    | {
-        kind: 'get-dataDscr-payload';
-    }
-    | {
         kind: 'get-embedded-dataset-b64';
     };
 
@@ -109,6 +111,12 @@ export const serializeMetadataRCommand = (request: MetadataRCommand): string => 
 
         case 'load-embedded-dataset-b64-file':
             return `load_embedded_dataset_b64_file(${rString(request.filePath)})`;
+
+        case 'load-embedded-dataset-binary-file':
+            return `load_embedded_dataset_binary_file(${rString(request.filePath)})`;
+
+        case 'write-embedded-dataset-binary-file':
+            return `write_embedded_dataset_binary_file(${rString(request.filePath)})`;
 
         case 'convert-dataset':
             return `dataset <- DDIwR::convert(${rString(request.filePath)})`;
@@ -146,12 +154,6 @@ export const serializeMetadataRCommand = (request: MetadataRCommand): string => 
         case 'update-dataset-var-signals-batch': {
             return `update_dataset_var_signals_batch(${rJsonString({ vars: request.items })})`;
         }
-
-        case 'get-dataDscr-from-convert':
-            return 'get_dataDscr_from_convert()';
-
-        case 'get-dataDscr-payload':
-            return 'get_dataDscr_payload()';
 
         case 'get-embedded-dataset-b64':
             return 'get_embedded_dataset_b64()';
@@ -209,6 +211,20 @@ export const loadEmbeddedDatasetB64FileCommand = (filePath: string): string => {
 export const loadEmbeddedDatasetB64FileRequest = (filePath: string): MetadataRCommand => {
     return {
         kind: 'load-embedded-dataset-b64-file',
+        filePath
+    };
+};
+
+export const loadEmbeddedDatasetBinaryFileRequest = (filePath: string): MetadataRCommand => {
+    return {
+        kind: 'load-embedded-dataset-binary-file',
+        filePath
+    };
+};
+
+export const writeEmbeddedDatasetBinaryFileRequest = (filePath: string): MetadataRCommand => {
+    return {
+        kind: 'write-embedded-dataset-binary-file',
         filePath
     };
 };
@@ -405,22 +421,6 @@ export const updateDatasetVarSignalsBatchRequest = (
         kind: 'update-dataset-var-signals-batch',
         items
     };
-};
-
-export const getDataDscrFromConvertCommand = (): string => {
-    return serializeMetadataRCommand({ kind: 'get-dataDscr-from-convert' });
-};
-
-export const getDataDscrFromConvertRequest = (): MetadataRCommand => {
-    return { kind: 'get-dataDscr-from-convert' };
-};
-
-export const getDataDscrPayloadCommand = (): string => {
-    return serializeMetadataRCommand({ kind: 'get-dataDscr-payload' });
-};
-
-export const getDataDscrPayloadRequest = (): MetadataRCommand => {
-    return { kind: 'get-dataDscr-payload' };
 };
 
 export const getEmbeddedDatasetB64Command = (): string => {

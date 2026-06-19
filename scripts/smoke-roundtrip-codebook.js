@@ -2,7 +2,8 @@
 const fs = require('fs');
 const os = require('os');
 const path = require('path');
-const { app, BrowserWindow } = require('electron');
+const { app, BrowserWindow, ipcMain } = require('electron');
+const { registerSmokeRendererIpc } = require('./smoke-renderer-ipc');
 
 const rootDir = path.resolve(__dirname, '..');
 const testFile = process.argv[2] || '/Users/dusadrian/_ESS9RO_v2.xml';
@@ -31,6 +32,7 @@ const main = async function() {
     const { getBackend } = require('../dist/modules/backend');
 
     i18n.init('en', path.join(rootDir, 'dist'));
+    registerSmokeRendererIpc(ipcMain);
 
     const win = new BrowserWindow({
         width: 1200,
@@ -39,7 +41,8 @@ const main = async function() {
         webPreferences: {
             preload: path.join(rootDir, 'dist/preload/preloadMain.js'),
             contextIsolation: true,
-            nodeIntegration: false
+            nodeIntegration: false,
+            sandbox: true
         }
     });
 

@@ -5,4 +5,10 @@ export const getBackend = (): Backend => {
     return nativeBackend;
 };
 
-export type { Backend, BackendMode, BackendRunOptions, BackendRunResult } from './types';
+export type {
+    Backend,
+    BackendBinaryResult,
+    BackendMode,
+    BackendRunOptions,
+    BackendRunResult,
+} from './types';

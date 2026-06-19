@@ -16,7 +16,6 @@ export const commitLoadedCodebookSession = async (opts: {
     setLoadedCodebookSavePath: (path: string | null) => void;
     setCodebookDirty: (dirty: boolean) => void;
     setDataDscrTouched: (touched: boolean) => void;
-    invalidateForeignDataDscrCache: (sourcePath?: string) => void;
     clearVarXmlOverrides: () => void;
     clearVarXmlFragments: () => void;
     clearVarFragmentStore: () => void;
@@ -30,8 +29,6 @@ export const commitLoadedCodebookSession = async (opts: {
     opts.setLoadedCodebookSavePath(opts.isXmlInput ? opts.stableSourcePath : null);
     opts.setCodebookDirty(false);
     opts.setDataDscrTouched(false);
-    opts.invalidateForeignDataDscrCache(opts.effectiveLoadPath);
-
     opts.clearVarXmlOverrides();
     opts.clearVarXmlFragments();
     opts.clearVarFragmentStore();

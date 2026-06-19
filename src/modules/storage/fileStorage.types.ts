@@ -34,8 +34,15 @@ export type FileStorageResult<T = void> =
     | ({ ok: true } & T)
     | { ok: false; canceled?: boolean; error: string };
 
+export type FileStorageCapabilities = {
+    openPicker: boolean;
+    savePicker: boolean;
+    download: boolean;
+};
+
 export type FileStorage = {
-    kind: 'browser';
+    kind: 'browser' | 'workspace-blob' | 'portal';
+    capabilities?: FileStorageCapabilities;
     openReadableFile(opts?: OpenReadableFileOptions): Promise<FileStorageResult<StoredReadableFile>>;
     openTextFile(opts?: OpenTextFileOptions): Promise<FileStorageResult<StoredTextFile>>;
     saveStreamFile(opts: SaveStreamFileOptions): Promise<FileStorageResult<{ handle?: unknown }>>;

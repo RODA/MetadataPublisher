@@ -1595,6 +1595,55 @@ env$load_embedded_dataset_b64_file <- function(path) {
     tc$value
 }
 
+env$load_embedded_dataset_binary_file <- function(path) {
+    mp_env <- as.environment("MetadataPublisher")
+    p <- as.character(path)[1]
+    if (!nzchar(trimws(p)) || !file.exists(p)) {
+        admisc::stopError("Source file not found.")
+    }
+
+    tc <- admisc::tryCatchWEM({
+        size <- file.info(p)$size
+        con <- file(p, open = "rb")
+        on.exit(try(close(con), silent = TRUE), add = TRUE)
+        compressed <- readBin(con, what = "raw", n = size)
+        data <- unserialize(memDecompress(compressed, type = "gzip"))
+        if (!inherits(data, "data.frame")) {
+            data <- as.data.frame(data, stringsAsFactors = FALSE)
+        }
+        assign("dataset", data, envir = mp_env)
+        mp_clear_fast_cache()
+        set_dataset_origin("xml")
+        if (exists("codeBook", envir = mp_env, inherits = FALSE)) {
+            cb <- get("codeBook", envir = mp_env, inherits = FALSE)
+            if (is.null(cb$.extra) || !is.list(cb$.extra)) cb$.extra <- list()
+            cb$.extra$dataset_missing <- FALSE
+            assign("codeBook", cb, envir = mp_env)
+        }
+        list(ok = TRUE, loaded = TRUE, nvar = ncol(data))
+    }, capture = TRUE)
+
+    if (!is.null(tc$error)) {
+        return(load_embedded_dataset_b64(""))
+    }
+    tc$value
+}
+
+env$write_embedded_dataset_binary_file <- function(path) {
+    mp_env <- as.environment("MetadataPublisher")
+    p <- as.character(path)[1]
+    if (!exists("dataset", envir = mp_env, inherits = FALSE)) {
+        return(list(ok = TRUE, written = FALSE, bytes = 0))
+    }
+
+    ds <- get("dataset", envir = mp_env, inherits = FALSE)
+    raw <- memCompress(serialize(ds, NULL), type = "gzip")
+    con <- file(p, open = "wb")
+    on.exit(try(close(con), silent = TRUE), add = TRUE)
+    writeBin(raw, con)
+    list(ok = TRUE, written = TRUE, bytes = length(raw))
+}
+
 env$get_embedded_dataset_b64 <- function() {
     mp_env <- as.environment("MetadataPublisher")
     if (!exists("dataset", envir = mp_env, inherits = FALSE)) {
@@ -1614,25 +1663,6 @@ env$get_embedded_dataset_b64 <- function() {
     as.character(tc$value)[1]
 }
 
-env$get_dataDscr_payload <- function() {
-    if (!exists("dataset", envir = .GlobalEnv)) {
-        return(list(vars = list()))
-    }
-
-    ds <- get("dataset", envir = .GlobalEnv)
-    if (is.null(ds) || !inherits(ds, "data.frame")) {
-        return(list(vars = list()))
-    }
-
-    # Fast path for newer DDIwR builds: makeXMLvars() can return per-variable XML
-    # fragments (and stats) in one call. This is ideal for MetadataPublisher's
-    # fragment-based export pipeline.
-    tc_fast <- admisc::tryCatchWEM(mp_get_fast_payload(force = TRUE), capture = TRUE)
-    if (is.null(tc_fast$error) && !is.null(tc_fast$value)) return(tc_fast$value)
-
-    list(vars = list())
-}
-
 env$get_dataDscr_payload_batch <- function(var_names_json = NULL) {
     if (!exists("dataset", envir = .GlobalEnv)) {
         return(list(vars = list()))
@@ -1648,30 +1678,6 @@ env$get_dataDscr_payload_batch <- function(var_names_json = NULL) {
     tc_fast <- admisc::tryCatchWEM(mp_get_fast_payload(var_names = names_vec, force = FALSE), capture = TRUE)
     if (is.null(tc_fast$error) && !is.null(tc_fast$value)) return(tc_fast$value)
     list(vars = list())
-}
-
-env$get_dataDscr_from_convert <- function() {
-    if (!exists("dataset", envir = .GlobalEnv)) return("")
-    ds <- get("dataset", envir = .GlobalEnv)
-    if (is.null(ds) || !inherits(ds, "data.frame")) return("")
-
-    tc <- admisc::tryCatchWEM({
-        tf <- tempfile(fileext = ".xml")
-        on.exit(unlink(tf), add = TRUE)
-        DDIwR::convert(ds, to = tf)
-        xml <- paste(readLines(tf, warn = FALSE, encoding = "UTF-8"), collapse = "\n")
-        m_start <- regexpr("<dataDscr(?:\\s|>)", xml, perl = TRUE)
-        if (is.na(m_start) || m_start[1] < 1) return("")
-        m_end <- regexpr("</dataDscr>", xml, perl = TRUE)
-        if (is.na(m_end) || m_end[1] < 1) return("")
-        s <- as.integer(m_start[1])
-        e <- as.integer(m_end[1]) + nchar("</dataDscr>") - 1L
-        if (e < s) return("")
-        substr(xml, s, e)
-    }, capture = TRUE)
-
-    if (!is.null(tc$error) || is.null(tc$value) || !is.character(tc$value) || !length(tc$value)) return("")
-    as.character(tc$value)[1]
 }
 
 env$run_metadata_command <- local({
@@ -1713,6 +1719,8 @@ env$run_metadata_command <- local({
             "set-dataset-origin" = set_dataset_origin(scalar_string(request$origin)),
             "load-embedded-dataset-b64" = load_embedded_dataset_b64(scalar_string(request$payload)),
             "load-embedded-dataset-b64-file" = load_embedded_dataset_b64_file(scalar_string(request$filePath)),
+            "load-embedded-dataset-binary-file" = load_embedded_dataset_binary_file(scalar_string(request$filePath)),
+            "write-embedded-dataset-binary-file" = write_embedded_dataset_binary_file(scalar_string(request$filePath)),
             "convert-dataset" = {
                 assign(
                     "dataset",
@@ -1755,8 +1763,6 @@ env$run_metadata_command <- local({
             "update-dataset-var-signals-batch" = update_dataset_var_signals_batch(
                 json_arg(list(vars = request$items))
             ),
-            "get-dataDscr-from-convert" = get_dataDscr_from_convert(),
-            "get-dataDscr-payload" = get_dataDscr_payload(),
             "get-embedded-dataset-b64" = get_embedded_dataset_b64(),
             admisc::stopError(paste("Unknown metadata command kind:", kind))
         )

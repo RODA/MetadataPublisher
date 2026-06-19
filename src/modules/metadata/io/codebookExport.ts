@@ -2,25 +2,35 @@ import * as fs from 'fs';
 import * as path from 'path';
 import type { Backend } from '../../backend';
 import type { GetDDIElement } from '../codebook.types';
+import { upsertEmbeddedDatasetNoteInXml } from './embeddedDatasetXml';
 import {
+    getTopSectionXmlFromCodebook,
     patchCodebookTopSectionsFromState,
+    prepareBaseExportPath,
     readBaseExportXml,
     replaceCodebookTopSection,
     sanitizeExportXml,
+    serializeJsonNodeToXmlChunks,
 } from './exportPipeline';
-import { upsertEmbeddedDatasetNoteInXml } from './embeddedDatasetXml';
-import { upsertForeignDocAndFileDescriptors } from './descriptorScaffold';
+import {
+    ensureForeignDescriptorsInCodebookTree,
+    readDatasetDimensions,
+} from './descriptorScaffold';
 import {
     buildForeignFragmentDataDscrRows,
     buildIndexedDataDscrRows,
-    getForeignDataDscrSectionXml,
     writeDataDscrRowsToXml,
 } from './dataDscrExport';
+import { dataDscrXmlChunksFromPayload } from './dataDscrWriter';
+import { createBase64EncodeStream } from './base64Streams';
+import {
+    asyncXmlChunksToReadableStream,
+    spliceTopLevelXmlSections,
+    type XmlSectionReplacement,
+} from './xmlSectionStream';
 import type { VarXmlIndex } from '../fragments/varXmlIndex';
 import type { VarOverride } from '../fragments/shadowXml';
 import {
-    getDataDscrFromConvertCommand,
-    getDataDscrFromConvertRequest,
     getEmbeddedDatasetB64Command,
     getEmbeddedDatasetB64Request,
     type MetadataRCommand,
@@ -75,6 +85,316 @@ export const xmlTextToReadableStream = (xml: string): ReadableStream<BlobPart> =
     });
 };
 
+const nodeFileTextChunks = async function* (filePath: string): AsyncGenerator<string> {
+    const decoder = new TextDecoder();
+    const stream = fs.createReadStream(filePath);
+    for await (const chunk of stream) {
+        yield decoder.decode(chunk as Uint8Array, { stream: true });
+    }
+    const tail = decoder.decode();
+    if (tail) yield tail;
+};
+
+const iterableTextChunks = async function* (chunks: Iterable<string>): AsyncGenerator<string> {
+    yield* chunks;
+};
+
+const stringReplacement = (xml: string): XmlSectionReplacement => {
+    return function* () {
+        yield xml;
+    };
+};
+
+const openFileDscrForEmbeddedNote = (xml: string): {
+    beforeClose: string;
+    prefix: string;
+    indent: string;
+} | null => {
+    const close = /<\/([A-Za-z0-9_.-]+:)?fileDscr\s*>/i.exec(xml);
+    if (close && typeof close.index === 'number') {
+        const lineStart = xml.lastIndexOf('\n', Math.max(0, close.index - 1)) + 1;
+        const indent = xml.slice(lineStart, close.index).match(/^[ \t]*/)?.[0] || '  ';
+        return {
+            beforeClose: xml.slice(0, close.index).trimEnd(),
+            prefix: close[1] || '',
+            indent,
+        };
+    }
+
+    const selfClosing = /<([A-Za-z0-9_.-]+:)?fileDscr\b([^>]*)\/\s*>/i.exec(xml);
+    if (!selfClosing || typeof selfClosing.index !== 'number') return null;
+    const lineStart = xml.lastIndexOf('\n', Math.max(0, selfClosing.index - 1)) + 1;
+    const indent = xml.slice(lineStart, selfClosing.index).match(/^[ \t]*/)?.[0] || '  ';
+    const openTag = selfClosing[0].replace(/\/\s*>$/, '>');
+    return {
+        beforeClose: `${xml.slice(0, selfClosing.index)}${openTag}`.trimEnd(),
+        prefix: selfClosing[1] || '',
+        indent,
+    };
+};
+
+const fileDscrReplacement = (xml: string, embeddedB64: string): XmlSectionReplacement => {
+    return function* () {
+        const parts = openFileDscrForEmbeddedNote(xml);
+        if (!parts) {
+            yield xml;
+            return;
+        }
+
+        yield `${parts.beforeClose}\n${parts.indent}  <${parts.prefix}notes ID="rawdata" subject="R dataset, serialized gzip" level="file">\n${parts.indent}    `;
+        const payload = embeddedB64.replace(/\s+/g, '');
+        const chunkSize = 64 * 1024;
+        for (let offset = 0; offset < payload.length; offset += chunkSize) {
+            yield payload.slice(offset, offset + chunkSize);
+        }
+        yield `\n${parts.indent}  </${parts.prefix}notes>\n${parts.indent}</${parts.prefix}fileDscr>`;
+    };
+};
+
+const fileDscrBinaryReplacement = (
+    xml: string,
+    stream: ReadableStream<Uint8Array>
+): XmlSectionReplacement => {
+    return async function* () {
+        const encoded = stream.pipeThrough(createBase64EncodeStream());
+        const reader = encoded.getReader();
+        let completed = false;
+        try {
+            const first = await reader.read();
+            if (first.done) {
+                completed = true;
+                yield xml;
+                return;
+            }
+
+            const parts = openFileDscrForEmbeddedNote(xml);
+            if (!parts) {
+                await reader.cancel();
+                completed = true;
+                yield xml;
+                return;
+            }
+            yield `${parts.beforeClose}\n${parts.indent}  <${parts.prefix}notes ID="rawdata" subject="R dataset, serialized gzip" level="file">\n${parts.indent}    `;
+            yield first.value;
+            while (true) {
+                const next = await reader.read();
+                if (next.done) {
+                    completed = true;
+                    break;
+                }
+                yield next.value;
+            }
+            yield `\n${parts.indent}  </${parts.prefix}notes>\n${parts.indent}</${parts.prefix}fileDscr>`;
+        } finally {
+            if (!completed) {
+                try { await reader.cancel(); } catch {}
+            }
+            reader.releaseLock();
+        }
+    };
+};
+
+const getEmbeddedDatasetReplacement = async (
+    backend: Backend,
+    deps: ExportDeps,
+    fileDscrXml: string
+): Promise<XmlSectionReplacement | null> => {
+    if (backend.capabilities?.supportsBinaryPayloads && backend.getEmbeddedDataset) {
+        const binary = await backend.getEmbeddedDataset();
+        if (binary.ok) return fileDscrBinaryReplacement(fileDscrXml, binary.stream);
+    }
+
+    try {
+        const embedded = await deps.runMetadataCommandOrRecoverLoadedDataset(
+            backend,
+            getEmbeddedDatasetB64Request(),
+            getEmbeddedDatasetB64Command()
+        );
+        if (typeof embedded === 'string' && embedded.trim()) {
+            return fileDscrReplacement(fileDscrXml, embedded);
+        }
+    } catch {}
+    return null;
+};
+
+const buildSourceDdiXmlStream = async (
+    backend: Backend,
+    deps: ExportDeps
+): Promise<{ ok: true; stream: ReadableStream<BlobPart> } | { ok: false; error: string } | null> => {
+    const sourcePath = deps.getSourcePath();
+    const sourceExt = path.extname(sourcePath || '').toLowerCase();
+    const index = deps.getIndex();
+    if (!sourcePath || sourceExt !== '.xml') return null;
+
+    const prepared = await prepareBaseExportPath({
+        sourcePath,
+        shadowPath: deps.getShadowPath(),
+        isForeignSource: false,
+        index,
+        overrides: deps.getOverrides(),
+    });
+    if (!prepared.ok) return prepared;
+    if (!prepared.path) return { ok: false, error: 'missing-source' };
+
+    const replacements = new Map<string, XmlSectionReplacement>();
+    for (const section of ['docDscr', 'stdyDscr', 'fileDscr', 'otherMat']) {
+        const sectionXml = getTopSectionXmlFromCodebook(deps.getLoadedCodebook(), section);
+        if (sectionXml?.trim()) replacements.set(section, stringReplacement(sectionXml));
+    }
+    if (index) {
+        const builtRows = await buildIndexedDataDscrRows({
+            index,
+            overrides: deps.getOverrides(),
+            preferredOrder: deps.getPreferredVarOrder(),
+            fragmentCache: deps.getFragmentCache(),
+            fragmentStoreDir: deps.getFragmentStoreDir(),
+            varFragFileName: deps.varFragFileName,
+            setVarXmlFragment: deps.setVarXmlFragment,
+            persistVarFragmentAndOrder: deps.persistVarFragmentAndOrder,
+            setVarFragmentOrderAndPersist: deps.setVarFragmentOrderAndPersist,
+        });
+        if (!builtRows.ok) return { ok: false, error: builtRows.error };
+        replacements.set('dataDscr', () => dataDscrXmlChunksFromPayload({ vars: builtRows.rows }));
+    }
+
+    const fileDscrXml = getTopSectionXmlFromCodebook(deps.getLoadedCodebook(), 'fileDscr');
+    if (fileDscrXml?.trim()) {
+        const embeddedReplacement = await getEmbeddedDatasetReplacement(backend, deps, fileDscrXml);
+        if (embeddedReplacement) replacements.set('fileDscr', embeddedReplacement);
+    }
+
+    const chunks = spliceTopLevelXmlSections({
+        chunks: nodeFileTextChunks(prepared.path),
+        replacements,
+        order: ['docDscr', 'stdyDscr', 'fileDscr', 'dataDscr', 'otherMat'],
+    });
+    return {
+        ok: true,
+        stream: asyncXmlChunksToReadableStream(chunks),
+    };
+};
+
+const buildForeignDdiXmlStream = async (
+    backend: Backend,
+    deps: ExportDeps
+): Promise<{ ok: true; stream: ReadableStream<BlobPart> } | { ok: false; error: string } | null> => {
+    const sourcePath = deps.getSourcePath();
+    const sourceExt = path.extname(sourcePath || '').toLowerCase();
+    if (!sourcePath || sourceExt === '.xml') return null;
+
+    const builtRows = await buildForeignFragmentDataDscrRows({
+        backend,
+        listVariableNames: deps.listVariableNames,
+        getVariableMetadataBatch: deps.getVariableMetadataBatch,
+        overrides: deps.getOverrides(),
+        fragmentCache: deps.getFragmentCache(),
+        fragmentStoreDir: deps.getFragmentStoreDir(),
+        varFragFileName: deps.varFragFileName,
+        setVarXmlFragment: deps.setVarXmlFragment,
+        persistVarFragmentAndOrder: deps.persistVarFragmentAndOrder,
+    });
+    if (!builtRows.complete || !builtRows.rows.length) {
+        return { ok: false, error: 'foreign-fragment-store-incomplete' };
+    }
+
+    const loadedCodebook = deps.getLoadedCodebook();
+    if (!loadedCodebook || typeof loadedCodebook !== 'object') {
+        return { ok: false, error: 'missing-codebook' };
+    }
+    const exportTree = structuredClone(loadedCodebook) as Parameters<typeof ensureForeignDescriptorsInCodebookTree>[0];
+    const dimensions = await readDatasetDimensions(backend, { runCommand: deps.runCommand });
+    ensureForeignDescriptorsInCodebookTree(exportTree, {
+        sourcePath,
+        caseQnty: dimensions.caseQnty,
+        varQnty: dimensions.varQnty,
+        softwareVersion: deps.appVersion,
+        getDdiElement: deps.getDdiElement,
+    });
+
+    const replacements = new Map<string, XmlSectionReplacement>();
+    replacements.set('dataDscr', () => dataDscrXmlChunksFromPayload({ vars: builtRows.rows }));
+    const fileDscrXml = getTopSectionXmlFromCodebook(exportTree, 'fileDscr');
+    if (fileDscrXml?.trim()) {
+        const embeddedReplacement = await getEmbeddedDatasetReplacement(backend, deps, fileDscrXml);
+        if (embeddedReplacement) replacements.set('fileDscr', embeddedReplacement);
+    }
+
+    const chunks = spliceTopLevelXmlSections({
+        chunks: iterableTextChunks(serializeJsonNodeToXmlChunks(exportTree)),
+        replacements,
+        order: ['docDscr', 'stdyDscr', 'fileDscr', 'dataDscr', 'otherMat'],
+    });
+    return {
+        ok: true,
+        stream: asyncXmlChunksToReadableStream(chunks),
+    };
+};
+
+const readBlobPartStreamText = async (stream: ReadableStream<BlobPart>): Promise<string> => {
+    const reader = stream.getReader();
+    const chunks: string[] = [];
+    try {
+        while (true) {
+            const next = await reader.read();
+            if (next.done) break;
+            const value = next.value;
+            if (typeof value === 'string') {
+                chunks.push(value);
+            } else if (value instanceof Blob) {
+                chunks.push(await value.text());
+            } else if (value instanceof ArrayBuffer) {
+                chunks.push(new TextDecoder().decode(value));
+            } else if (ArrayBuffer.isView(value)) {
+                chunks.push(new TextDecoder().decode(value));
+            } else {
+                chunks.push(String(value));
+            }
+        }
+    } finally {
+        reader.releaseLock();
+    }
+    return chunks.join('');
+};
+
+const writeStreamChunk = async (writer: fs.WriteStream, value: BlobPart): Promise<void> => {
+    let chunk: string | Uint8Array;
+    if (typeof value === 'string') {
+        chunk = value;
+    } else if (value instanceof Blob) {
+        chunk = new Uint8Array(await value.arrayBuffer());
+    } else if (value instanceof ArrayBuffer) {
+        chunk = new Uint8Array(value);
+    } else if (ArrayBuffer.isView(value)) {
+        chunk = new Uint8Array(value.buffer, value.byteOffset, value.byteLength);
+    } else {
+        chunk = String(value);
+    }
+
+    await new Promise<void>((resolve, reject) => {
+        writer.write(chunk, (error) => error ? reject(error) : resolve());
+    });
+};
+
+const writeReadableStreamToPath = async (
+    stream: ReadableStream<BlobPart>,
+    outPath: string
+): Promise<void> => {
+    const reader = stream.getReader();
+    const writer = fs.createWriteStream(outPath);
+    try {
+        while (true) {
+            const next = await reader.read();
+            if (next.done) break;
+            await writeStreamChunk(writer, next.value);
+        }
+    } finally {
+        reader.releaseLock();
+        await new Promise<void>((resolve, reject) => {
+            writer.end((error?: Error | null) => error ? reject(error) : resolve());
+        });
+    }
+};
+
 export const buildDdiXmlForExportWithDeps = async (
     backend: Backend,
     deps: ExportDeps
@@ -86,6 +406,13 @@ export const buildDdiXmlForExportWithDeps = async (
 
     const sourceExt = path.extname(sourcePath || '').toLowerCase();
     const isForeignSource = !!sourcePath && sourceExt !== '.xml';
+
+    if (isForeignSource) {
+        const streamed = await buildForeignDdiXmlStream(backend, deps);
+        if (!streamed) return { ok: false as const, error: 'foreign-fragment-store-incomplete' };
+        if (!streamed.ok) return streamed;
+        return { ok: true as const, xml: await readBlobPartStreamText(streamed.stream) };
+    }
 
     const baseXml = await readBaseExportXml({
         sourcePath,
@@ -120,72 +447,11 @@ export const buildDdiXmlForExportWithDeps = async (
             if (dataDscrXml && dataDscrXml.trim()) {
                 xml = replaceCodebookTopSection(xml, 'dataDscr', dataDscrXml);
             }
-        } else if (isForeignSource) {
-            let dataDscrXml: string | null = null;
-            const canUseConvertFastPath = !deps.isDataDscrTouched() && overrides.size === 0;
-
-            if (canUseConvertFastPath) {
-                try {
-                    const fromConvert = await deps.runMetadataCommandOrRecoverLoadedDataset(
-                        backend,
-                        getDataDscrFromConvertRequest(),
-                        getDataDscrFromConvertCommand()
-                    );
-                    if (typeof fromConvert === 'string' && fromConvert.trim()) {
-                        dataDscrXml = fromConvert;
-                    }
-                } catch {}
-            }
-
-            try {
-                if (!dataDscrXml) {
-                    const builtRows = await buildForeignFragmentDataDscrRows({
-                        backend,
-                        listVariableNames: deps.listVariableNames,
-                        getVariableMetadataBatch: deps.getVariableMetadataBatch,
-                        overrides,
-                        fragmentCache: deps.getFragmentCache(),
-                        fragmentStoreDir: deps.getFragmentStoreDir(),
-                        varFragFileName: deps.varFragFileName,
-                        setVarXmlFragment: deps.setVarXmlFragment,
-                        persistVarFragmentAndOrder: deps.persistVarFragmentAndOrder,
-                    });
-                    if (builtRows.complete && builtRows.rows.length) {
-                        dataDscrXml = await writeDataDscrRowsToXml(builtRows.rows);
-                    }
-                }
-            } catch {}
-
-            if (!dataDscrXml) {
-                dataDscrXml = await getForeignDataDscrSectionXml(
-                    backend,
-                    String(sourcePath || ''),
-                    {
-                        canUseCache: !deps.isCodebookDirty(),
-                        runMetadataCommandOrRecoverLoadedDataset: deps.runMetadataCommandOrRecoverLoadedDataset,
-                        runOrRecoverLoadedDataset: deps.runOrRecoverLoadedDataset,
-                    }
-                );
-            }
-            if (dataDscrXml && dataDscrXml.trim()) {
-                xml = replaceCodebookTopSection(xml, 'dataDscr', dataDscrXml);
-            }
         }
     } catch (err) {
         const message = err instanceof Error ? err.message : String(err);
         return { ok: false as const, error: `export-dataDscr-build-failed: ${message}` };
     }
-
-    try {
-        if (sourceExt && sourceExt !== '.xml' && sourcePath) {
-            xml = await upsertForeignDocAndFileDescriptors(xml, backend, {
-                sourcePath: sourcePath || '',
-                softwareVersion: deps.appVersion,
-                getDdiElement: deps.getDdiElement,
-                runCommand: deps.runCommand,
-            });
-        }
-    } catch {}
 
     try {
         const embedded = await deps.runMetadataCommandOrRecoverLoadedDataset(
@@ -208,6 +474,12 @@ export const buildDdiXmlStreamForExportWithDeps = async (
     backend: Backend,
     deps: ExportDeps
 ) => {
+    const sourceStream = await buildSourceDdiXmlStream(backend, deps);
+    if (sourceStream) return sourceStream;
+
+    const foreignStream = await buildForeignDdiXmlStream(backend, deps);
+    if (foreignStream) return foreignStream;
+
     const built = await buildDdiXmlForExportWithDeps(backend, deps);
     if (!built.ok) return built;
 
@@ -224,9 +496,9 @@ export const exportDdiXmlToPathWithDeps = async (
 ) => {
     if (!outPath) return { ok: false as const, error: 'no-target' };
 
-    const built = await buildDdiXmlForExportWithDeps(backend, deps);
+    const built = await buildDdiXmlStreamForExportWithDeps(backend, deps);
     if (!built.ok) return built;
 
-    await fs.promises.writeFile(outPath, built.xml, 'utf8');
+    await writeReadableStreamToPath(built.stream, outPath);
     return { ok: true as const };
 };

@@ -198,6 +198,11 @@ const closeQuietly = async (writable: WritableFileStreamLike): Promise<void> => 
 export const createBrowserFileStorage = (deps: BrowserFileStorageDeps = defaultDeps()): FileStorage => {
     return {
         kind: 'browser',
+        capabilities: {
+            openPicker: typeof deps.showOpenFilePicker === 'function',
+            savePicker: typeof deps.showSaveFilePicker === 'function',
+            download: !!deps.document && !!deps.url,
+        },
 
         async openReadableFile(opts: OpenReadableFileOptions = {}): Promise<FileStorageResult<StoredReadableFile>> {
             const opened = await openFileHandle(deps, opts);
