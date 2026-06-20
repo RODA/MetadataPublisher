@@ -10,6 +10,7 @@ type PickerTreeViewOptions = {
     treeLabelMode: PickerTreeLabelMode;
     rawElements: Record<string, any> | null;
     selectedTreeItem: HTMLElement | null;
+    selectedTreePath: string[] | null;
     localizedTitle: (name: string) => string;
     getElement: (name: string) => Promise<PickerElement | null>;
     getSelectedTreeItem: () => HTMLElement | null;
@@ -95,6 +96,11 @@ export const renderPickerTreeView = (options: PickerTreeViewOptions): HTMLUListE
         li.className = 'tree__item';
         li.setAttribute('role', 'treeitem');
         if (hasChildren) li.setAttribute('aria-expanded', 'false');
+        if (options.selectedTreePath && currentPath.join(' / ') === options.selectedTreePath.join(' / ')) {
+            li.classList.add('is-selected');
+            li.setAttribute('aria-selected', 'true');
+            options.setSelectedTreeItem(li);
+        }
 
         const row = document.createElement('div');
         row.className = 'tree__row';

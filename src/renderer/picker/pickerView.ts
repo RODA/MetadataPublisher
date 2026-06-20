@@ -632,6 +632,7 @@ export const initPickerView = () => {
       return;
     }
 
+    selectedTreeItem = null;
     const rootUl = renderPickerTreeView({
       root: ddiTreeRoot,
       childMode,
@@ -639,6 +640,7 @@ export const initPickerView = () => {
       allowedNames,
       treeLabelMode,
       rawElements: pickerRawElements,
+      selectedTreePath,
       selectedTreeItem,
       localizedTitle: (name) => localizedCodebookTitle(name, undefined),
       getElement: async (name) => {
@@ -851,13 +853,17 @@ export const initPickerView = () => {
   // Re-translate dynamic content when the UI language changes
   owner.onDispose(pickerBridge.onLanguageChanged((lang: unknown) => {
     try {
+      const selectedForRefresh = selectedElement;
+      const selectedPathForRefresh = selectedTreePath ? [...selectedTreePath] : null;
       setBrowserLocale(String(lang));
       i18n.translateDocument(document);
-      if (selectedElement) {
-        renderDetail(selectedElement);
-      }
       if (lastQuery && lastQuery.trim()) {
         void doSearch();
+      } else if (!attrMode) {
+        renderTreeView();
+      }
+      if (selectedForRefresh) {
+        renderDetail(selectedForRefresh, selectedPathForRefresh);
       }
     } catch {}
   }));
