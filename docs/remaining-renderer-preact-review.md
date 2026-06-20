@@ -12,6 +12,8 @@ the localized Preact migrations for:
 - Labels editor
 - Variable table
 - Metadata leaf editor
+- Documentation tree
+- Main codebook tree and dataset navigation
 
 The goal is to decide what still needs Preact, what should stay vanilla, and
 what must be split before any further framework boundary is useful. This is not
@@ -109,13 +111,9 @@ Responsibilities:
 
 Assessment:
 
-This file still mixes a real view with substantial controller behavior. The
-dedicated `ariaTree.ts` assessment confirms that controller extraction is useful
-if this area will keep changing, but a direct Preact migration of the full file
-would be too broad and would likely recreate the same ownership risks inside a
-component. The variable table boundary already removed the highest-value table
-DOM. The remaining tree view is worth migrating only after the dataset/variable
-controller logic is split from the tree row renderer.
+The controller split and localized Preact view migration are complete. Variable
+loading, mutation, rollback, caching, snapshots, and sibling-panel coordination
+remain outside `mainTreeView.tsx`.
 
 Recommended preparatory split:
 
@@ -141,8 +139,7 @@ Coverage needed before migration:
 
 Recommendation:
 
-Do controller extraction first if this area becomes the next implementation
-target. Defer Preact migration until after that split.
+Done. Keep the resulting controller/view boundary.
 
 ### 3. Metadata panel shell and toolbar controls
 
@@ -249,14 +246,12 @@ Keep vanilla unless the toolbar itself is redesigned.
 
 ## Priority Recommendation
 
-1. Migrate the codebook ARIA tree through the assessed `mainTreeView.tsx`
-   boundary if optional modernization remains in scope.
-2. Adapt the variable-loading controller to typed view callbacks before
-   migrating the dataset indicator and child rows.
+1. Treat the localized Preact migration as complete.
+2. Use `docs/preact-post-migration-review.md` as the current ownership map.
 3. Do not migrate splitters, layout scaffolding, toolbar state, renderer
-   startup, IPC, or shell wiring as part of the Preact pilot.
+   startup, IPC, or shell wiring without a specific product-driven reason.
 
-## Behavior-Preservation Checklist For The Next Slice
+## Preserved Documentation Tree Contract
 
 For a documentation tree migration, preserve:
 
@@ -278,7 +273,5 @@ For a documentation tree migration, preserve:
 
 ## Deferred
 
-The main codebook/dataset tree is now assessed in
-`docs/main-tree-preact-assessment.md`. Its controller split is complete, but it
-should still migrate in separate codebook-tree and dataset-navigation slices.
-Layout and application-shell surfaces remain deferred.
+The main codebook/dataset tree migration and post-migration review are complete.
+Layout and application-shell surfaces remain deferred by design.
