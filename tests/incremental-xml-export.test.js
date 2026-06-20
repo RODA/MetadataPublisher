@@ -5,11 +5,14 @@ const path = require('node:path');
 const test = require('node:test');
 
 const {
+    prepareBaseExportPath,
+    readBaseExportXml,
     serializeJsonNodeToXml,
     serializeJsonNodeToXmlStream,
 } = require('../dist/modules/metadata/io/exportPipeline');
 const {
     buildDdiXmlStreamForExportWithDeps,
+    writeReadableStreamToPathAtomic,
 } = require('../dist/modules/metadata/io/codebookExport');
 const {
     asyncXmlChunksToReadableStream,
@@ -81,6 +84,45 @@ test('top-level section splicer handles chunk boundaries, namespaces, order, and
     assert.doesNotMatch(result, /name="old"/);
     assert.doesNotMatch(result, /\u0000/);
     assert.doesNotMatch(result, /<ddi:ddi:/);
+});
+
+test('base export preparation reports source index errors before shadow rebuild', async () => {
+    const result = await prepareBaseExportPath({
+        sourcePath: '/tmp/source.xml',
+        shadowPath: '/tmp/source.shadow.xml',
+        isForeignSource: false,
+        index: {
+            error: 'synthetic index failure',
+            vars: new Map(),
+            stop: () => {},
+        },
+        overrides: new Map(),
+    });
+
+    assert.deepEqual(result, {
+        ok: false,
+        error: 'source-index-error:synthetic index failure',
+    });
+});
+
+test('base export XML read preserves source index errors', async () => {
+    const result = await readBaseExportXml({
+        sourcePath: '/tmp/source.xml',
+        shadowPath: '/tmp/source.shadow.xml',
+        isForeignSource: false,
+        loadedCodebook: { name: 'codeBook' },
+        index: {
+            error: 'synthetic read failure',
+            vars: new Map(),
+            stop: () => {},
+        },
+        overrides: new Map(),
+    });
+
+    assert.deepEqual(result, {
+        ok: false,
+        error: 'source-index-error:synthetic read failure',
+    });
 });
 
 test('indexed DDI export streams source sections and generated variable fragments', async () => {
@@ -165,6 +207,99 @@ test('indexed DDI export streams source sections and generated variable fragment
     }
 });
 
+test('indexed DDI export fails when embedded dataset binary export fails', async () => {
+    const tmp = await fs.promises.mkdtemp(path.join(os.tmpdir(), 'mp-embedded-export-fail-'));
+    const sourcePath = path.join(tmp, 'study.xml');
+    try {
+        await fs.promises.writeFile(sourcePath, [
+            '<codeBook>\n',
+            '  <fileDscr/>\n',
+            '  <dataDscr><var name="old"/></dataDscr>\n',
+            '</codeBook>',
+        ].join(''), 'utf8');
+
+        const result = await buildDdiXmlStreamForExportWithDeps({
+            capabilities: {
+                supportsBinaryPayloads: true,
+            },
+            getEmbeddedDataset: async () => ({
+                ok: false,
+                error: 'synthetic embedded export failure',
+            }),
+        }, {
+            appVersion: 'test',
+            getDdiElement: () => null,
+            getLoadedCodebook: () => ({
+                name: 'codeBook',
+                children: [{ name: 'fileDscr' }],
+            }),
+            getSourcePath: () => sourcePath,
+            getShadowPath: () => null,
+            getIndex: () => null,
+            getOverrides: () => new Map(),
+            getPreferredVarOrder: () => [],
+            getFragmentCache: () => new Map(),
+            getFragmentStoreDir: () => null,
+            isCodebookDirty: () => false,
+            isDataDscrTouched: () => false,
+            varFragFileName: (name) => `${name}.xml`,
+            setVarXmlFragment: () => {},
+            persistVarFragmentAndOrder: async () => {},
+            setVarFragmentOrderAndPersist: async () => {},
+            listVariableNames: async () => [],
+            getVariableMetadataBatch: async () => [],
+            runMetadataCommandOrRecoverLoadedDataset: async () => {
+                assert.fail('binary export failures should not silently fall back');
+            },
+            runOrRecoverLoadedDataset: async () => null,
+            runCommand: async () => null,
+        });
+
+        assert.deepEqual(result, {
+            ok: false,
+            error: 'synthetic embedded export failure',
+        });
+    } finally {
+        await fs.promises.rm(tmp, { recursive: true, force: true });
+    }
+});
+
+test('string DDI export fails when embedded dataset base64 export fails', async () => {
+    const result = await buildDdiXmlStreamForExportWithDeps({}, {
+        appVersion: 'test',
+        getDdiElement: () => null,
+        getLoadedCodebook: () => ({
+            name: 'codeBook',
+            children: [{ name: 'fileDscr' }],
+        }),
+        getSourcePath: () => null,
+        getShadowPath: () => null,
+        getIndex: () => null,
+        getOverrides: () => new Map(),
+        getPreferredVarOrder: () => [],
+        getFragmentCache: () => new Map(),
+        getFragmentStoreDir: () => null,
+        isCodebookDirty: () => false,
+        isDataDscrTouched: () => false,
+        varFragFileName: (name) => `${name}.xml`,
+        setVarXmlFragment: () => {},
+        persistVarFragmentAndOrder: async () => {},
+        setVarFragmentOrderAndPersist: async () => {},
+        listVariableNames: async () => [],
+        getVariableMetadataBatch: async () => [],
+        runMetadataCommandOrRecoverLoadedDataset: async () => {
+            throw new Error('synthetic base64 export failure');
+        },
+        runOrRecoverLoadedDataset: async () => null,
+        runCommand: async () => null,
+    });
+
+    assert.deepEqual(result, {
+        ok: false,
+        error: 'synthetic base64 export failure',
+    });
+});
+
 test('foreign dataset export streams a cloned descriptor tree when fragments are complete', async () => {
     const tree = {
         name: 'codeBook',
@@ -241,4 +376,48 @@ test('foreign dataset export fails when fragments remain incomplete', async () =
         ok: false,
         error: 'foreign-fragment-store-incomplete',
     });
+});
+
+test('atomic path writer replaces the target only after a complete stream', async () => {
+    const tmp = await fs.promises.mkdtemp(path.join(os.tmpdir(), 'mp-atomic-export-'));
+    const target = path.join(tmp, 'study.xml');
+    try {
+        await fs.promises.writeFile(target, '<old/>', 'utf8');
+
+        await writeReadableStreamToPathAtomic(new ReadableStream({
+            start(controller) {
+                controller.enqueue('<code');
+                controller.enqueue('Book/>');
+                controller.close();
+            },
+        }), target);
+
+        assert.equal(await fs.promises.readFile(target, 'utf8'), '<codeBook/>');
+    } finally {
+        await fs.promises.rm(tmp, { recursive: true, force: true });
+    }
+});
+
+test('atomic path writer preserves the existing target when stream export fails', async () => {
+    const tmp = await fs.promises.mkdtemp(path.join(os.tmpdir(), 'mp-atomic-export-fail-'));
+    const target = path.join(tmp, 'study.xml');
+    try {
+        await fs.promises.writeFile(target, '<old/>', 'utf8');
+
+        await assert.rejects(
+            writeReadableStreamToPathAtomic(new ReadableStream({
+                start(controller) {
+                    controller.enqueue('<partial');
+                    controller.error(new Error('synthetic stream failure'));
+                },
+            }), target),
+            /synthetic stream failure/
+        );
+
+        assert.equal(await fs.promises.readFile(target, 'utf8'), '<old/>');
+        const leftovers = (await fs.promises.readdir(tmp)).filter((name) => name.includes('.tmp'));
+        assert.deepEqual(leftovers, []);
+    } finally {
+        await fs.promises.rm(tmp, { recursive: true, force: true });
+    }
 });

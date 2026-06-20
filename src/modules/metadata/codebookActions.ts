@@ -24,23 +24,60 @@ import {
     readFragment,
     setVarFragmentOrderAndPersistVoid,
 } from './actions/codebookFragmentActions';
-import { loadCodebookWithDeps, loadCodebookXmlStreamWithDeps } from './io/codebookLoad';
+import {
+    loadCodebookResultWithDeps,
+    loadCodebookWithDeps,
+    loadCodebookXmlStreamResultWithDeps,
+    loadCodebookXmlStreamWithDeps,
+} from './io/codebookLoad';
 import * as appEnvironment from '../../host/electron/appEnvironment';
 import * as hostView from '../../host/electron/codebookHostView';
 import { createShadowRebuildController } from './fragments/shadowXml';
 import { createBackgroundVarIndexController } from './fragments/backgroundVarIndex';
 
 const timingLogger = createLogger('metadata:timing');
+const shadowLogger = createLogger('metadata:shadow-rebuild');
+const backgroundIndexLogger = createLogger('metadata:background-index');
 const tnow = () => Date.now();
 const timingLog = (label: string, details?: Record<string, unknown>) => {
     timingLogger.debug(label, details);
 };
 
 export { updateDatasetVarSignalsBatchVoid } from './fragments/backgroundVarIndex';
+export const loadCodebookResult: Types.LoadCodebookResultLoader = (backend, hostFilePath, opts) => {
+    return loadCodebookResultWithDeps(
+        backend,
+        hostFilePath,
+        {
+            appVersion: appEnvironment.getHostAppVersion(),
+            getDdiElement: getDDIElement,
+            timingLog,
+        },
+        opts
+    );
+};
+
 export const loadCodebook: Types.LoadCodebook = (backend, hostFilePath, opts) => {
     return loadCodebookWithDeps(
         backend,
         hostFilePath,
+        {
+            appVersion: appEnvironment.getHostAppVersion(),
+            getDdiElement: getDDIElement,
+            timingLog,
+        },
+        opts
+    );
+};
+
+export const loadCodebookXmlStreamResult = (
+    backend: Backend,
+    xmlStream: ReadableStream<Uint8Array | string>,
+    opts?: Parameters<Types.LoadCodebook>[2]
+) => {
+    return loadCodebookXmlStreamResultWithDeps(
+        backend,
+        xmlStream,
         {
             appVersion: appEnvironment.getHostAppVersion(),
             getDdiElement: getDDIElement,
@@ -72,7 +109,7 @@ type CodebookActionsDeps = {
     dropTempDir: string;
 };
 
-export { persistVarFragmentShadowVoid, setVarFragmentOrderAndPersistVoid };
+export { persistVarFragmentAndOrder, persistVarFragmentShadowVoid, setVarFragmentOrderAndPersistVoid };
 
 const runtimeActions = createCodebookRuntimeActions({
     getSourcePath: getLoadedCodebookSourcePath,
@@ -84,6 +121,7 @@ const backendActions = createCodebookBackendActions({
 });
 
 export const loadDDIBundle = backendActions.loadDDIBundle;
+export const loadDDIBundleResult = backendActions.loadDDIBundleResult;
 export const listVariableNames = backendActions.listVariableNames;
 export const listVariableMetadata = backendActions.listVariableMetadata;
 export const getVariableMetadataBatch = backendActions.getVariableMetadataBatch;
@@ -108,6 +146,16 @@ const backgroundVarIndex = createBackgroundVarIndexController({
     setVarXmlFragment,
     persistVarFragmentAndOrder,
     isUserActive,
+    onResult: (result) => {
+        if (!result.ok) {
+            backgroundIndexLogger.warn('background variable indexing failed', { error: result.error });
+        } else if (result.status === 'completed' && result.failures > 0) {
+            backgroundIndexLogger.warn('background variable indexing completed with failures', {
+                processed: result.processed,
+                failures: result.failures,
+            });
+        }
+    },
 });
 
 const shadowRebuild = createShadowRebuildController({
@@ -116,6 +164,14 @@ const shadowRebuild = createShadowRebuildController({
     getIndex: getVarXmlIndex,
     getOverrides: getAllVarXmlOverrides,
     shouldPause: () => isUserActive(1200),
+    onResult: (result) => {
+        if (result.ok) return;
+        if (result.error === 'missing-state') {
+            shadowLogger.debug('scheduled shadow rebuild skipped because state is incomplete');
+            return;
+        }
+        shadowLogger.warn('scheduled shadow rebuild failed', { error: result.error });
+    },
 });
 
 export const rebuildShadowXmlFromState = async () => {
@@ -135,7 +191,7 @@ export const exportDdiXmlStream = async (backend: Backend) => {
 };
 
 export const scheduleShadowRebuild = () => {
-    shadowRebuild.schedule();
+    return shadowRebuild.schedule();
 };
 
 export const createCodebookActions = (deps: CodebookActionsDeps) => {
@@ -158,6 +214,7 @@ export const createCodebookActions = (deps: CodebookActionsDeps) => {
         getWindow,
         dropTempDir: deps.dropTempDir,
         loadCodebook,
+        loadCodebookResult,
         reconnectBackend: runtimeActions.reconnectBackend,
         runMetadataCommandOrRecoverLoadedDataset: runtimeActions.runMetadataCommandOrRecoverLoadedDataset,
         runOrRecoverLoadedDataset: runtimeActions.runOrRecoverLoadedDataset,

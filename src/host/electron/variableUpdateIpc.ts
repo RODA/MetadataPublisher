@@ -25,6 +25,10 @@ type RegisterVariableUpdateIpcOptions = {
 
 const log = createLogger('host:ipc:variable-update');
 
+const errorMessage = (error: unknown): string => {
+    return error instanceof Error ? error.message : String(error);
+};
+
 export const registerVariableUpdateIpc = (options: RegisterVariableUpdateIpcOptions): void => {
     const { ensureVarFragmentFromBackend, getBackend, ipcMain, readVarXmlFragmentFast } = options;
 
@@ -57,24 +61,27 @@ export const registerVariableUpdateIpc = (options: RegisterVariableUpdateIpcOpti
                     const built = await ensureVarFragmentFromBackend(backend, name);
                     if (built) currentXml = built;
                 }
-                if (currentXml) {
-                    const out = applyVariableMetaPatchToVarXmlJs(currentXml, patchObj ?? {});
-                    if (out.ok && typeof out.xml === 'string') {
-                        const outXml = out.xml;
-                        const prefix = (existingOverride?.prefix ?? fast?.prefix ?? entry?.prefix ?? '') || '';
-                        const outPrefixed = prefixXmlFragment(outXml, prefix);
-                        cdb.setVarXmlOverride(name, outPrefixed, prefix);
-                        cdb.setVarXmlFragment(name, outPrefixed, prefix);
-                        void cdbact.persistVarFragmentShadowVoid(name, outPrefixed);
-                        cdbact.scheduleShadowRebuild();
-                    }
+                if (!currentXml) {
+                    return { ok: false, reason: 'fragment-sync-failed', error: 'variable XML fragment unavailable' };
                 }
+                const out = applyVariableMetaPatchToVarXmlJs(currentXml, patchObj ?? {});
+                if (!out.ok || typeof out.xml !== 'string') {
+                    return { ok: false, reason: 'fragment-sync-failed', error: out.error || 'variable XML patch failed' };
+                }
+                const outXml = out.xml;
+                const prefix = (existingOverride?.prefix ?? fast?.prefix ?? entry?.prefix ?? '') || '';
+                const outPrefixed = prefixXmlFragment(outXml, prefix);
+                await cdbact.persistVarFragmentAndOrder(name, outPrefixed);
+                cdb.setVarXmlOverride(name, outPrefixed, prefix);
+                cdb.setVarXmlFragment(name, outPrefixed, prefix);
+                cdbact.scheduleShadowRebuild();
             } catch (error) {
                 log.warn('failed to update variable XML fragment after metadata patch', { name, error });
+                return { ok: false, reason: 'fragment-sync-failed', error: errorMessage(error) };
             }
             return { ok: true, name: res.name };
-        } catch {
-            return { ok: false, reason: 'apply-failed' };
+        } catch (error) {
+            return { ok: false, reason: 'apply-failed', error: errorMessage(error) };
         }
     });
 
@@ -107,24 +114,27 @@ export const registerVariableUpdateIpc = (options: RegisterVariableUpdateIpcOpti
                     const built = await ensureVarFragmentFromBackend(backend, name);
                     if (built) currentXml = built;
                 }
-                if (currentXml) {
-                    const out = applyVariableCategoriesPatchToVarXmlJs(currentXml, obj ?? {});
-                    if (out.ok && typeof out.xml === 'string') {
-                        const outXml = out.xml;
-                        const prefix = (existingOverride?.prefix ?? fast?.prefix ?? entry?.prefix ?? '') || '';
-                        const outPrefixed = prefixXmlFragment(outXml, prefix);
-                        cdb.setVarXmlOverride(name, outPrefixed, prefix);
-                        cdb.setVarXmlFragment(name, outPrefixed, prefix);
-                        void cdbact.persistVarFragmentShadowVoid(name, outPrefixed);
-                        cdbact.scheduleShadowRebuild();
-                    }
+                if (!currentXml) {
+                    return { ok: false, reason: 'fragment-sync-failed', error: 'variable XML fragment unavailable' };
                 }
+                const out = applyVariableCategoriesPatchToVarXmlJs(currentXml, obj ?? {});
+                if (!out.ok || typeof out.xml !== 'string') {
+                    return { ok: false, reason: 'fragment-sync-failed', error: out.error || 'variable XML patch failed' };
+                }
+                const outXml = out.xml;
+                const prefix = (existingOverride?.prefix ?? fast?.prefix ?? entry?.prefix ?? '') || '';
+                const outPrefixed = prefixXmlFragment(outXml, prefix);
+                await cdbact.persistVarFragmentAndOrder(name, outPrefixed);
+                cdb.setVarXmlOverride(name, outPrefixed, prefix);
+                cdb.setVarXmlFragment(name, outPrefixed, prefix);
+                cdbact.scheduleShadowRebuild();
             } catch (error) {
                 log.warn('failed to update variable XML fragment after category patch', { name, error });
+                return { ok: false, reason: 'fragment-sync-failed', error: errorMessage(error) };
             }
             return { ok: true };
-        } catch {
-            return { ok: false, reason: 'apply-failed' };
+        } catch (error) {
+            return { ok: false, reason: 'apply-failed', error: errorMessage(error) };
         }
     });
 
@@ -146,8 +156,8 @@ export const registerVariableUpdateIpc = (options: RegisterVariableUpdateIpcOpti
                 log.warn('failed to mark codebook dirty after doc-state update', { name, error });
             }
             return { ok: true };
-        } catch {
-            return { ok: false, reason: 'apply-failed' };
+        } catch (error) {
+            return { ok: false, reason: 'apply-failed', error: errorMessage(error) };
         }
     });
 };

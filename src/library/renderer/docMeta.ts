@@ -31,8 +31,12 @@ import {
   getRendererVariableMetadataCache,
   setRendererVariableMetadataCache,
 } from './variableCacheState';
+import { createLifecycleOwnerRegistry } from './lifecycleOwners';
+
+const docMetaOwners = createLifecycleOwnerRegistry();
 
 export const renderDocMeta: RenderDocMeta = (elementName) => {
+  const owner = docMetaOwners.begin('doc-meta-render');
   const docMetaContext = getDocMetaContext();
   if (!docMetaContext) return;
   const {
@@ -162,10 +166,12 @@ export const renderDocMeta: RenderDocMeta = (elementName) => {
   // on first meaningful content.
 
   let uiTimer: any = null;
+  owner.onDispose(() => { if (uiTimer) clearTimeout(uiTimer); });
   const persistUiState = (delayMs = 700) => {
     if (datasetSelectionKind !== 'variable' || !datasetSelectedVariable) return;
     if (uiTimer) clearTimeout(uiTimer);
     uiTimer = setTimeout(() => {
+      if (owner.signal.aborted) return;
       try {
         const varName = String(datasetSelectedVariable);
         const currentSelectedPath = getDocSelectedPath();
@@ -178,10 +184,11 @@ export const renderDocMeta: RenderDocMeta = (elementName) => {
   };
 
   const applyCmd = async (cmd: any) => {
-    if (datasetSelectionKind !== 'variable' || !datasetSelectedVariable) return;
+    if (owner.signal.aborted || datasetSelectionKind !== 'variable' || !datasetSelectedVariable) return;
     try {
       const varName = String(datasetSelectedVariable);
       const res = await applyVariableDocCommand(varName, cmd);
+      if (owner.signal.aborted) return res;
       if (!res || typeof res !== 'object' || (res as any).ok !== true) {
         const msg = (res as any)?.error || (res as any)?.reason || 'apply failed';
         try { coms.sendTo('main', 'showMessageBox', 'error', 'Update Failed', String(msg)); } catch {}
@@ -392,9 +399,11 @@ export const renderDocMeta: RenderDocMeta = (elementName) => {
     // - Documentation tree row label (in-place, no rerender)
     // - Labels area row (value labels) or Variables area label (var/labl)
     let patchTimer: any = null;
+    owner.onDispose(() => { if (patchTimer) clearTimeout(patchTimer); });
     const scheduleUiPatch = (delayMs = 40) => {
       if (patchTimer) clearTimeout(patchTimer);
       patchTimer = setTimeout(() => {
+        if (owner.signal.aborted) return;
         try {
           if (datasetSelectionKind !== 'variable' || !datasetSelectedVariable) return;
           const varName = String(datasetSelectedVariable);
@@ -835,9 +844,11 @@ export const renderDocMeta: RenderDocMeta = (elementName) => {
     // As-you-type mirror for var@name and var@dcml <-> Variables-area inputs.
     // Backend commit still happens on change/blur via update-variable-meta.
     let attrPatchTimer: any = null;
+    owner.onDispose(() => { if (attrPatchTimer) clearTimeout(attrPatchTimer); });
     const scheduleAttrUiPatch = (delayMs = 40) => {
       if (attrPatchTimer) clearTimeout(attrPatchTimer);
       attrPatchTimer = setTimeout(() => {
+        if (owner.signal.aborted) return;
         try {
           const n = normalizeAttrName(attrName);
           const xpNow = String(selectedRelXpath() || '').toLowerCase();

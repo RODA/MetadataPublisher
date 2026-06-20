@@ -38,6 +38,23 @@ type NativeWorkerResponse = {
     result?: unknown;
 };
 
+type PendingNativeRequest = {
+    resolve: (value: unknown) => void;
+    reject: (error: Error) => void;
+    timeout: NodeJS.Timeout | null;
+};
+
+const DEFAULT_NATIVE_COMMAND_TIMEOUT_MS = 120000;
+
+const resolveNativeCommandTimeoutMs = (): number => {
+    const raw = Number(process.env.MP_NATIVE_R_COMMAND_TIMEOUT_MS);
+    if (Number.isFinite(raw) && raw > 0) {
+        return Math.max(100, Math.trunc(raw));
+    }
+
+    return DEFAULT_NATIVE_COMMAND_TIMEOUT_MS;
+};
+
 const resolveNativeRBinaryPath = (rscript: string): string => {
     if (process.platform === 'darwin') {
         const execCandidate = path.join(path.dirname(rscript), 'exec', 'R');
@@ -105,7 +122,7 @@ class NativeRWorker {
     private proc: ChildProcess | null = null;
     private stdoutReader: readline.Interface | null = null;
     private stderrReader: readline.Interface | null = null;
-    private pending = new Map<number, { resolve: (value: unknown) => void; reject: (error: Error) => void }>();
+    private pending = new Map<number, PendingNativeRequest>();
     private nextId = 1;
     private readyPromise: Promise<void> | null = null;
     private readyResolve: (() => void) | null = null;
@@ -115,9 +132,9 @@ class NativeRWorker {
     private stopTimer: NodeJS.Timeout | null = null;
 
     start(rscript: string, _scriptPath: string, libraryDir: string, runtimeLibraryDir?: string): Promise<void> {
-        if (this.readyPromise) return this.readyPromise;
+        if (this.readyPromise && !this.stopping) return this.readyPromise;
         this.nextId = 1;
-        this.pending.clear();
+        this.rejectAllPending(new Error('Native R session restarted'));
         this.stopping = false;
         this.clearStopTimer();
         const rbin = resolveNativeRBinaryPath(rscript);
@@ -131,6 +148,11 @@ class NativeRWorker {
         const proc = this.proc!;
         const stdout = proc.stdout!;
         const stderr = proc.stderr!;
+        proc.stdin?.on('error', (error: Error) => {
+            if (this.proc !== proc || this.stopping) return;
+            logger.warn('native R stdin error', { error });
+            this.rejectAllPending(error);
+        });
         const stdoutReader = readline.createInterface({ input: stdout });
         const stderrReader = readline.createInterface({ input: stderr });
         this.stdoutReader = stdoutReader;
@@ -193,11 +215,11 @@ class NativeRWorker {
         );
         // If we launch a bundled runtime, force its library first for deterministic package loading.
         if (runtimeLibraryDir && fs.existsSync(runtimeLibraryDir)) {
-            this.proc.stdin?.write(`.libPaths(c(${JSON.stringify(runtimeLibraryDir)}, .libPaths()))` + '\n');
+            this.writeToStdin(proc, `.libPaths(c(${JSON.stringify(runtimeLibraryDir)}, .libPaths()))` + '\n');
         }
         // Bootstrap R: source dependencies.R which emits a single JSON init line
         const libDirLiteral = JSON.stringify(libraryDir);
-        this.proc.stdin?.write(`source(file.path(${libDirLiteral}, "dependencies.R"))` + '\n');
+        this.writeToStdin(proc, `source(file.path(${libDirLiteral}, "dependencies.R"))` + '\n');
         return this.readyPromise;
     }
 
@@ -232,7 +254,7 @@ class NativeRWorker {
         if (typeof id !== 'number') return false;
         const pending = this.pending.get(id);
         if (!pending) return true;
-        this.pending.delete(id);
+        this.clearPending(id);
         if (payload.status === 'ok') {
             pending.resolve(payload.result);
         } else {
@@ -248,11 +270,11 @@ class NativeRWorker {
         }
         const id = this.nextId++;
         return new Promise((resolve, reject) => {
-            this.pending.set(id, { resolve: (_v: unknown) => resolve(), reject });
-            const wrapped = `try(({ ${expr} ; cat(jsonlite::toJSON(list(type="mp-result",id=${id},status = "ok"), auto_unbox=TRUE),"\\n", file=stderr()) }), silent=TRUE)`;
-            const ok = this.proc!.stdin!.write(wrapped + '\n');
+            this.setPending(id, { resolve: (_v: unknown) => resolve(), reject });
+            const wrapped = `({ .mp_payload <- tryCatch({ ${expr} ; list(type="mp-result",id=${id},status="ok") }, error=function(e) list(type="mp-result",id=${id},status="error",message=conditionMessage(e))) ; cat(jsonlite::toJSON(.mp_payload, auto_unbox=TRUE, null="null"),"\\n", file=stderr()) })`;
+            const ok = this.writeToStdin(this.proc!, wrapped + '\n');
             if (!ok) {
-                this.pending.delete(id);
+                this.clearPending(id);
                 reject(new Error('Failed to send expression to native R'));
             }
         });
@@ -265,11 +287,11 @@ class NativeRWorker {
         }
         const id = this.nextId++;
         return new Promise((resolve, reject) => {
-            this.pending.set(id, { resolve: (res) => resolve(String(res ?? '')), reject });
-            const wrapped = `try(({ .mp_res <- ( ${expr} ) ; cat(jsonlite::toJSON(list(type="mp-result",id=${id},status="ok",result=.mp_res), auto_unbox=TRUE),"\\n", file=stderr()) }), silent=TRUE)`;
-            const ok = this.proc!.stdin!.write(wrapped + '\n');
+            this.setPending(id, { resolve: (res) => resolve(String(res ?? '')), reject });
+            const wrapped = `({ .mp_payload <- tryCatch({ .mp_res <- ( ${expr} ) ; list(type="mp-result",id=${id},status="ok",result=.mp_res) }, error=function(e) list(type="mp-result",id=${id},status="error",message=conditionMessage(e))) ; cat(jsonlite::toJSON(.mp_payload, auto_unbox=TRUE, null="null"),"\\n", file=stderr()) })`;
+            const ok = this.writeToStdin(this.proc!, wrapped + '\n');
             if (!ok) {
-                this.pending.delete(id);
+                this.clearPending(id);
                 reject(new Error('Failed to send expression to native R'));
             }
         });
@@ -284,11 +306,11 @@ class NativeRWorker {
         }
         const id = this.nextId++;
         return new Promise<T>((resolve, reject) => {
-            this.pending.set(id, { resolve: (res) => resolve(res as T), reject });
-            const wrapped = `try(({ .mp_res <- ( ${expr} ) ; cat(jsonlite::toJSON(list(type=\"mp-result\",id=${id},status=\"ok\",result=.mp_res), auto_unbox=TRUE),"\\n", file=stderr()) }), silent=TRUE)`;
-            const ok = this.proc!.stdin!.write(wrapped + '\n');
+            this.setPending(id, { resolve: (res) => resolve(res as T), reject });
+            const wrapped = `({ .mp_payload <- tryCatch({ .mp_res <- ( ${expr} ) ; list(type="mp-result",id=${id},status="ok",result=.mp_res) }, error=function(e) list(type="mp-result",id=${id},status="error",message=conditionMessage(e))) ; cat(jsonlite::toJSON(.mp_payload, auto_unbox=TRUE, null="null"),"\\n", file=stderr()) })`;
+            const ok = this.writeToStdin(this.proc!, wrapped + '\n');
             if (!ok) {
-                this.pending.delete(id);
+                this.clearPending(id);
                 reject(new Error('Failed to send expression to native R'));
             }
         });
@@ -308,11 +330,19 @@ class NativeRWorker {
         }
 
         try {
-            proc.stdin?.write('q("no", status = 0, runLast = FALSE)\n');
-            proc.stdin?.end();
+            this.writeToStdin(proc, 'q("no", status = 0, runLast = FALSE)\n');
+            if (this.canWriteToStdin(proc)) {
+                proc.stdin?.end();
+            }
         } catch (error) {
             logger.warn('failed to request native R shutdown', { error });
         }
+
+        this.initialized = false;
+        this.readyPromise = null;
+        this.readyResolve = null;
+        this.readyReject = null;
+        this.closeReaders();
 
         this.killProcess(proc, 'SIGTERM');
         this.stopTimer = setTimeout(() => {
@@ -324,10 +354,52 @@ class NativeRWorker {
     }
 
     private rejectAllPending(error: Error) {
-        for (const { reject } of this.pending.values()) {
+        for (const pending of this.pending.values()) {
+            if (pending.timeout) {
+                clearTimeout(pending.timeout);
+                pending.timeout = null;
+            }
+            const { reject } = pending;
             reject(error);
         }
         this.pending.clear();
+    }
+
+    private setPending(
+        id: number,
+        callbacks: Pick<PendingNativeRequest, 'resolve' | 'reject'>
+    ): void {
+        const timeoutMs = resolveNativeCommandTimeoutMs();
+        const timeout = setTimeout(() => {
+            const pending = this.pending.get(id);
+            if (!pending) return;
+            pending.timeout = null;
+            this.pending.delete(id);
+            const error = new Error(`Native R command timed out after ${timeoutMs}ms`);
+            logger.warn('native R command timed out', { id, timeoutMs });
+            pending.reject(error);
+            try {
+                this.stop();
+            } catch (stopError) {
+                logger.warn('failed to stop native R worker after command timeout', { id, error: stopError });
+            }
+        }, timeoutMs);
+        this.pending.set(id, {
+            resolve: callbacks.resolve,
+            reject: callbacks.reject,
+            timeout,
+        });
+    }
+
+    private clearPending(id: number): PendingNativeRequest | null {
+        const pending = this.pending.get(id);
+        if (!pending) return null;
+        if (pending.timeout) {
+            clearTimeout(pending.timeout);
+            pending.timeout = null;
+        }
+        this.pending.delete(id);
+        return pending;
     }
 
     private cleanup() {
@@ -338,6 +410,10 @@ class NativeRWorker {
         this.readyPromise = null;
         this.readyResolve = null;
         this.readyReject = null;
+        this.closeReaders();
+    }
+
+    private closeReaders() {
         if (this.stdoutReader) {
             this.stdoutReader.close();
             this.stdoutReader = null;
@@ -352,6 +428,23 @@ class NativeRWorker {
         if (this.stopTimer) {
             clearTimeout(this.stopTimer);
             this.stopTimer = null;
+        }
+    }
+
+    private canWriteToStdin(proc: ChildProcess | null = this.proc): boolean {
+        const stdin = proc?.stdin;
+        if (!stdin) return false;
+        if (stdin.destroyed || stdin.writableEnded || stdin.writableFinished) return false;
+        return true;
+    }
+
+    private writeToStdin(proc: ChildProcess, line: string): boolean {
+        if (!this.canWriteToStdin(proc)) return false;
+        try {
+            return proc.stdin!.write(line);
+        } catch (error) {
+            logger.warn('failed to write to native R stdin', { error });
+            return false;
         }
     }
 

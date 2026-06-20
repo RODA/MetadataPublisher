@@ -86,3 +86,16 @@ test('enables debug output for matching scopes', () => {
     assert.equal(record.scope, 'test:debug');
     assert.deepEqual(record.details, { enabled: true });
 });
+
+test('logging failures do not escape to callers', () => {
+    const originalWarn = console.warn;
+    try {
+        console.warn = () => {
+            throw new Error('write EPIPE');
+        };
+        const logger = createLogger('test:broken-stdio');
+        assert.doesNotThrow(() => logger.warn('late shutdown log'));
+    } finally {
+        console.warn = originalWarn;
+    }
+});

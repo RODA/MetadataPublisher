@@ -15,19 +15,40 @@ export const createCodebookRuntimeActions = (deps: CodebookRuntimeActionsDeps) =
         return metadataRBackend.reconnectBackend(backend);
     };
 
-    const reloadCurrentDatasetIntoBackend = async (backend: Backend): Promise<boolean> => {
+    const reloadCurrentDatasetIntoBackend = async (
+        backend: Backend
+    ): Promise<Types.ReloadLoadedDatasetResult> => {
         const sourcePath = deps.getSourcePath();
-        if (!sourcePath) return false;
+        if (!sourcePath) {
+            return {
+                ok: false,
+                reason: 'missing-source',
+                error: 'No loaded dataset source path is available.',
+            };
+        }
         try {
             await fs.promises.access(sourcePath, fs.constants.R_OK);
-        } catch {
-            return false;
+        } catch (error) {
+            return {
+                ok: false,
+                reason: 'source-unreadable',
+                error: error instanceof Error ? error.message : String(error),
+            };
         }
         try {
             const reloaded = await deps.loadCodebook(backend, sourcePath);
-            return !!reloaded;
-        } catch {
-            return false;
+            if (reloaded) return { ok: true };
+            return {
+                ok: false,
+                reason: 'load-failed',
+                error: 'Loaded dataset reload returned no codebook.',
+            };
+        } catch (error) {
+            return {
+                ok: false,
+                reason: 'load-failed',
+                error: error instanceof Error ? error.message : String(error),
+            };
         }
     };
 

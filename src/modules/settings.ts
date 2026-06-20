@@ -18,15 +18,20 @@ function readStore(): Record<string, unknown> {
   }
 }
 
-function writeStore(obj: Record<string, unknown>) {
+export function writeSettingsFileAtomic(file: string, obj: Record<string, unknown>): void {
+  const tmpPath = `${file}.tmp-${process.pid}-${Math.random().toString(16).slice(2)}`;
   try {
-    const file = storePath();
-    // userData dir should exist, but ensure parent anyway
     fs.mkdirSync(path.dirname(file), { recursive: true });
-    fs.writeFileSync(file, JSON.stringify(obj, null, 2), 'utf8');
-  } catch {
-    // noop: avoid hard-failing app on settings write issues
+    fs.writeFileSync(tmpPath, JSON.stringify(obj, null, 2), 'utf8');
+    fs.renameSync(tmpPath, file);
+  } catch (error) {
+    try { fs.unlinkSync(tmpPath); } catch {}
+    throw error;
   }
+}
+
+function writeStore(obj: Record<string, unknown>) {
+  writeSettingsFileAtomic(storePath(), obj);
 }
 
 export const settings = {

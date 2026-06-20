@@ -77,7 +77,40 @@ export type LoadCodebook = (
         onStage?: (stage: 'loading-ddiwr' | 'loading-file') => void;
     }
 ) => Promise<JsonValue | null>;
+export type LoadCodebookFailureReason =
+    | 'backend-not-ready'
+    | 'host-mount-failed'
+    | 'xml-load-failed'
+    | 'invalid-codebook'
+    | 'foreign-convert-failed'
+    | 'normalize-failed'
+    | 'descriptor-build-failed'
+    | 'load-failed';
+export type LoadCodebookResult =
+    | { ok: true; codebook: JsonValue }
+    | { ok: false; reason: LoadCodebookFailureReason; error: string };
+export type LoadCodebookResultLoader = (
+    backend: Backend,
+    hostFilePath: string,
+    opts?: Parameters<LoadCodebook>[2]
+) => Promise<LoadCodebookResult>;
+export type LoadDDIBundleFailureReason =
+    | 'unsupported-backend'
+    | 'backend-not-ready'
+    | 'bundle-command-failed'
+    | 'invalid-bundle';
+export type LoadDDIBundleResult =
+    | { ok: true; bundle: DDIBundle }
+    | { ok: false; reason: LoadDDIBundleFailureReason; error: string };
 export type LoadDDIBundle = (backend: Backend) => Promise<DDIBundle | null>;
+export type LoadDDIBundleResultLoader = (backend: Backend) => Promise<LoadDDIBundleResult>;
+export type ReloadLoadedDatasetFailureReason =
+    | 'missing-source'
+    | 'source-unreadable'
+    | 'load-failed';
+export type ReloadLoadedDatasetResult =
+    | { ok: true }
+    | { ok: false; reason: ReloadLoadedDatasetFailureReason; error: string };
 export type ListVariableNames = (backend: Backend) => Promise<string[]>;
 export type ListVariableMetadata = (backend: Backend) => Promise<unknown[]>;
 export type GetVariableMetadataBatch = (backend: Backend, names: string[]) => Promise<unknown[]>;

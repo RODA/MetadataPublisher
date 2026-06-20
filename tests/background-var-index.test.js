@@ -85,7 +85,7 @@ test('background variable indexing persists fragments and pauses after eager wor
     });
 
     try {
-        controller.schedule(filePath, 0);
+        const resultPromise = controller.schedule(filePath, 0);
 
         await waitFor(() => currentIndex && currentIndex.vars.size >= 62, 'variable XML index');
         await waitFor(() => persisted.length >= 60, 'eager fragment persistence');
@@ -107,6 +107,45 @@ test('background variable indexing persists fragments and pauses after eager wor
         assert.ok(backendRuns.length > 0);
         assert.ok(backendRuns.every((run) => run.opts && run.opts.returnValue === false));
         assert.ok(backendRuns.some((run) => run.cmd.includes('update_dataset_var_signals_batch')));
+        assert.deepEqual(await resultPromise, {
+            ok: true,
+            status: 'completed',
+            processed: 62,
+            failures: 0,
+        });
+    } finally {
+        controller.abort();
+        await fs.promises.rm(tmp, { recursive: true, force: true });
+    }
+});
+
+test('background indexing converts detached startup failures into job results', async () => {
+    const tmp = await makeTempDir();
+    const filePath = path.join(tmp, 'codebook.xml');
+    await writeCodebook(filePath, 1);
+    const observed = [];
+    const controller = createBackgroundVarIndexController({
+        getBackend: () => { throw new Error('synthetic backend lookup failure'); },
+        setVarXmlIndex: () => {},
+        readFragment,
+        setVarXmlFragment: () => {},
+        persistVarFragmentAndOrder: async () => {},
+        isUserActive: () => false,
+        onResult: (result) => observed.push(result),
+    });
+
+    try {
+        const result = await controller.schedule(filePath, 0);
+        assert.deepEqual(result, {
+            ok: false,
+            status: 'failed',
+            error: 'synthetic backend lookup failure',
+            processed: 0,
+            failures: 0,
+        });
+        assert.deepEqual(controller.getLastResult(), result);
+        assert.deepEqual(await controller.waitForIdle(), result);
+        assert.deepEqual(observed.at(-1), result);
     } finally {
         controller.abort();
         await fs.promises.rm(tmp, { recursive: true, force: true });
@@ -140,6 +179,43 @@ test('background variable indexing abort cancels a delayed schedule', async () =
         controller.abort();
         await new Promise((resolve) => setTimeout(resolve, 150));
         assert.equal(indexSet, false);
+    } finally {
+        controller.abort();
+        await fs.promises.rm(tmp, { recursive: true, force: true });
+    }
+});
+
+test('replacing a delayed background job resolves the old job without clearing the new one', async () => {
+    const tmp = await makeTempDir();
+    const firstPath = path.join(tmp, 'first.xml');
+    const secondPath = path.join(tmp, 'second.xml');
+    await writeCodebook(firstPath, 1);
+    await writeCodebook(secondPath, 1);
+    const controller = createBackgroundVarIndexController({
+        getBackend: () => ({
+            mode: 'nativer',
+            ensureReady: async () => 'ready',
+            run: async () => ({ ok: true }),
+        }),
+        setVarXmlIndex: () => {},
+        readFragment,
+        setVarXmlFragment: () => {},
+        persistVarFragmentAndOrder: async () => {},
+        isUserActive: () => false,
+    });
+
+    try {
+        const replaced = controller.schedule(firstPath, 100);
+        const active = controller.schedule(secondPath, 0);
+
+        assert.deepEqual(await replaced, {
+            ok: true,
+            status: 'aborted',
+            processed: 0,
+            failures: 0,
+        });
+        assert.equal((await active).status, 'completed');
+        assert.equal((await controller.waitForIdle()).status, 'completed');
     } finally {
         controller.abort();
         await fs.promises.rm(tmp, { recursive: true, force: true });

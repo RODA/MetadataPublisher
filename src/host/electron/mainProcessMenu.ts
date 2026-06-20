@@ -3,6 +3,9 @@ import type { Dialog, MenuItemConstructorOptions, MessageBoxSyncOptions } from '
 import { IpcEvent } from '../../transport/ipcRoutes';
 import * as cdb from '../../modules/metadata/codebook';
 import type { AuxiliaryWindowManager } from './mainProcessAuxiliaryWindows';
+import { createLogger } from '../../library/logger';
+
+const logger = createLogger('host:menu');
 
 type SettingsStore = {
     get: (key: string) => unknown;
@@ -57,7 +60,9 @@ export const ensureDefaultTreeLabelMode = (settings: SettingsStore): void => {
     try {
         const v = settings.get('treeLabelMode');
         if (v !== 'name' && v !== 'title' && v !== 'both') settings.set('treeLabelMode', 'both');
-    } catch {}
+    } catch (error) {
+        logger.warn('failed to initialize default tree label mode', { error });
+    }
 };
 
 export const buildMainMenuTemplate = (options: BuildMainMenuTemplateOptions): MenuItemConstructorOptions[] => {
@@ -75,15 +80,25 @@ export const buildMainMenuTemplate = (options: BuildMainMenuTemplateOptions): Me
         t,
     } = options;
 
+    const reportMenuError = (action: string, error: unknown): void => {
+        const message = error instanceof Error ? error.message : String(error);
+        logger.error(`menu action failed: ${action}`, { error });
+        try { dialog.showErrorBox('Metadata Publisher', message); } catch (dialogError) {
+            logger.warn('failed to show menu action error', { action, dialogError });
+        }
+    };
+
     const fileSubmenu: MenuItemConstructorOptions[] = [
         {
             label: t('menu.file.new'),
             accelerator: 'CommandOrControl+N',
             click: async () => {
                 try {
-                    broadcastNewDocument();
                     await codebookActions.newCodebook?.();
-                } catch {}
+                    broadcastNewDocument();
+                } catch (error) {
+                    reportMenuError('new', error);
+                }
             },
         },
         {
@@ -118,34 +133,42 @@ export const buildMainMenuTemplate = (options: BuildMainMenuTemplateOptions): Me
                     }
 
                     cdb.setLoadedCodebook(null);
-                    try { cdb.setLoadedCodebookSourcePath(null); } catch {}
-                    try { cdb.setLoadedCodebookExportHintPath(null); } catch {}
-                    try { cdb.setLoadedCodebookSavePath(null); } catch {}
-                    try { cdb.setLoadedCodebookImportSource('unknown'); } catch {}
-                    try { cdb.setVarXmlIndex(null); } catch {}
-                    try { cdb.setShadowXmlPath(null); } catch {}
-                    try { cdb.clearVarXmlOverrides(); } catch {}
-                    try { cdb.clearVarXmlFragments(); } catch {}
-                    try { cdb.setCodebookDirty(false); } catch {}
+                    cdb.setLoadedCodebookSourcePath(null);
+                    cdb.setLoadedCodebookExportHintPath(null);
+                    cdb.setLoadedCodebookSavePath(null);
+                    cdb.setLoadedCodebookImportSource('unknown');
+                    cdb.setVarXmlIndex(null);
+                    cdb.setShadowXmlPath(null);
+                    cdb.clearVarXmlOverrides();
+                    cdb.clearVarXmlFragments();
+                    cdb.setCodebookDirty(false);
 
                     broadcastNewDocument();
-                } catch {}
+                } catch (error) {
+                    reportMenuError('close', error);
+                }
             },
         },
         {
             label: t('menu.file.load'),
             accelerator: 'CommandOrControl+L',
-            click: async () => { await codebookActions.promptLoadCodebook(); },
+            click: async () => {
+                try { await codebookActions.promptLoadCodebook(); } catch (error) { reportMenuError('load', error); }
+            },
         },
         {
             label: t('menu.file.save'),
             accelerator: 'CommandOrControl+S',
-            click: async () => { await codebookActions.promptSaveDDIXml?.(); },
+            click: async () => {
+                try { await codebookActions.promptSaveDDIXml?.(); } catch (error) { reportMenuError('save', error); }
+            },
         },
         {
             label: t('menu.file.saveas'),
             accelerator: 'CommandOrControl+Shift+S',
-            click: async () => { await codebookActions.promptSaveAsDDIXml?.(); },
+            click: async () => {
+                try { await codebookActions.promptSaveAsDDIXml?.(); } catch (error) { reportMenuError('save-as', error); }
+            },
         },
         { role: 'quit', label: t('menu.quit') },
     ];
@@ -171,14 +194,21 @@ export const buildMainMenuTemplate = (options: BuildMainMenuTemplateOptions): Me
         label: `${languageDisplay[lang] ?? lang}${lang === getLocale() ? ' ✓' : ''}`,
         type: 'normal',
         click: () => {
+            try {
+                settings.set('language', lang);
+            } catch (error) {
+                reportMenuError('language', error);
+                return;
+            }
             setLocale(lang);
-            try { settings.set('language', lang); } catch {}
 
             rebuildApplicationMenu();
 
             BrowserWindow.getAllWindows().forEach((win) => {
                 if (!win.isDestroyed()) {
-                    try { win.webContents.send(IpcEvent.i18nLanguageChanged, lang); } catch {}
+                    try { win.webContents.send(IpcEvent.i18nLanguageChanged, lang); } catch (error) {
+                        logger.warn('failed to broadcast language change', { lang, error });
+                    }
                 }
             });
         },
@@ -192,10 +222,17 @@ export const buildMainMenuTemplate = (options: BuildMainMenuTemplateOptions): Me
     })();
 
     const setMode = (mode: 'name' | 'title' | 'both') => {
-        try { settings.set('treeLabelMode', mode); } catch {}
+        try {
+            settings.set('treeLabelMode', mode);
+        } catch (error) {
+            reportMenuError('tree-label-mode', error);
+            return;
+        }
         BrowserWindow.getAllWindows().forEach((win) => {
             if (!win.isDestroyed()) {
-                try { win.webContents.send(IpcEvent.treeLabelModeChanged, mode); } catch {}
+                try { win.webContents.send(IpcEvent.treeLabelModeChanged, mode); } catch (error) {
+                    logger.warn('failed to broadcast tree label mode', { mode, error });
+                }
             }
         });
         rebuildApplicationMenu();

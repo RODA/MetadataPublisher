@@ -4,6 +4,11 @@ const test = require('node:test');
 const {
     describeVariable,
     describeVariableStats,
+    getVariableMetadataBatch,
+    loadDDIBundle,
+    loadDDIBundleResult,
+    runOrRecoverLoadedDataset,
+    runMetadataCommandOrRecoverLoadedDataset,
     runMetadataCommandOrThrowNoUi,
 } = require('../dist/modules/metadata/runtime/rBackend');
 const {
@@ -159,6 +164,34 @@ test('metadata runtime falls back to legacy expression for old backends', async 
             opts: { returnValue: true },
         },
     ]);
+});
+
+test('metadata batch normalization preserves an absent possible-weight signal', async () => {
+    const backend = {
+        mode: 'nativer',
+        ensureReady: async () => 'ready',
+        runMetadataCommand: async () => ({
+            ok: true,
+            result: {
+                vars: [
+                    { name: 'unknown' },
+                    { name: 'rejected', possible_weight: false },
+                    { name: 'accepted', possible_weight: true },
+                ],
+            },
+        }),
+        run: async () => assert.fail('typed metadata command should be used'),
+    };
+
+    const rows = await getVariableMetadataBatch(
+        backend,
+        ['unknown', 'rejected', 'accepted'],
+        async () => assert.fail('dataset reload should not run')
+    );
+
+    assert.equal(rows[0].possible_weight, undefined);
+    assert.equal(rows[1].possible_weight, false);
+    assert.equal(rows[2].possible_weight, true);
 });
 
 test('serializes variable signal batch update as one escaped JSON payload', async () => {
@@ -392,6 +425,147 @@ test('typed R command helper functions delegate to the protocol serializer', () 
             docState: { selectedPath: [0, 1] },
         })
     );
+});
+
+test('DDI bundle load result reports backend readiness failures', async () => {
+    const result = await loadDDIBundleResult({
+        mode: 'nativer',
+        capabilities: { supportsHostMounts: false, supportsLocalFilesystem: true },
+        ensureReady: async () => 'refused',
+        run: async () => assert.fail('run should not be called when backend is refused'),
+    });
+
+    assert.deepEqual(result, {
+        ok: false,
+        reason: 'backend-not-ready',
+        error: 'Backend is not ready.',
+    });
+});
+
+test('DDI bundle load result reports command failures and invalid payloads', async () => {
+    const commandFailure = await loadDDIBundleResult({
+        mode: 'nativer',
+        capabilities: { supportsHostMounts: false, supportsLocalFilesystem: true },
+        ensureReady: async () => 'ready',
+        runMetadataCommand: async () => ({ ok: false, error: 'synthetic DDI command failure' }),
+        run: async () => assert.fail('legacy run should not be used when typed command exists'),
+    });
+
+    assert.deepEqual(commandFailure, {
+        ok: false,
+        reason: 'bundle-command-failed',
+        error: 'synthetic DDI command failure',
+    });
+
+    const invalidPayload = await loadDDIBundleResult({
+        mode: 'nativer',
+        capabilities: { supportsHostMounts: false, supportsLocalFilesystem: true },
+        ensureReady: async () => 'ready',
+        runMetadataCommand: async () => ({ ok: true, result: { tree: {} } }),
+        run: async () => assert.fail('legacy run should not be used when typed command exists'),
+    });
+
+    assert.deepEqual(invalidPayload, {
+        ok: false,
+        reason: 'invalid-bundle',
+        error: 'Invalid DDI bundle payload.',
+    });
+});
+
+test('DDI bundle compatibility loader preserves null for failures and returns decoded bundles', async () => {
+    const failure = await loadDDIBundle({
+        mode: 'web',
+        capabilities: { supportsHostMounts: false, supportsLocalFilesystem: false },
+        ensureReady: async () => 'ready',
+        run: async () => assert.fail('unsupported backend should not run commands'),
+    });
+    assert.equal(failure, null);
+
+    const bundle = {
+        tree: { name: 'codeBook' },
+        elements: [{ name: 'codeBook' }],
+    };
+    const success = await loadDDIBundle({
+        mode: 'nativer',
+        capabilities: { supportsHostMounts: false, supportsLocalFilesystem: true },
+        ensureReady: async () => 'ready',
+        runMetadataCommand: async () => ({ ok: true, result: bundle }),
+        run: async () => assert.fail('legacy run should not be used when typed command exists'),
+    });
+
+    assert.deepEqual(success, bundle);
+});
+
+test('runtime recovery preserves loaded dataset reload failure reasons', async () => {
+    const backend = {
+        mode: 'nativer',
+        capabilities: { supportsHostMounts: false, supportsLocalFilesystem: true },
+        restart: async () => 'ready',
+        ensureReady: async () => 'ready',
+        run: async () => ({ ok: false, error: 'object "dataset" not found' }),
+    };
+
+    await assert.rejects(
+        runOrRecoverLoadedDataset(
+            backend,
+            'describe_variable("age")',
+            async () => ({
+                ok: false,
+                reason: 'missing-source',
+                error: 'No loaded dataset source path is available.',
+            })
+        ),
+        /loaded-dataset-reload-failed\(missing-source\): No loaded dataset source path is available\./
+    );
+});
+
+test('metadata command recovery preserves loaded dataset reload failure reasons', async () => {
+    const backend = {
+        mode: 'nativer',
+        capabilities: { supportsHostMounts: false, supportsLocalFilesystem: true },
+        restart: async () => 'ready',
+        ensureReady: async () => 'ready',
+        runMetadataCommand: async () => ({ ok: false, error: 'session is not initialized' }),
+        run: async () => assert.fail('legacy run should not be used when typed command exists'),
+    };
+
+    await assert.rejects(
+        runMetadataCommandOrRecoverLoadedDataset(
+            backend,
+            describeVariableRequest('age', null),
+            describeVariableCommand('age', null),
+            async () => ({
+                ok: false,
+                reason: 'source-unreadable',
+                error: 'EACCES: permission denied',
+            })
+        ),
+        /loaded-dataset-reload-failed\(source-unreadable\): EACCES: permission denied/
+    );
+});
+
+test('runtime recovery remains compatible with boolean reloaders', async () => {
+    let calls = 0;
+    const backend = {
+        mode: 'nativer',
+        capabilities: { supportsHostMounts: false, supportsLocalFilesystem: true },
+        restart: async () => 'ready',
+        ensureReady: async () => 'ready',
+        run: async () => {
+            calls += 1;
+            if (calls === 1) return { ok: false, error: 'backend not ready' };
+            return { ok: true, result: { ok: true } };
+        },
+    };
+
+    const result = await runOrRecoverLoadedDataset(
+        backend,
+        'describe_variable("age")',
+        async () => true
+    );
+
+    assert.deepEqual(result, { ok: true });
+    assert.equal(calls, 2);
 });
 
 test('background R signal updates swallow backend failures', async () => {

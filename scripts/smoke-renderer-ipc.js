@@ -1,4 +1,5 @@
-const registerSmokeRendererIpc = function(ipcMain) {
+const registerSmokeRendererIpc = function(ipcMain, options = {}) {
+    const omittedRoutes = new Set(Array.isArray(options.omitRoutes) ? options.omitRoutes : []);
     const handlers = {
         'get-font-scale': 1,
         'get-tree-label-mode': 'both',
@@ -13,11 +14,18 @@ const registerSmokeRendererIpc = function(ipcMain) {
     };
 
     for (const [route, value] of Object.entries(handlers)) {
+        if (omittedRoutes.has(route)) continue;
         ipcMain.handle(route, () => value);
     }
 
     for (const route of ['send-to', 'set-dataset-split', 'set-doc-split', 'set-meta-split']) {
-        ipcMain.on(route, () => {});
+        if (route === 'send-to' && options.forwardSendTo === true) {
+            ipcMain.on(route, (event, _target, channel, ...args) => {
+                event.sender.send(channel, ...args);
+            });
+        } else {
+            ipcMain.on(route, () => {});
+        }
     }
 };
 

@@ -1,6 +1,9 @@
 import { BrowserWindow } from 'electron';
 import type { IpcMain } from 'electron';
 import { IpcEvent, IpcInvoke } from '../../transport/ipcRoutes';
+import { createLogger } from '../../library/logger';
+
+const logger = createLogger('host:ipc:font-scale');
 
 type SettingsStore = {
     get: (key: string) => unknown;
@@ -28,10 +31,12 @@ export const registerFontScaleIpc = (options: RegisterFontScaleIpcOptions): void
 
     ipcMain.handle(IpcInvoke.fontScaleSet, (_event, value: unknown) => {
         const clamped = clampFontScale(value);
-        try { settings.set('fontScale', clamped); } catch {}
+        settings.set('fontScale', clamped);
         BrowserWindow.getAllWindows().forEach((win) => {
             if (!win.isDestroyed()) {
-                try { win.webContents.send(IpcEvent.fontScaleChanged, clamped); } catch {}
+                try { win.webContents.send(IpcEvent.fontScaleChanged, clamped); } catch (error) {
+                    logger.warn('failed to broadcast font scale', { error });
+                }
             }
         });
         return clamped;

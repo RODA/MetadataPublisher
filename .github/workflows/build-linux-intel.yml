@@ -52,6 +52,9 @@ jobs:
       - name: Build Electron app (Linux Intel)
         run: npx electron-builder --linux AppImage deb --x64 --publish never
 
+      - name: Smoke packaged app security
+        run: xvfb-run -a npm run smoke:packaged-security
+
       - name: Rename Linux artifacts
         run: npm run rename:linux
 

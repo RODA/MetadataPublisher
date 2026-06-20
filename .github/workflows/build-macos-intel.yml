@@ -75,6 +75,9 @@ jobs:
           codesign --verify --deep --strict --verbose=2 "$app_path"
           codesign --display --verbose=2 "$app_path"
 
+      - name: Smoke packaged app security
+        run: npm run smoke:packaged-security
+
       - name: Rename macOS artifacts
         run: npm run rename:mac
 

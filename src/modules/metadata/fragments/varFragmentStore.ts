@@ -38,9 +38,10 @@ export const varFragFileName = function(varName: string): string {
 };
 
 const enqueueVarFragWrite = function(task: () => Promise<void>) {
-    varFragWriteQueue = varFragWriteQueue.then(task).catch(() => {});
+    const result = varFragWriteQueue.then(task);
+    varFragWriteQueue = result.catch(() => {});
 
-    return varFragWriteQueue;
+    return result;
 };
 
 export const persistVarFragmentAndOrder = async (
@@ -63,12 +64,12 @@ export const persistVarFragmentAndOrder = async (
         const current = getVarFragmentOrder();
         if (!current.includes(name)) {
             const next = current.concat(name);
-            setVarFragmentOrder(next);
             await fs.promises.writeFile(
                 path.join(dir, 'vars.index.json'),
                 JSON.stringify(next),
                 'utf8'
             );
+            setVarFragmentOrder(next);
         }
     });
 };
@@ -93,9 +94,10 @@ export const setVarFragmentOrderAndPersistVoid = async (
 
     if (!next.length) return;
 
-    setVarFragmentOrder(next);
-
-    if (!dir) return;
+    if (!dir) {
+        setVarFragmentOrder(next);
+        return;
+    }
 
     await enqueueVarFragWrite(async () => {
         await fs.promises.mkdir(dir, {
@@ -106,10 +108,11 @@ export const setVarFragmentOrderAndPersistVoid = async (
             JSON.stringify(next),
             'utf8'
         );
+        setVarFragmentOrder(next);
     });
 };
 
-export const ensureVarFragmentStoreComplete = async (opts?: {
+const ensureVarFragmentStoreCompleteInternal = async (opts?: {
     onProgress?: (done: number, total: number) => void;
 }): Promise<{ ok: true; total: number } | { ok: false; error: string }> => {
     const sourcePath = getLoadedCodebookSourcePath();
@@ -120,6 +123,13 @@ export const ensureVarFragmentStoreComplete = async (opts?: {
         return {
             ok: false,
             error: 'fragment-store-not-ready'
+        };
+    }
+
+    if (index.error) {
+        return {
+            ok: false,
+            error: `source-index-error:${index.error}`
         };
     }
 
@@ -200,16 +210,24 @@ export const ensureVarFragmentStoreComplete = async (opts?: {
         emit();
     }
 
-    try {
-        const names = ordered.map((x) => {
-            return x.name;
-        });
-        await setVarFragmentOrderAndPersistVoid(names);
-    }
-    catch {}
+    const names = ordered.map((x) => {
+        return x.name;
+    });
+    await setVarFragmentOrderAndPersistVoid(names);
 
     return {
         ok: true,
         total
     };
+};
+
+export const ensureVarFragmentStoreComplete = async (opts?: {
+    onProgress?: (done: number, total: number) => void;
+}): Promise<{ ok: true; total: number } | { ok: false; error: string }> => {
+    try {
+        return await ensureVarFragmentStoreCompleteInternal(opts);
+    } catch (error) {
+        const message = error instanceof Error ? error.message : String(error);
+        return { ok: false, error: `fragment-store-write-failed:${message}` };
+    }
 };

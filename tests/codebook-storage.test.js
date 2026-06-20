@@ -65,3 +65,28 @@ test('storage codebook open preserves storage failures and rejects invalid XML',
     });
     assert.deepEqual(invalid, { ok: false, error: 'Invalid codebook.' });
 });
+
+test('storage codebook open preserves typed loader failures', async () => {
+    const result = await openCodebookXmlFromStorage({
+        backend: { mode: 'web' },
+        storage: {
+            kind: 'portal',
+            openReadableFile: async () => ({
+                ok: true,
+                name: 'bad.xml',
+                stream: new ReadableStream(),
+            }),
+        },
+        loadCodebookXmlStream: async () => ({
+            ok: false,
+            reason: 'xml-load-failed',
+            error: 'Synthetic XML parse failure.',
+        }),
+        invalidCodebookMessage: 'Invalid codebook.',
+    });
+
+    assert.deepEqual(result, {
+        ok: false,
+        error: 'Synthetic XML parse failure.',
+    });
+});

@@ -122,40 +122,48 @@ export const rebuildShadowXml = async (params: {
     const rfh = await fs.promises.open(sourcePath, 'r');
     const ws = fs.createWriteStream(tmpPath, { encoding: 'utf8' });
 
+    let completed = false;
     try {
-        let cursor = 0;
-        for (let i = 0; i < entries.length; i += 1) {
-            const e = entries[i];
-            if (e.start < cursor) continue;
+        try {
+            let cursor = 0;
+            for (let i = 0; i < entries.length; i += 1) {
+                const e = entries[i];
+                if (e.start < cursor) continue;
 
-            if (shouldPause()) {
-                await sleepMs(200);
-                i -= 1;
-                continue;
+                if (shouldPause()) {
+                    await sleepMs(200);
+                    i -= 1;
+                    continue;
+                }
+
+                await copyRange(rfh, ws, cursor, e.start);
+
+                const ov = overrides.get(e.name);
+                if (ov && ov.xml) {
+                    const frag0 = prefixXmlFragment(ov.xml, ov.prefix || e.prefix || '');
+                    const indent = await readIndentAtOffset(rfh, e.start);
+                    const frag = normalizeFragmentIndent(frag0, indent);
+                    await writeChunk(ws, frag);
+                } else {
+                    await copyRange(rfh, ws, e.start, e.end);
+                }
+
+                cursor = e.end;
             }
 
-            await copyRange(rfh, ws, cursor, e.start);
-
-            const ov = overrides.get(e.name);
-            if (ov && ov.xml) {
-                const frag0 = prefixXmlFragment(ov.xml, ov.prefix || e.prefix || '');
-                const indent = await readIndentAtOffset(rfh, e.start);
-                const frag = normalizeFragmentIndent(frag0, indent);
-                await writeChunk(ws, frag);
-            } else {
-                await copyRange(rfh, ws, e.start, e.end);
-            }
-
-            cursor = e.end;
+            await copyRange(rfh, ws, cursor, size);
+        } finally {
+            await rfh.close();
+            await new Promise<void>((resolve) => ws.end(() => resolve()));
         }
 
-        await copyRange(rfh, ws, cursor, size);
+        await fs.promises.rename(tmpPath, outPath);
+        completed = true;
     } finally {
-        await rfh.close();
-        await new Promise<void>((resolve) => ws.end(() => resolve()));
+        if (!completed) {
+            try { await fs.promises.unlink(tmpPath); } catch {}
+        }
     }
-
-    await fs.promises.rename(tmpPath, outPath);
 };
 
 type ShadowRebuildControllerDeps = {
@@ -164,13 +172,17 @@ type ShadowRebuildControllerDeps = {
     getIndex: () => VarXmlIndex | null;
     getOverrides: () => Map<string, VarOverride>;
     shouldPause: () => boolean;
+    onResult?: (result: ShadowRebuildResult) => void;
 };
 
-export const createShadowRebuildController = (deps: ShadowRebuildControllerDeps) => {
-    let rebuildInFlight: Promise<void> | null = null;
-    let rebuildPending = false;
+export type ShadowRebuildResult = { ok: true } | { ok: false; error: string };
 
-    const rebuildFromState = async () => {
+export const createShadowRebuildController = (deps: ShadowRebuildControllerDeps) => {
+    let rebuildInFlight: Promise<ShadowRebuildResult> | null = null;
+    let rebuildPending = false;
+    let lastResult: ShadowRebuildResult | null = null;
+
+    const rebuildFromState = async (): Promise<ShadowRebuildResult> => {
         const sourcePath = deps.getSourcePath();
         const shadowPath = deps.getShadowPath();
         const index = deps.getIndex();
@@ -195,21 +207,28 @@ export const createShadowRebuildController = (deps: ShadowRebuildControllerDeps)
 
     const schedule = () => {
         rebuildPending = true;
-        if (rebuildInFlight) return;
+        if (rebuildInFlight) return rebuildInFlight;
         rebuildInFlight = (async () => {
             try {
+                let result: ShadowRebuildResult = { ok: true };
                 while (rebuildPending) {
                     rebuildPending = false;
-                    await rebuildFromState();
+                    result = await rebuildFromState();
+                    lastResult = result;
+                    try { deps.onResult?.(result); } catch {}
                 }
+                return result;
             } finally {
                 rebuildInFlight = null;
             }
         })();
+        return rebuildInFlight;
     };
 
     return {
+        getLastResult: () => lastResult,
         rebuildFromState,
         schedule,
+        waitForIdle: () => rebuildInFlight ?? Promise.resolve(lastResult ?? { ok: true as const }),
     };
 };

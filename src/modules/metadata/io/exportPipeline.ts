@@ -247,6 +247,13 @@ export const prepareBaseExportPath = async function(params: {
     const { sourcePath, shadowPath, isForeignSource, index, overrides } = params;
 
     if (!isForeignSource && shadowPath && index) {
+        if (index.error) {
+            return {
+                ok: false,
+                error: `source-index-error:${index.error}`,
+            };
+        }
+
         try {
             const sourceForRebuild = sourcePath || shadowPath;
             if (!sourceForRebuild) return { ok: false, error: 'missing-source' };

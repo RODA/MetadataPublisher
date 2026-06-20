@@ -1,21 +1,29 @@
 import type { BrowserWindow, IpcMain } from 'electron';
 import { IpcInvoke } from '../../transport/ipcRoutes';
 import * as cdb from '../../modules/metadata/codebook';
+import type { ApplyCodebookMutations } from './codebookCoreIpc';
+import { createLogger } from '../../library/logger';
+
+const logger = createLogger('host:ipc:ddi-insert');
 
 type SafeSend = (win: BrowserWindow | null, channel: string, ...args: any[]) => void;
 
-type ApplyCodebookMutation = (payload: string) => {
-    ok: boolean;
-    reason?: string;
-    error?: unknown;
-};
-
 type RegisterDdiInsertElementIpcOptions = {
     ipcMain: IpcMain;
-    applyCodebookMutation: ApplyCodebookMutation;
+    applyCodebookMutations: ApplyCodebookMutations;
     getMainWindow: () => BrowserWindow | null;
     safeSend: SafeSend;
 };
+
+const errorMessage = (error: unknown): string => String((error as any)?.message ?? error);
+
+const mutationFailure = (result: ReturnType<ApplyCodebookMutations>): { ok: false; reason: 'apply-failed'; error: string } => ({
+    ok: false,
+    reason: 'apply-failed',
+    error: result.error === undefined
+        ? String(result.reason || 'codebook mutation failed')
+        : errorMessage(result.error),
+});
 
 const computeExpandIdx = (book: any, namePath: string[]): number[] | null => {
     try {
@@ -87,9 +95,9 @@ export const registerDdiInsertElementIpc = (options: RegisterDdiInsertElementIpc
         if (existed && !allowExistingFlag) return { ok: false, reason: 'exists' };
 
         try {
+            const mutations: string[] = [];
             if (missingParent) {
-                const resPath = options.applyCodebookMutation(JSON.stringify({ op: 'makePath', xpath: parentXpath }));
-                if (!resPath.ok) return { ok: false, reason: 'apply-failed', error: (resPath as any).error };
+                mutations.push(JSON.stringify({ op: 'makePath', xpath: parentXpath }));
             }
 
             if (!existed) {
@@ -98,8 +106,7 @@ export const registerDdiInsertElementIpc = (options: RegisterDdiInsertElementIpc
                     withNode.attrs = Object.fromEntries(selectedAttrs.map((a) => [a, '']));
                 }
                 if (wantValue) withNode.value = '';
-                const resAdd = options.applyCodebookMutation(JSON.stringify({ op: 'addChildren', xpath: parentXpath, with: withNode }));
-                if (!resAdd.ok) return { ok: false, reason: 'apply-failed', error: (resAdd as any).error };
+                mutations.push(JSON.stringify({ op: 'addChildren', xpath: parentXpath, with: withNode }));
             } else if (allowExistingFlag) {
                 const existingAttrs = (cursor && cursor.attributes && typeof cursor.attributes === 'object')
                     ? cursor.attributes as Record<string, unknown>
@@ -107,24 +114,29 @@ export const registerDdiInsertElementIpc = (options: RegisterDdiInsertElementIpc
                 const attrsToAdd = selectedAttrs.filter((a) => !(a in existingAttrs));
                 if (attrsToAdd.length) {
                     const attrsObj = Object.fromEntries(attrsToAdd.map((a) => [a, '']));
-                    const resAttr = options.applyCodebookMutation(JSON.stringify({ op: 'addAttributes', xpath: elementXpath, attrs: attrsObj }));
-                    if (!resAttr.ok) return { ok: false, reason: 'apply-failed', error: (resAttr as any).error };
+                    mutations.push(JSON.stringify({ op: 'addAttributes', xpath: elementXpath, attrs: attrsObj }));
                 }
                 const hasValue = cursor && 'value' in cursor && (cursor as any).value !== undefined && (cursor as any).value !== null;
                 if (wantValue && !hasValue) {
-                    const resVal = options.applyCodebookMutation(JSON.stringify({ op: 'addContent', xpath: elementXpath, value: '' }));
-                    if (!resVal.ok) return { ok: false, reason: 'apply-failed', error: (resVal as any).error };
+                    mutations.push(JSON.stringify({ op: 'addContent', xpath: elementXpath, value: '' }));
                 }
+            }
+
+            if (mutations.length) {
+                const result = options.applyCodebookMutations(mutations);
+                if (!result.ok) return mutationFailure(result);
             }
 
             try {
                 const updated = cdb.getLoadedCodebook();
                 const expandIdx = computeExpandIdx(updated as any, fullPath);
                 options.safeSend(options.getMainWindow(), 'xmlcodebook', expandIdx ? { book: updated, expandIdx } : { book: updated });
-            } catch {}
+            } catch (error) {
+                logger.warn('failed to broadcast codebook after DDI insertion', { error });
+            }
             return { ok: true };
-        } catch {
-            return { ok: false, reason: 'apply-failed' };
+        } catch (error) {
+            return { ok: false, reason: 'apply-failed', error: errorMessage(error) };
         }
     });
 };

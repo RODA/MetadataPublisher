@@ -212,3 +212,89 @@ test('shadow rebuild controller reports missing state and rebuilds from supplied
         await fs.promises.rm(tmp, { recursive: true, force: true });
     }
 });
+
+test('scheduled shadow rebuilds expose failures and recover on a later schedule', async () => {
+    const tmp = await makeTempDir();
+    const sourcePath = path.join(tmp, 'source.xml');
+    const missingPath = path.join(tmp, 'missing.xml');
+    const shadowPath = path.join(tmp, 'shadow.xml');
+    const sourceXml = '<codeBook><dataDscr><var name="v1"><labl>Original</labl></var></dataDscr></codeBook>';
+    await fs.promises.writeFile(sourcePath, sourceXml, 'utf8');
+    const varStart = sourceXml.indexOf('<var name="v1"');
+    const index = {
+        filePath: sourcePath,
+        xmlns: '',
+        vars: new Map([['v1', {
+            start: varStart,
+            end: sourceXml.indexOf('</var>', varStart) + '</var>'.length,
+            prefix: '',
+        }]]),
+        ready: true,
+        stop: () => {},
+    };
+    let activeSourcePath = missingPath;
+    const observed = [];
+
+    try {
+        const controller = createShadowRebuildController({
+            getSourcePath: () => activeSourcePath,
+            getShadowPath: () => shadowPath,
+            getIndex: () => index,
+            getOverrides: () => new Map(),
+            shouldPause: () => false,
+            onResult: (result) => observed.push(result),
+        });
+
+        const failed = await controller.schedule();
+        assert.equal(failed.ok, false);
+        assert.match(failed.error, /ENOENT/);
+        assert.deepEqual(controller.getLastResult(), failed);
+        assert.deepEqual(await controller.waitForIdle(), failed);
+
+        activeSourcePath = sourcePath;
+        const recovered = await controller.schedule();
+        assert.deepEqual(recovered, { ok: true });
+        assert.deepEqual(controller.getLastResult(), { ok: true });
+        assert.deepEqual(observed, [failed, { ok: true }]);
+        assert.equal(await fs.promises.readFile(shadowPath, 'utf8'), sourceXml);
+    } finally {
+        await fs.promises.rm(tmp, { recursive: true, force: true });
+    }
+});
+
+test('failed shadow rebuilds remove incomplete temporary files', async () => {
+    const tmp = await makeTempDir();
+    const sourcePath = path.join(tmp, 'source.xml');
+    const shadowPath = path.join(tmp, 'shadow.xml');
+    const sourceXml = '<codeBook><dataDscr><var name="v1"><labl>Original</labl></var></dataDscr></codeBook>';
+    await fs.promises.writeFile(sourcePath, sourceXml, 'utf8');
+    const varStart = sourceXml.indexOf('<var name="v1"');
+    const index = {
+        filePath: sourcePath,
+        xmlns: '',
+        vars: new Map([['v1', {
+            start: varStart,
+            end: sourceXml.indexOf('</var>', varStart) + '</var>'.length,
+            prefix: '',
+        }]]),
+        ready: true,
+        stop: () => {},
+    };
+
+    try {
+        await assert.rejects(
+            rebuildShadowXml({
+                sourcePath,
+                outPath: shadowPath,
+                index,
+                overrides: new Map(),
+                shouldPause: () => true,
+                sleepMs: async () => { throw new Error('synthetic rebuild failure'); },
+            }),
+            /synthetic rebuild failure/
+        );
+        await assert.rejects(fs.promises.stat(`${shadowPath}.tmp`), { code: 'ENOENT' });
+    } finally {
+        await fs.promises.rm(tmp, { recursive: true, force: true });
+    }
+});

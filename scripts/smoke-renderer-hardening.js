@@ -1,0 +1,273 @@
+#!/usr/bin/env electron
+const path = require('path');
+const { app, BrowserWindow, ipcMain } = require('electron');
+const { registerSmokeRendererIpc } = require('./smoke-renderer-ipc');
+
+const rootDir = path.resolve(__dirname, '..');
+const names = Array.from({ length: 25 }, (_, index) => {
+    if (index === 19) return 'B8_trstplc';
+    if (index === 20) return 'B9_trstplt';
+    return `V${String(index + 1).padStart(2, '0')}`;
+});
+
+const metadataFor = (name) => ({
+    name,
+    label: name === 'B8_trstplc' ? 'Incredere in politie' : name === 'B9_trstplt' ? 'Incredere in politicieni' : `Label ${name}`,
+    type: 'Numeric',
+    width: 2,
+    decimals: 0,
+    measure: '',
+    possible_weight: name === 'V01',
+});
+
+const wait = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
+let variableNamesMode = 'normal';
+let variableNamesRaceCall = 0;
+let metadataFailureMode = false;
+const fragmentCompletions = [];
+const statsRequests = [];
+
+const waitFor = async (win, expression, description, timeoutMs = 8000) => {
+    const started = Date.now();
+    while (Date.now() - started < timeoutMs) {
+        const value = await win.webContents.executeJavaScript(expression, true);
+        if (value) return value;
+        await wait(50);
+    }
+    const rows = await win.webContents.executeJavaScript(`Array.from(document.querySelectorAll('.vars-table__row')).map((row) => ({
+        name: row.dataset.varName || '',
+        metadataState: row.dataset.metadataState || '',
+        possibleWeightHydrated: row.dataset.possibleWeightHydrated || ''
+    }))`, true).catch(() => []);
+    console.error(`[smoke-renderer-hardening] Live variable rows at timeout: ${JSON.stringify(rows)}`);
+    throw new Error(`Timed out waiting for ${description}.`);
+};
+
+const main = async () => {
+    process.env.NODE_ENV = process.env.NODE_ENV || 'development';
+    await app.whenReady();
+
+    registerSmokeRendererIpc(ipcMain, {
+        forwardSendTo: true,
+        omitRoutes: [
+            'get-variable-names',
+            'get-variable-meta-batch',
+            'get-variable-metadata',
+        ],
+    });
+    ipcMain.handle('get-variable-names', async () => {
+        if (variableNamesMode === 'failure') return ['FAIL_VAR'];
+        if (variableNamesMode !== 'race') return [...names];
+        variableNamesRaceCall += 1;
+        if (variableNamesRaceCall === 1) {
+            await wait(350);
+            return ['OLD_DATASET_VARIABLE'];
+        }
+        return ['NEW_DATASET_VARIABLE'];
+    });
+    ipcMain.handle('get-variable-meta-batch', async (_event, requested) => {
+        await wait(25);
+        if (metadataFailureMode) throw new Error('synthetic metadata failure');
+        return (Array.isArray(requested) ? requested : []).map((name) => metadataFor(String(name)));
+    });
+    ipcMain.handle('get-variable-metadata', () => names.map(metadataFor));
+    ipcMain.handle('prime-variable-fragments-batch', (_event, requested) => ({
+        ok: true,
+        processed: Array.isArray(requested) ? requested : [],
+        remaining: [],
+    }));
+    ipcMain.handle('update-variable-meta', () => ({ ok: false, reason: 'synthetic failure' }));
+    ipcMain.handle('get-variable-categories-from-fragment', () => null);
+    ipcMain.handle('describe-variable-stats', (_event, variableName, weightVariableName) => {
+        statsRequests.push({ variableName: String(variableName || ''), weightVariableName: weightVariableName ?? null });
+        return { possible_weight: false };
+    });
+    ipcMain.handle('get-variable-xml-fragment', async (_event, variableName) => {
+        const name = String(variableName || '');
+        await wait(name === 'B8_trstplc' ? 300 : 20);
+        fragmentCompletions.push(name);
+        return {
+            ok: true,
+            xml: `<var name="${name}" dcml="0"><labl>Documentation ${name}</labl><varFormat type="numeric">F2.0</varFormat></var>`,
+            xmlns: '',
+        };
+    });
+    ipcMain.handle('update-variable-doc-state', () => ({ ok: true }));
+
+    const win = new BrowserWindow({
+        width: 1400,
+        height: 900,
+        show: true,
+        webPreferences: {
+            preload: path.join(rootDir, 'dist/preload/preloadMain.js'),
+            contextIsolation: true,
+            nodeIntegration: false,
+            sandbox: true,
+        },
+    });
+
+    await win.loadFile(path.join(rootDir, 'src/pages/main.html'));
+    await waitFor(win, 'window.metadataPublisherRendererReady === "main"', 'renderer readiness');
+    await wait(500);
+    win.webContents.send('xmlcodebook', { name: 'codeBook', children: [], dataset_missing: false });
+    await waitFor(win, 'document.querySelector(".tree-indicator .tree__disclosure") !== null', 'dataset tree');
+
+    await win.webContents.executeJavaScript(`(() => {
+        document.querySelector('.tree-indicator .tree__disclosure')?.dispatchEvent(new MouseEvent('click', { bubbles: true }));
+        const rows = Array.from(document.querySelectorAll('.tree-ds-children > .tree__item > .tree__row'));
+        rows.find((row) => row.textContent && row.textContent.includes('Variables'))
+            ?.dispatchEvent(new MouseEvent('click', { bubbles: true }));
+        return true;
+    })()`, true);
+    await waitFor(win, 'document.querySelectorAll(".vars-table__row").length === 25', 'variable rows');
+
+    // Clicking before the initial probe deliberately exercises pause-and-reschedule behavior.
+    await win.webContents.executeJavaScript(`(() => {
+        const row = document.querySelector('.vars-table__row[data-var-name="B9_trstplt"]');
+        row?.dispatchEvent(new MouseEvent('click', { bubbles: true }));
+        const body = document.querySelector('.vars-table__body');
+        if (body && row) {
+            body.scrollTop = row.offsetTop;
+            body.dispatchEvent(new Event('scroll', { bubbles: true }));
+        }
+        return true;
+    })()`, true);
+
+    await waitFor(
+        win,
+        `(() => {
+            const row = document.querySelector('.vars-table__row[data-var-name="B9_trstplt"]');
+            const checkbox = row?.querySelector('.vars-table__cell--weight .custom-checkbox');
+            return row?.dataset.possibleWeightHydrated === 'true' && checkbox?.getAttribute('aria-disabled') === 'true';
+        })()`,
+        'B9 weight metadata convergence'
+    );
+
+    await win.webContents.executeJavaScript(`(() => {
+        const row = document.querySelector('.vars-table__row[data-var-name="B9_trstplt"]');
+        const input = row?.querySelector('.vars-table__cell[data-column="label"] input');
+        if (!input) return false;
+        input.value = 'Unsaved synthetic label';
+        input.dispatchEvent(new Event('input', { bubbles: true }));
+        input.dispatchEvent(new Event('change', { bubbles: true }));
+        input.blur();
+        return true;
+    })()`, true);
+
+    await waitFor(
+        win,
+        `document.querySelector('.vars-table__row[data-var-name="B9_trstplt"] .vars-table__cell[data-column="label"] input')?.value === 'Incredere in politicieni'`,
+        'failed label edit rollback'
+    );
+
+    // A slow documentation response for B8 must not overwrite a later B9 selection.
+    await win.webContents.executeJavaScript(`(() => {
+        document.querySelector('.vars-table__row[data-var-name="B8_trstplc"]')
+            ?.dispatchEvent(new MouseEvent('click', { bubbles: true }));
+        document.getElementById('btnBottomDoc')?.dispatchEvent(new MouseEvent('click', { bubbles: true }));
+        return true;
+    })()`, true);
+    await wait(30);
+    await win.webContents.executeJavaScript(`(() => {
+        document.querySelector('.vars-table__row[data-var-name="B9_trstplt"]')
+            ?.dispatchEvent(new MouseEvent('click', { bubbles: true }));
+        return true;
+    })()`, true);
+    const completionStarted = Date.now();
+    while (fragmentCompletions.length < 2 && Date.now() - completionStarted < 2000) await wait(20);
+    if (fragmentCompletions.join(',') !== 'B9_trstplt,B8_trstplc') {
+        throw new Error(`Documentation requests did not complete out of order: ${fragmentCompletions.join(',')}`);
+    }
+    await win.webContents.executeJavaScript(`(() => {
+        document.querySelector('#docTreeArea .tree__item[data-doc-path="0"] > .tree__row')
+            ?.dispatchEvent(new MouseEvent('click', { bubbles: true }));
+        return true;
+    })()`, true);
+    await waitFor(
+        win,
+        `Array.from(document.querySelectorAll('#docMetaTop textarea, #docMetaTop input')).some((el) => el.value === 'Documentation B9_trstplt')`,
+        'rapid documentation selection convergence'
+    );
+
+    // An older dataset's delayed name request must not overwrite the replacement dataset.
+    await win.webContents.executeJavaScript(`(() => {
+        const row = document.querySelector('.vars-table__row[data-var-name="V01"]');
+        row?.querySelector('.vars-table__cell--weight .custom-checkbox')
+            ?.dispatchEvent(new MouseEvent('click', { bubbles: true }));
+        return true;
+    })()`, true);
+    const weightStarted = Date.now();
+    while (!statsRequests.some((request) => request.weightVariableName === 'V01') && Date.now() - weightStarted < 2000) await wait(20);
+    if (!statsRequests.some((request) => request.weightVariableName === 'V01')) {
+        throw new Error('Synthetic weight variable was not selected before dataset replacement.');
+    }
+    variableNamesMode = 'race';
+    variableNamesRaceCall = 0;
+    win.webContents.send('xmlcodebook', { name: 'codeBook', children: [], dataset_missing: false });
+    await wait(30);
+    win.webContents.send('xmlcodebook', { name: 'codeBook', children: [], dataset_missing: false });
+    await waitFor(win, 'document.querySelector(".tree-indicator .tree__disclosure") !== null', 'replacement dataset tree');
+    await win.webContents.executeJavaScript(`(() => {
+        document.querySelector('.tree-indicator .tree__disclosure')?.dispatchEvent(new MouseEvent('click', { bubbles: true }));
+        const rows = Array.from(document.querySelectorAll('.tree-ds-children > .tree__item > .tree__row'));
+        rows.find((row) => row.textContent && row.textContent.includes('Variables'))
+            ?.dispatchEvent(new MouseEvent('click', { bubbles: true }));
+        return true;
+    })()`, true);
+    await waitFor(
+        win,
+        `document.querySelector('.vars-table__row[data-var-name="NEW_DATASET_VARIABLE"]') !== null`,
+        'replacement dataset variables'
+    );
+    await win.webContents.executeJavaScript(`(() => {
+        document.querySelector('.vars-table__row[data-var-name="NEW_DATASET_VARIABLE"]')
+            ?.dispatchEvent(new MouseEvent('click', { bubbles: true }));
+        return true;
+    })()`, true);
+    const newStatsStarted = Date.now();
+    while (!statsRequests.some((request) => request.variableName === 'NEW_DATASET_VARIABLE') && Date.now() - newStatsStarted < 2000) await wait(20);
+    const replacementRequest = [...statsRequests].reverse().find((request) => request.variableName === 'NEW_DATASET_VARIABLE');
+    if (!replacementRequest || replacementRequest.weightVariableName !== null) {
+        throw new Error(`Weight selection leaked into replacement dataset: ${JSON.stringify(replacementRequest)}`);
+    }
+    await wait(450);
+    const staleDatasetVisible = await win.webContents.executeJavaScript(
+        `document.querySelector('.vars-table__row[data-var-name="OLD_DATASET_VARIABLE"]') !== null`,
+        true
+    );
+    if (staleDatasetVisible) throw new Error('Stale dataset metadata replaced the current dataset.');
+
+    // Rejected metadata IPC calls must remain visibly incomplete and surface an error state.
+    variableNamesMode = 'failure';
+    metadataFailureMode = true;
+    win.webContents.send('xmlcodebook', { name: 'codeBook', children: [], dataset_missing: false });
+    await wait(300);
+    await waitFor(win, 'document.querySelector(".tree-indicator .tree__disclosure") !== null', 'failure dataset tree');
+    await win.webContents.executeJavaScript(`(() => {
+        document.querySelector('.tree-indicator .tree__disclosure')?.dispatchEvent(new MouseEvent('click', { bubbles: true }));
+        const rows = Array.from(document.querySelectorAll('.tree-ds-children > .tree__item > .tree__row'));
+        rows.find((row) => row.textContent && row.textContent.includes('Variables'))
+            ?.dispatchEvent(new MouseEvent('click', { bubbles: true }));
+        return true;
+    })()`, true);
+    await waitFor(
+        win,
+        `document.querySelector('.vars-table__row[data-var-name="FAIL_VAR"]')?.dataset.metadataState === 'error'`,
+        'visible metadata failure state'
+    );
+
+    console.log('[smoke-renderer-hardening] Hydration convergence passed.');
+    console.log('[smoke-renderer-hardening] Failed-edit rollback passed.');
+    console.log('[smoke-renderer-hardening] Rapid documentation selection passed.');
+    console.log('[smoke-renderer-hardening] Dataset replacement race passed.');
+    console.log('[smoke-renderer-hardening] IPC metadata failure state passed.');
+    win.close();
+};
+
+main()
+    .catch((error) => {
+        console.error('[smoke-renderer-hardening] Smoke test failed.');
+        console.error(error instanceof Error ? error.stack || error.message : String(error));
+        process.exitCode = 1;
+    })
+    .finally(() => setTimeout(() => app.quit(), 100));

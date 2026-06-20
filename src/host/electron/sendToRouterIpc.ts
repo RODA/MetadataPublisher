@@ -4,6 +4,7 @@ import { IpcEvent, IpcSend } from '../../transport/ipcRoutes';
 import type { JsonValue } from '../../modules/metadata/dditree.types';
 import * as cdb from '../../modules/metadata/codebook';
 import type { AuxiliaryWindowManager } from './mainProcessAuxiliaryWindows';
+import { createLogger } from '../../library/logger';
 
 type SafeSend = (win: BrowserWindow | null, channel: string, ...args: any[]) => void;
 
@@ -18,7 +19,7 @@ type BackendBootGate = {
 
 type CodebookActions = {
     broadcastMonolang: () => void;
-    loadCodebookFile: (filePath: string) => Promise<unknown>;
+    loadCodebookFile: (filePath: string) => Promise<{ ok: boolean; reason?: string; error?: string }>;
     promptLoadCodebook: () => Promise<unknown> | unknown;
 };
 
@@ -37,16 +38,38 @@ type RegisterSendToRouterIpcOptions = {
     windowIds: { [key: string]: number };
 };
 
+const log = createLogger('host:send-to-router');
+
 export const registerSendToRouterIpc = (options: RegisterSendToRouterIpcOptions): void => {
+    const showBootFailure = (error: unknown): void => {
+        const message = error instanceof Error ? error.message : String(error);
+        try { options.safeSend(options.getMainWindow(), 'removeCover'); } catch (sendError) {
+            log.warn('failed to remove backend boot cover', { sendError });
+        }
+        try {
+            options.dialog.showErrorBox(options.t('messages.rerror'), message);
+        } catch (dialogError) {
+            log.warn('failed to show backend boot error', { dialogError, error });
+        }
+    };
+
     options.ipcMain.on(IpcSend.sendTo, async (_event, window, channel, ...args) => {
         const mainWindow = options.getMainWindow();
 
         if (window === 'main') {
             if (channel === 'setLanguage') {
                 const lang = (args[0] || 'en') as string;
+                try {
+                    options.settings.set('language', lang);
+                } catch (error) {
+                    const message = error instanceof Error ? error.message : String(error);
+                    log.error('failed to persist language setting', { lang, error });
+                    try { options.dialog.showErrorBox('Metadata Publisher', message); } catch (dialogError) {
+                        log.warn('failed to show language persistence error', { dialogError });
+                    }
+                    return;
+                }
                 options.setLocale(lang);
-
-                try { options.settings.set('language', lang); } catch {}
 
                 options.rebuildApplicationMenu();
 
@@ -64,11 +87,20 @@ export const registerSendToRouterIpc = (options: RegisterSendToRouterIpcOptions)
                     if (options.backendBoot.isBooting()) {
                         try {
                             options.safeSend(mainWindow, 'addCover', options.t('messages.app.initializing'));
-                        } catch {}
-                        try { await options.backendBoot.ensureBoot(); } catch { return; }
+                        } catch (error) {
+                            log.warn('failed to show backend initialization cover before load', { error });
+                        }
+                        try { await options.backendBoot.ensureBoot(); } catch (error) {
+                            showBootFailure(error);
+                            return;
+                        }
                     }
-                    try { cdb.setLoadedCodebookImportSource('dragdrop'); } catch {}
-                    await options.codebookActions.loadCodebookFile(filePath);
+                    cdb.setLoadedCodebookImportSource('dragdrop');
+                    try {
+                        await options.codebookActions.loadCodebookFile(filePath);
+                    } catch (error) {
+                        showBootFailure(error);
+                    }
                 }
                 return;
             }
@@ -87,10 +119,17 @@ export const registerSendToRouterIpc = (options: RegisterSendToRouterIpcOptions)
                 if (options.backendBoot.isBooting()) {
                     try {
                         options.safeSend(mainWindow, 'addCover', options.t('messages.app.initializing'));
-                    } catch {}
-                    try { await options.backendBoot.ensureBoot(); } catch { return; }
+                    } catch (error) {
+                        log.warn('failed to show backend initialization cover before load dialog', { error });
+                    }
+                    try { await options.backendBoot.ensureBoot(); } catch (error) {
+                        showBootFailure(error);
+                        return;
+                    }
                 }
-                void options.codebookActions.promptLoadCodebook();
+                void Promise.resolve(options.codebookActions.promptLoadCodebook()).catch((error) => {
+                    showBootFailure(error);
+                });
                 return;
             }
 
@@ -122,20 +161,24 @@ export const registerSendToRouterIpc = (options: RegisterSendToRouterIpcOptions)
                                 if (mainWindow && !mainWindow.isDestroyed()) {
                                     mainWindow.webContents.send('xmlcodebook', { book: cdb.getLoadedCodebook() });
                                 }
-                            } catch {}
+                            } catch (error) {
+                                log.warn('failed to restore codebook after monolang cancellation', { error });
+                            }
                             return;
                         }
                         cdb.stripChildXmlLang(nextCodebook);
                     }
 
                     cdb.setLoadedCodebook(nextCodebook);
-                    try { cdb.setCodebookDirty(true); } catch {}
+                    cdb.setCodebookDirty(true);
                     options.codebookActions.broadcastMonolang();
                     try {
                         if (mainWindow && !mainWindow.isDestroyed()) {
                             mainWindow.webContents.send('xmlcodebook', { book: cdb.getLoadedCodebook() });
                         }
-                    } catch {}
+                    } catch (error) {
+                        log.warn('failed to broadcast renderer codebook update', { error });
+                    }
                 }
                 return;
             }
@@ -153,9 +196,13 @@ export const registerSendToRouterIpc = (options: RegisterSendToRouterIpcOptions)
                     title: String(args[1] ?? '')
                 };
                 if (mainWindow) {
-                    void options.dialog.showMessageBox(mainWindow, messageOptions);
+                    void options.dialog.showMessageBox(mainWindow, messageOptions).catch((error) => {
+                        log.warn('failed to show renderer message box', { error });
+                    });
                 } else {
-                    void options.dialog.showMessageBox(messageOptions);
+                    void options.dialog.showMessageBox(messageOptions).catch((error) => {
+                        log.warn('failed to show renderer message box', { error });
+                    });
                 }
                 return;
             }

@@ -37,6 +37,18 @@ type CodebookLoadDeps = {
     timingLog?: TimingLogger;
 };
 
+const loadFailure = (
+    reason: Types.LoadCodebookFailureReason,
+    error: unknown
+): Types.LoadCodebookResult => {
+    const message = error instanceof Error ? error.message : String(error || reason);
+    return {
+        ok: false,
+        reason,
+        error: message || reason,
+    };
+};
+
 const tnow = () => Date.now();
 
 const logTiming = (
@@ -156,12 +168,12 @@ const parseAndLoadEmbeddedDataset = async (
     }
 };
 
-export const loadCodebookWithDeps = async (
+export const loadCodebookResultWithDeps = async (
     backend: Backend,
     hostFilePath: string,
     deps: CodebookLoadDeps,
     opts?: Parameters<Types.LoadCodebook>[2]
-): Promise<JsonValue | null> => {
+): Promise<Types.LoadCodebookResult> => {
     const totalStart = tnow();
     logTiming(deps, 'loadCodebook:start', { backend: backend.mode, hostFilePath });
     const readyStart = tnow();
@@ -169,7 +181,7 @@ export const loadCodebookWithDeps = async (
     logTiming(deps, 'loadCodebook:ensureBackendReady', { ms: tnow() - readyStart, ready });
     if (!ready) {
         logTiming(deps, 'loadCodebook:not-ready', { ms: tnow() - totalStart });
-        return null;
+        return loadFailure('backend-not-ready', 'Backend is not ready.');
     }
 
     try {
@@ -185,7 +197,11 @@ export const loadCodebookWithDeps = async (
             const filename = path.basename(hostFilePath);
             const mountStart = tnow();
             opts?.onStage?.('loading-file');
-            await backend.mount({ what: dirname, where: '/hostfile' });
+            try {
+                await backend.mount({ what: dirname, where: '/hostfile' });
+            } catch (error) {
+                return loadFailure('host-mount-failed', error);
+            }
             filePath = `/hostfile/${filename}`;
             logTiming(deps, 'loadCodebook:mount', { ms: tnow() - mountStart });
         }
@@ -209,23 +225,32 @@ export const loadCodebookWithDeps = async (
         if (isXmlInput) {
             const jsParseStart = tnow();
             opts?.onStage?.('loading-file');
-            const parsed = await parseAndLoadEmbeddedDataset(
-                backend,
-                (options) => parseCodebookXmlJs(hostFilePath, options),
-                deps.timingLog
-            );
+            let parsed: ParsedCodebookXml;
+            try {
+                parsed = await parseAndLoadEmbeddedDataset(
+                    backend,
+                    (options) => parseCodebookXmlJs(hostFilePath, options),
+                    deps.timingLog
+                );
+            } catch (error) {
+                return loadFailure('xml-load-failed', error);
+            }
             parsedFromJs = parsed.tree;
             embeddedB64 = parsed.embeddedB64;
             logTiming(deps, 'loadCodebook:parseCodebookXmlJs', { ms: tnow() - jsParseStart, ok: !!parsedFromJs });
-            if (!parsedFromJs) return null;
+            if (!parsedFromJs) return loadFailure('invalid-codebook', 'The XML did not contain a valid codeBook root.');
         } else {
             opts?.onStage?.('loading-file');
-            await metadataRBackend.runMetadataCommandOrThrowNoUi(
-                backend,
-                convertDatasetRequest(filePath),
-                convertDatasetCommand(filePath),
-                { returnValue: false }
-            );
+            try {
+                await metadataRBackend.runMetadataCommandOrThrowNoUi(
+                    backend,
+                    convertDatasetRequest(filePath),
+                    convertDatasetCommand(filePath),
+                    { returnValue: false }
+                );
+            } catch (error) {
+                return loadFailure('foreign-convert-failed', error);
+            }
         }
 
         if (isXmlInput) {
@@ -241,45 +266,69 @@ export const loadCodebookWithDeps = async (
                 normalized = createMinimalCodebookRoot(deps.getDdiElement);
             } else {
                 const normalizeStart = tnow();
-                normalized = await metadataRBackend.runMetadataCommandOrThrowNoUi(
-                    backend,
-                    normalizeCodebookRequest(),
-                    normalizeCodebookCommand()
-                ) as JsonValue;
+                try {
+                    normalized = await metadataRBackend.runMetadataCommandOrThrowNoUi(
+                        backend,
+                        normalizeCodebookRequest(),
+                        normalizeCodebookCommand()
+                    ) as JsonValue;
+                } catch (error) {
+                    return loadFailure('normalize-failed', error);
+                }
                 logTiming(deps, 'loadCodebook:normalize_codebook', { ms: tnow() - normalizeStart });
             }
         }
 
         if (!isXmlInput && normalized) {
-            const { caseQnty, varQnty } = await readDatasetDimensions(backend, {
-                runCommand: metadataRBackend.runOrThrowNoUi,
-            });
-            normalized = ensureForeignDescriptorsInCodebookTree(normalized, {
-                sourcePath: hostFilePath,
-                caseQnty,
-                varQnty,
-                softwareVersion: deps.appVersion,
-                getDdiElement: deps.getDdiElement,
-            });
+            try {
+                const { caseQnty, varQnty } = await readDatasetDimensions(backend, {
+                    runCommand: metadataRBackend.runOrThrowNoUi,
+                });
+                normalized = ensureForeignDescriptorsInCodebookTree(normalized, {
+                    sourcePath: hostFilePath,
+                    caseQnty,
+                    varQnty,
+                    softwareVersion: deps.appVersion,
+                    getDdiElement: deps.getDdiElement,
+                });
+            } catch (error) {
+                return loadFailure('descriptor-build-failed', error);
+            }
         }
 
         logTiming(deps, 'loadCodebook:done', { ms: tnow() - totalStart });
-        return normalized as JsonValue;
+        if (!normalized) {
+            return loadFailure('invalid-codebook', 'No codebook was produced.');
+        }
+        return {
+            ok: true,
+            codebook: normalized as JsonValue,
+        };
     } catch (err) {
         logTiming(deps, 'loadCodebook:failed', {
             ms: tnow() - totalStart,
             error: err instanceof Error ? err.message : String(err),
         });
-        return null;
+        return loadFailure('load-failed', err);
     }
 };
 
-export const loadCodebookXmlStreamWithDeps = async (
+export const loadCodebookWithDeps = async (
+    backend: Backend,
+    hostFilePath: string,
+    deps: CodebookLoadDeps,
+    opts?: Parameters<Types.LoadCodebook>[2]
+): Promise<JsonValue | null> => {
+    const result = await loadCodebookResultWithDeps(backend, hostFilePath, deps, opts);
+    return result.ok ? result.codebook : null;
+};
+
+export const loadCodebookXmlStreamResultWithDeps = async (
     backend: Backend,
     xmlStream: ReadableStream<Uint8Array | string>,
     deps: CodebookLoadDeps,
     opts?: Parameters<Types.LoadCodebook>[2]
-): Promise<JsonValue | null> => {
+): Promise<Types.LoadCodebookResult> => {
     const totalStart = tnow();
     logTiming(deps, 'loadCodebookXmlStream:start', { backend: backend.mode });
     const readyStart = tnow();
@@ -287,7 +336,7 @@ export const loadCodebookXmlStreamWithDeps = async (
     logTiming(deps, 'loadCodebookXmlStream:ensureBackendReady', { ms: tnow() - readyStart, ready });
     if (!ready) {
         logTiming(deps, 'loadCodebookXmlStream:not-ready', { ms: tnow() - totalStart });
-        return null;
+        return loadFailure('backend-not-ready', 'Backend is not ready.');
     }
 
     try {
@@ -307,17 +356,22 @@ export const loadCodebookXmlStreamWithDeps = async (
         }
 
         const jsParseStart = tnow();
-        const parsed = await parseAndLoadEmbeddedDataset(
-            backend,
-            (options) => parseCodebookXmlJsFromStream(xmlStream, options),
-            deps.timingLog
-        );
+        let parsed: ParsedCodebookXml;
+        try {
+            parsed = await parseAndLoadEmbeddedDataset(
+                backend,
+                (options) => parseCodebookXmlJsFromStream(xmlStream, options),
+                deps.timingLog
+            );
+        } catch (error) {
+            return loadFailure('xml-load-failed', error);
+        }
         const parsedFromJs = parsed.tree;
         logTiming(deps, 'loadCodebookXmlStream:parseCodebookXmlJs', {
             ms: tnow() - jsParseStart,
             ok: !!parsedFromJs,
         });
-        if (!parsedFromJs) return null;
+        if (!parsedFromJs) return loadFailure('invalid-codebook', 'The XML did not contain a valid codeBook root.');
 
         logTiming(deps, 'loadCodebookXmlStream:load_embedded_dataset', {
             found: !(parsedFromJs as any)?.dataset_missing,
@@ -325,12 +379,25 @@ export const loadCodebookXmlStreamWithDeps = async (
         });
 
         logTiming(deps, 'loadCodebookXmlStream:done', { ms: tnow() - totalStart });
-        return parsedFromJs as JsonValue;
+        return {
+            ok: true,
+            codebook: parsedFromJs as JsonValue,
+        };
     } catch (err) {
         logTiming(deps, 'loadCodebookXmlStream:failed', {
             ms: tnow() - totalStart,
             error: err instanceof Error ? err.message : String(err),
         });
-        return null;
+        return loadFailure('load-failed', err);
     }
+};
+
+export const loadCodebookXmlStreamWithDeps = async (
+    backend: Backend,
+    xmlStream: ReadableStream<Uint8Array | string>,
+    deps: CodebookLoadDeps,
+    opts?: Parameters<Types.LoadCodebook>[2]
+): Promise<JsonValue | null> => {
+    const result = await loadCodebookXmlStreamResultWithDeps(backend, xmlStream, deps, opts);
+    return result.ok ? result.codebook : null;
 };

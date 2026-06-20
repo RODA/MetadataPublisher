@@ -1,5 +1,8 @@
 import type { IpcMain } from 'electron';
 import { IpcInvoke, IpcSend } from '../../transport/ipcRoutes';
+import { createLogger } from '../../library/logger';
+
+const logger = createLogger('host:ipc:layout-settings');
 
 type SettingsStore = {
     get: (key: string) => unknown;
@@ -26,7 +29,9 @@ export const registerLayoutSettingsIpc = (options: RegisterLayoutSettingsIpcOpti
                 if (!Number.isNaN(lfTop) && lfTop > 0 && lfTop < 1) topLeft = lfTop;
                 if (!Number.isNaN(tf) && tf > 0 && tf < 1) top = tf;
             }
-        } catch {}
+        } catch (error) {
+            logger.warn('failed to read dataset split settings', { error });
+        }
         return { topLeft, top };
     });
 
@@ -38,7 +43,9 @@ export const registerLayoutSettingsIpc = (options: RegisterLayoutSettingsIpcOpti
             topLeft > 0 && topLeft < 1 && top > 0 && top < 1
         ) {
             topLeft = round3(topLeft); top = round3(top);
-            try { settings.set('dsSplit', { topLeft, top }); } catch {}
+            try { settings.set('dsSplit', { topLeft, top }); } catch (error) {
+                logger.warn('failed to persist dataset split settings', { error });
+            }
         }
     });
 
@@ -52,7 +59,9 @@ export const registerLayoutSettingsIpc = (options: RegisterLayoutSettingsIpcOpti
                 if (!Number.isNaN(t) && t > 0 && t < 1) top = t;
                 if (!Number.isNaN(l) && l > 0 && l < 1) left = l;
             }
-        } catch {}
+        } catch (error) {
+            logger.warn('failed to read metadata split settings', { error });
+        }
         return { top, left };
     });
 
@@ -64,7 +73,9 @@ export const registerLayoutSettingsIpc = (options: RegisterLayoutSettingsIpcOpti
             top > 0 && top < 1 && left > 0 && left < 1
         ) {
             top = round3(top); left = round3(left);
-            try { settings.set('metaSplit', { top, left }); } catch {}
+            try { settings.set('metaSplit', { top, left }); } catch (error) {
+                logger.warn('failed to persist metadata split settings', { error });
+            }
         }
     });
 
@@ -76,7 +87,9 @@ export const registerLayoutSettingsIpc = (options: RegisterLayoutSettingsIpcOpti
                 const l = Number(v.left);
                 if (!Number.isNaN(l) && l > 0 && l < 1) left = l;
             }
-        } catch {}
+        } catch (error) {
+            logger.warn('failed to read documentation split settings', { error });
+        }
         return { left };
     });
 
@@ -84,7 +97,9 @@ export const registerLayoutSettingsIpc = (options: RegisterLayoutSettingsIpcOpti
         let left = Number(leftFrac);
         if (Number.isFinite(left) && left > 0 && left < 1) {
             left = round3(left);
-            try { settings.set('docSplit', { left }); } catch {}
+            try { settings.set('docSplit', { left }); } catch (error) {
+                logger.warn('failed to persist documentation split settings', { error });
+            }
         }
     });
 

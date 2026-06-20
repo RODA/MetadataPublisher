@@ -388,18 +388,23 @@ export const isSupportedFile: Types.IsSupportedFile = (filePath, extensions) => 
 };
 
 export const ensureDropDir: Types.EnsureDropDir = async (dir) => {
-    try {
-        await fs.promises.mkdir(dir, { recursive: true });
-    } catch {}
+    await fs.promises.mkdir(dir, { recursive: true });
 }
 
 export const writeDroppedFile: Types.WriteDroppedFile = async (dir, filename, data) => {
     await ensureDropDir(dir);
     const cleanName = sanitizeFilename(filename) || 'dropped-file';
-    const dropPath = path.join(dir, cleanName);
-    // Overwrite any previous temp file with the same name
-    await fs.promises.writeFile(dropPath, data);
-    return dropPath;
+    for (let attempt = 0; attempt < 3; attempt += 1) {
+        const token = `${Date.now()}-${process.pid}-${Math.random().toString(16).slice(2)}`;
+        const dropPath = path.join(dir, `${token}-${cleanName}`);
+        try {
+            await fs.promises.writeFile(dropPath, data, { flag: 'wx' });
+            return dropPath;
+        } catch (error) {
+            if ((error as NodeJS.ErrnoException)?.code !== 'EEXIST' || attempt === 2) throw error;
+        }
+    }
+    throw new Error('drop-write-failed');
 };
 
 export const writeDiagnosticFile: Types.WriteDiagnosticFile = async (dir, filename, text) => {

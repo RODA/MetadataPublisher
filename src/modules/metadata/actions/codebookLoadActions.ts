@@ -1,3 +1,4 @@
+import * as fs from 'fs';
 import * as path from 'path';
 
 import { i18n } from '../../../i18n';
@@ -34,6 +35,7 @@ type CodebookLoadActionsDeps = {
     getWindow: () => hostView.CodebookHostWindow | null;
     dropTempDir: string;
     loadCodebook: Types.LoadCodebook;
+    loadCodebookResult?: Types.LoadCodebookResultLoader;
     reconnectBackend: (backend: ReturnType<typeof getBackend>) => Promise<boolean>;
     runOrRecoverLoadedDataset: (
         backend: ReturnType<typeof getBackend>,
@@ -52,8 +54,28 @@ type CodebookLoadActionsDeps = {
     now: () => number;
 };
 
+export type LoadCodebookFileActionResult =
+    | { ok: true }
+    | { ok: false; reason: string; error: string };
+
+const isLoadedResult = (
+    result: Types.LoadCodebookResult | null
+): result is Extract<Types.LoadCodebookResult, { ok: true }> => {
+    return !!result && result.ok;
+};
+
+const shouldRetryLoadResult = (
+    result: Types.LoadCodebookResult | null
+): boolean => {
+    if (!result) return true;
+    if (result.ok) return false;
+    return result.reason === 'backend-not-ready' ||
+        result.reason === 'foreign-convert-failed' ||
+        result.reason === 'xml-load-failed';
+};
+
 export const createCodebookLoadActions = (deps: CodebookLoadActionsDeps) => {
-    const loadCodebookFile = async (hostFilePath: string) => {
+    const loadCodebookFile = async (hostFilePath: string): Promise<LoadCodebookFileActionResult> => {
         const totalStart = deps.now();
         deps.timingLog('loadCodebookFile:start', { hostFilePath });
         if (!utils.isSupportedFile(hostFilePath, SUPPORTED_CODEBOOK_EXTENSIONS)) {
@@ -62,7 +84,7 @@ export const createCodebookLoadActions = (deps: CodebookLoadActionsDeps) => {
                 i18n.t('messages.load.unsupported')
             );
             deps.timingLog('loadCodebookFile:unsupported', { ms: deps.now() - totalStart });
-            return;
+            return { ok: false, reason: 'unsupported-file', error: i18n.t('messages.load.unsupported') };
         }
 
         const backend = getBackend();
@@ -81,11 +103,12 @@ export const createCodebookLoadActions = (deps: CodebookLoadActionsDeps) => {
             }
         }
 
+        let failedStableCopyPath: string | null = null;
         try {
             // If the caller might delete the file (ex. drop temp dir), create a durable copy and treat it as source.
             let stableSourcePath = hostFilePath;
+            const copyStart = deps.now();
             try {
-                const copyStart = deps.now();
                 const stableImport = await createStableImportSource({
                     hostFilePath,
                     dropTempDir: deps.dropTempDir,
@@ -93,38 +116,77 @@ export const createCodebookLoadActions = (deps: CodebookLoadActionsDeps) => {
                 });
                 stableSourcePath = stableImport.stableSourcePath;
                 if (stableImport.copied) {
+                    failedStableCopyPath = stableSourcePath;
                     deps.timingLog('loadCodebookFile:stable-copy', { ms: deps.now() - copyStart });
                 }
-            } catch {
-                stableSourcePath = hostFilePath;
+            } catch (error) {
+                const message = error instanceof Error ? error.message : String(error);
+                hostDialogs.showErrorBox(i18n.t('messages.load.failed'), message);
+                deps.timingLog('loadCodebookFile:stable-copy-failed', {
+                    ms: deps.now() - copyStart,
+                    error: message,
+                });
+                return { ok: false, reason: 'stable-import-copy-failed', error: message };
             }
 
             const effectiveLoadPath = stableSourcePath;
 
-            const loadOnce = async () => deps.loadCodebook(backend, effectiveLoadPath, {
-                onStage: () => {
-                    if (!win || win.isDestroyed()) return;
-                    try {
-                        const fname = path.basename(effectiveLoadPath || '');
-                        const msg = fname ? `${i18n.t('page.main.loader')} ${fname}` : i18n.t('page.main.loader');
-                        hostView.sendCover(win, msg);
-                    } catch {}
-                },
-            });
-            const codebook = await loadWithReconnectRetry({
+            const loadOnce = async (): Promise<Types.LoadCodebookResult> => {
+                if (deps.loadCodebookResult) {
+                    return deps.loadCodebookResult(backend, effectiveLoadPath, {
+                        onStage: () => {
+                            if (!win || win.isDestroyed()) return;
+                            try {
+                                const fname = path.basename(effectiveLoadPath || '');
+                                const msg = fname ? `${i18n.t('page.main.loader')} ${fname}` : i18n.t('page.main.loader');
+                                hostView.sendCover(win, msg);
+                            } catch {}
+                        },
+                    });
+                }
+
+                const codebook = await deps.loadCodebook(backend, effectiveLoadPath, {
+                    onStage: () => {
+                        if (!win || win.isDestroyed()) return;
+                        try {
+                            const fname = path.basename(effectiveLoadPath || '');
+                            const msg = fname ? `${i18n.t('page.main.loader')} ${fname}` : i18n.t('page.main.loader');
+                            hostView.sendCover(win, msg);
+                        } catch {}
+                    },
+                });
+                return codebook
+                    ? { ok: true, codebook }
+                    : { ok: false, reason: 'load-failed', error: i18n.t('messages.native.connectionLost') };
+            };
+            const loadResult = await loadWithReconnectRetry({
                 loadOnce,
+                isLoaded: isLoadedResult,
+                shouldRetry: shouldRetryLoadResult,
                 reconnect: () => deps.reconnectBackend(backend),
                 onReconnect: () => hostView.sendCover(win, i18n.t('messages.native.reconnecting')),
                 timingLog: deps.timingLog,
                 now: deps.now,
             });
+            const result = loadResult || {
+                ok: false as const,
+                reason: 'load-failed' as const,
+                error: i18n.t('messages.native.connectionLost'),
+            };
+            const codebook = result.ok ? result.codebook : null;
             if (!codebook) {
-                hostDialogs.showErrorBox(i18n.t('messages.load.failed'), i18n.t('messages.native.connectionLost'));
-                deps.timingLog('loadCodebookFile:no-codebook', { ms: deps.now() - totalStart });
-                return;
+                const reason = result.ok ? 'load-failed' : result.reason;
+                const error = result.ok ? i18n.t('messages.native.connectionLost') : result.error;
+                hostDialogs.showErrorBox(i18n.t('messages.load.failed'), error);
+                deps.timingLog('loadCodebookFile:no-codebook', {
+                    ms: deps.now() - totalStart,
+                    reason,
+                    error,
+                });
+                return { ok: false, reason, error };
             }
             const shadowStart = deps.now();
-            await commitLoadedCodebookSession({
+            const committed = await commitLoadedCodebookSession({
                 codebook,
                 effectiveLoadPath,
                 stableSourcePath,
@@ -143,6 +205,15 @@ export const createCodebookLoadActions = (deps: CodebookLoadActionsDeps) => {
                 setVarFragmentStoreDir,
                 setVarFragmentOrder,
             });
+            if (!committed.ok) {
+                hostDialogs.showErrorBox(i18n.t('messages.load.failed'), committed.error);
+                deps.timingLog('loadCodebookFile:session-commit-failed', {
+                    ms: deps.now() - shadowStart,
+                    error: committed.error,
+                });
+                return { ok: false, reason: 'session-commit-failed', error: committed.error };
+            }
+            failedStableCopyPath = null;
             deps.timingLog('loadCodebookFile:shadow-copy', { ms: deps.now() - shadowStart });
             schedulePostLoadMetadataWork({
                 effectiveLoadPath,
@@ -152,7 +223,11 @@ export const createCodebookLoadActions = (deps: CodebookLoadActionsDeps) => {
             deps.broadcastMonolang();
             hostView.broadcastLoadedCodebook(getLoadedCodebook());
             deps.timingLog('loadCodebookFile:done', { ms: deps.now() - totalStart });
+            return { ok: true };
         } finally {
+            if (failedStableCopyPath) {
+                try { await fs.promises.unlink(failedStableCopyPath); } catch {}
+            }
             hostView.removeCover(win);
         }
     };

@@ -19,6 +19,7 @@ export type VarXmlEntry = {
 
 export type VarXmlIndexLike = {
     vars: Map<string, VarXmlEntry>;
+    error?: string;
 };
 
 export type VarXmlOverrideLike = {
@@ -57,6 +58,10 @@ export const buildIndexedDataDscrRows = async (opts: {
     persistVarFragmentAndOrder: (name: string, xml: string) => Promise<void>;
     setVarFragmentOrderAndPersist: (order: string[]) => Promise<void>;
 }): Promise<{ ok: true; rows: DataDscrExportRow[] } | { ok: false; error: string }> => {
+    if (opts.index.error) {
+        return { ok: false, error: `source-index-error:${opts.index.error}` };
+    }
+
     const ordered = Array.from(opts.index.vars.entries())
         .map(([name, e]) => ({ name, entry: e }))
         .sort((a, b) => a.entry.start - b.entry.start);

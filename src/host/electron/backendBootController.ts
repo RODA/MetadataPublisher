@@ -65,11 +65,11 @@ export const createBackendBootController = (
                 if (init !== 'ready') {
                     throw new Error('Backend not ready');
                 }
-                const bundle = await cdbact.loadDDIBundle(backend);
-                if (!bundle) {
-                    throw new Error('Failed to load DDI bundle');
+                const bundleResult = await cdbact.loadDDIBundleResult(backend);
+                if (!bundleResult.ok) {
+                    throw new Error(`DDI bundle load failed (${bundleResult.reason}): ${bundleResult.error}`);
                 }
-                return bundle;
+                return bundleResult.bundle;
             });
 
             const isBundle = !!payload && typeof payload === 'object' && ('tree' in (payload as any)) && ('elements' in (payload as any));
@@ -87,6 +87,7 @@ export const createBackendBootController = (
             broadcastDDIBundleParts();
         } catch (error) {
             log.warn('backend boot initialization failed', { error });
+            throw error;
         } finally {
             booting = false;
             options.rebuildApplicationMenu();
@@ -122,7 +123,7 @@ export const createBackendBootController = (
         uiReady = true;
 
         if (!backendInitStarted) {
-            void ensureBoot();
+            void ensureBoot().catch(() => {});
         }
 
         if (pendingBootComplete || !booting) {

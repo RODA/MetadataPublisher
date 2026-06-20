@@ -22,6 +22,8 @@ import * as hostView from '../../../host/electron/codebookHostView';
 type CodebookSaveActionsDeps = {
     getWindow: () => hostView.CodebookHostWindow | null;
     exportDdiXmlToPath: (backend: ReturnType<typeof getBackend>, outPath: string) => Promise<{ ok: boolean; error?: string }>;
+    flushActiveRendererEdit?: typeof hostView.flushActiveRendererEdit;
+    showErrorBox?: typeof hostDialogs.showErrorBox;
 };
 
 export const createCodebookSaveActions = (deps: CodebookSaveActionsDeps) => {
@@ -31,8 +33,12 @@ export const createCodebookSaveActions = (deps: CodebookSaveActionsDeps) => {
         // Commit any in-progress inline edit before export (change+blur), so
         // Documentation/Variables drafts are materialized to backend state.
         try {
-            await hostView.flushActiveRendererEdit(win);
-        } catch {}
+            await (deps.flushActiveRendererEdit ?? hostView.flushActiveRendererEdit)(win);
+        } catch (error) {
+            const message = error instanceof Error ? error.message : String(error);
+            (deps.showErrorBox ?? hostDialogs.showErrorBox)(i18n.t('messages.export.failed'), message);
+            return false;
+        }
         try {
             try {
                 const fname = path.basename(filePath || '');
@@ -58,13 +64,13 @@ export const createCodebookSaveActions = (deps: CodebookSaveActionsDeps) => {
                 noCodebookMessage: i18n.t('messages.export.nocodebook'),
             });
             if (!res.ok) {
-                hostDialogs.showErrorBox(i18n.t('messages.export.failed'), res.error);
+                (deps.showErrorBox ?? hostDialogs.showErrorBox)(i18n.t('messages.export.failed'), res.error);
                 return false;
             }
             return true;
         } catch (err) {
             const msg = err instanceof Error ? err.message : String(err);
-            hostDialogs.showErrorBox(i18n.t('messages.export.failed'), msg);
+            (deps.showErrorBox ?? hostDialogs.showErrorBox)(i18n.t('messages.export.failed'), msg);
             return false;
         } finally {
             hostView.removeCover(win);
@@ -98,6 +104,7 @@ export const createCodebookSaveActions = (deps: CodebookSaveActionsDeps) => {
     };
 
     return {
+        saveDdiXmlToPath: doSaveToPath,
         promptSaveAsDDIXml,
         promptSaveDDIXml,
     };
