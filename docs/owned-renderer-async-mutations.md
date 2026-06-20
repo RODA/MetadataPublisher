@@ -25,8 +25,8 @@ mutation must be used for any follow-up request.
 - [x] `labels.ts`: debounced category persistence and rollback messaging.
 - [x] `tree/ariaTree.ts`: variable metadata edits, optimistic sibling-panel
   patches, reorder persistence, hydration and one-shot metadata reads.
-- [ ] `stats.ts`: category fast path and statistics loads use nonce checks and are
-  read/load tasks rather than mutations.
+- [x] `stats.ts`: category fast path and statistics loads use owned read/load
+  tasks with separate full-details and stats-result ownership.
 
 The Preact view layer does not own these contracts. Components emit typed
 callbacks; controller/domain code executes owned work and publishes accepted
