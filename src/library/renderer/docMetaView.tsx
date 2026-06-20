@@ -145,7 +145,7 @@ export const DocMetaAttributeSelect = ({
     title={disabled ? disabledTitle : undefined}
     onChange={(event) => onChange(event.currentTarget.value)}
   >
-    {values.map((option) => <option value={option}>{option}</option>)}
+    {values.map((option) => <option key={option} value={option}>{option}</option>)}
   </select>
 );
 
@@ -227,6 +227,41 @@ export const DocMetaAttributeToggle = ({
     >
       {name}
     </span>
+  </Fragment>
+);
+
+export type DocMetaReadOnlyNoticeProps = {
+  text: string;
+};
+
+export const DocMetaReadOnlyNotice = ({ text }: DocMetaReadOnlyNoticeProps) => (
+  <div class="meta-leaf-description" data-doc-meta-read-only-view="preact">{text}</div>
+);
+
+export type DocMetaExamplesProps = {
+  title: string;
+  examples: string[];
+  emptyText: string;
+};
+
+export const DocMetaExamples = ({
+  title,
+  examples,
+  emptyText,
+}: DocMetaExamplesProps) => (
+  <Fragment>
+    <div
+      class="meta-leaf-section-title"
+      style={{ marginTop: '10px' }}
+      data-doc-meta-examples-view="preact"
+    >
+      {title}
+    </div>
+    {examples.length
+      ? examples.map((example, index) => (
+        <pre key={`${index}:${example}`} class="meta-leaf-spec-example">{example}</pre>
+      ))
+      : <div class="meta-leaf-description">{emptyText}</div>}
   </Fragment>
 );
 

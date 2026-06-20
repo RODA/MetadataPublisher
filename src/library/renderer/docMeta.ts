@@ -38,6 +38,8 @@ import {
   DocMetaContentEditor,
   DocMetaContentToggle,
   DocMetaDescription,
+  DocMetaExamples,
+  DocMetaReadOnlyNotice,
   mountDocMetaRegion,
 } from './docMetaView';
 import { h } from 'preact';
@@ -489,7 +491,6 @@ export const renderDocMeta: RenderDocMeta = (elementName) => {
         const v = String(value ?? '');
         if (!node) return;
         if (!node.mp) node.mp = {};
-        node.mp.text = v;
 
         const preferAdd = node.mp?.hasTextNode === false || !node.mp?.content;
         if (preferAdd) {
@@ -498,6 +499,7 @@ export const renderDocMeta: RenderDocMeta = (elementName) => {
           if (r && typeof r === 'object' && (r as any).ok === true) {
             node.mp.content = true;
             node.mp.hasTextNode = true;
+            node.mp.text = v;
             refreshSelectedTreeLabel(node, pathForLabel || null);
           }
           return;
@@ -508,6 +510,7 @@ export const renderDocMeta: RenderDocMeta = (elementName) => {
         if (r1 && typeof r1 === 'object' && (r1 as any).ok === true) {
           node.mp.content = true;
           node.mp.hasTextNode = true;
+          node.mp.text = v;
           refreshSelectedTreeLabel(node, pathForLabel || null);
           return;
         }
@@ -518,6 +521,7 @@ export const renderDocMeta: RenderDocMeta = (elementName) => {
           if (r2 && typeof r2 === 'object' && (r2 as any).ok === true) {
             node.mp.content = true;
             node.mp.hasTextNode = true;
+            node.mp.text = v;
             refreshSelectedTreeLabel(node, pathForLabel || null);
           }
         }
@@ -537,9 +541,12 @@ export const renderDocMeta: RenderDocMeta = (elementName) => {
 
       if (!docState.hasContent || !v) {
         if (node?.mp?.content) {
-          void applyCmd({ op: 'removeContent', xpath: xp });
-          node.mp.content = false;
-          node.mp.hasTextNode = false;
+          const result = await applyCmd({ op: 'removeContent', xpath: xp });
+          if (owner.signal.aborted) return;
+          if (result && typeof result === 'object' && (result as any).ok === true) {
+            node.mp.content = false;
+            node.mp.hasTextNode = false;
+          }
         }
         persistUiState();
         return;
@@ -557,11 +564,14 @@ export const renderDocMeta: RenderDocMeta = (elementName) => {
           refreshSelectedTreeLabel(node, editorIdxPath);
         }
       } else if (!node.mp?.content) {
-        void applyCmd({ op: 'addContent', xpath: xp, value: v });
-        node.mp.content = true;
-        node.mp.hasTextNode = true;
-        node.mp.text = v;
-        refreshSelectedTreeLabel(node, editorIdxPath);
+        const result = await applyCmd({ op: 'addContent', xpath: xp, value: v });
+        if (owner.signal.aborted) return;
+        if (result && typeof result === 'object' && (result as any).ok === true) {
+          node.mp.content = true;
+          node.mp.hasTextNode = true;
+          node.mp.text = v;
+          refreshSelectedTreeLabel(node, editorIdxPath);
+        }
       } else {
         void applyContentSafely(xp, v, node, editorIdxPath);
       }
@@ -1018,9 +1028,25 @@ export const renderDocMeta: RenderDocMeta = (elementName) => {
             if (xp) {
               const loc = getDocLocationByPath(getCurrentDocTreeRoot(), getDocSelectedPath());
               const node: any = loc?.node;
-              if (node?.mp?.attrs && node.mp.attrs[attr.name]) {
-                void applyCmd({ op: 'removeAttributes', xpath: xp, attrs: [attr.name] });
-                node.mp.attrs[attr.name] = false;
+              const normalizedName = normalizeAttrName(attr.name);
+              const presentInFlags = Object.entries(node?.mp?.attrs || {}).some(
+                ([name, enabled]) => Boolean(enabled) && normalizeAttrName(name) === normalizedName,
+              );
+              const presentInValues = Object.keys(node?.mp?.attrValues || {}).some(
+                (name) => normalizeAttrName(name) === normalizedName,
+              );
+              if (presentInFlags || presentInValues) {
+                void (async () => {
+                  const result = await applyCmd({ op: 'removeAttributes', xpath: xp, attrs: [attr.name] });
+                  if (owner.signal.aborted) return;
+                  if (!result || typeof result !== 'object' || (result as any).ok !== true) return;
+                  for (const name of Object.keys(node?.mp?.attrs || {})) {
+                    if (normalizeAttrName(name) === normalizedName) node.mp.attrs[name] = false;
+                  }
+                  for (const name of Object.keys(node?.mp?.attrValues || {})) {
+                    if (normalizeAttrName(name) === normalizedName) delete node.mp.attrValues[name];
+                  }
+                })();
               }
             }
           } catch {}
@@ -1055,12 +1081,18 @@ export const renderDocMeta: RenderDocMeta = (elementName) => {
   };
 
   if (isComputedContentReadOnly) {
-    const ro = document.createElement('div');
-    ro.className = 'meta-leaf-description';
-    ro.textContent = isElementFullyReadOnly
-      ? 'Read-only element: this element is computed from the dataset.'
-      : 'Read-only content: this element is computed from the dataset (attributes remain editable).';
-    rightEl.appendChild(ro);
+    const readOnlyHost = document.createElement('div');
+    readOnlyHost.style.display = 'contents';
+    rightEl.appendChild(readOnlyHost);
+    mountDocMetaRegion(
+      owner,
+      readOnlyHost,
+      h(DocMetaReadOnlyNotice, {
+        text: isElementFullyReadOnly
+          ? 'Read-only element: this element is computed from the dataset.'
+          : 'Read-only content: this element is computed from the dataset (attributes remain editable).',
+      }),
+    );
   }
 
   // Content toggle (like meta-leaf-bottom-right – drives top editor)
@@ -1117,27 +1149,21 @@ export const renderDocMeta: RenderDocMeta = (elementName) => {
   });
 
   // Examples (mirror meta-leaf-bottom-right)
-  const examplesTitle = document.createElement('div');
-  examplesTitle.className = 'meta-leaf-section-title';
-  examplesTitle.style.marginTop = '10px';
-  examplesTitle.textContent = i18n.t('picker.scope.examples', undefined, I18N_BASE);
-  rightEl.appendChild(examplesTitle);
   const examples = elementMeta && Array.isArray((elementMeta as any).examples)
     ? (elementMeta as any).examples as string[]
     : [];
-  if (!examples.length) {
-    const none = document.createElement('div');
-    none.className = 'meta-leaf-description';
-    none.textContent = i18n.t('picker.noExamples', undefined, I18N_BASE);
-    rightEl.appendChild(none);
-  } else {
-    examples.forEach((ex) => {
-      const pre = document.createElement('pre');
-      pre.className = 'meta-leaf-spec-example';
-      pre.textContent = prettyXmlExample(ex);
-      rightEl.appendChild(pre);
-    });
-  }
+  const examplesHost = document.createElement('div');
+  examplesHost.style.display = 'contents';
+  rightEl.appendChild(examplesHost);
+  mountDocMetaRegion(
+    owner,
+    examplesHost,
+    h(DocMetaExamples, {
+      title: i18n.t('picker.scope.examples', undefined, I18N_BASE),
+      examples: examples.map((example) => prettyXmlExample(example)),
+      emptyText: i18n.t('picker.noExamples', undefined, I18N_BASE),
+    }),
+  );
 
   // Initial render (no content editor until toggled on)
   renderTopContent();

@@ -28,6 +28,8 @@ let docCommandFailureMode = false;
 const fragmentCompletions = [];
 const statsRequests = [];
 const docCommands = [];
+const docCommandCompletions = [];
+const metadataUpdates = [];
 
 const waitFor = async (win, expression, description, timeoutMs = 8000) => {
     const started = Date.now();
@@ -78,7 +80,10 @@ const main = async () => {
         processed: Array.isArray(requested) ? requested : [],
         remaining: [],
     }));
-    ipcMain.handle('update-variable-meta', () => ({ ok: false, reason: 'synthetic failure' }));
+    ipcMain.handle('update-variable-meta', (_event, variableName, patch) => {
+        metadataUpdates.push({ variableName: String(variableName || ''), patch });
+        return { ok: false, reason: 'synthetic failure' };
+    });
     ipcMain.handle('get-variable-categories-from-fragment', () => null);
     ipcMain.handle('describe-variable-stats', (_event, variableName, weightVariableName) => {
         statsRequests.push({ variableName: String(variableName || ''), weightVariableName: weightVariableName ?? null });
@@ -95,12 +100,15 @@ const main = async () => {
         };
     });
     ipcMain.handle('update-variable-doc-state', () => ({ ok: true }));
-    ipcMain.handle('apply-variable-doc-command', (_event, variableName, payload) => {
+    ipcMain.handle('apply-variable-doc-command', async (_event, variableName, payload) => {
         const command = JSON.parse(String(payload || '{}'));
         docCommands.push({ variableName: String(variableName || ''), command });
-        return docCommandFailureMode
+        if (command.value === 'Delayed stale edit') await wait(200);
+        const result = docCommandFailureMode
             ? { ok: false, reason: 'synthetic documentation command failure' }
             : { ok: true };
+        docCommandCompletions.push({ variableName: String(variableName || ''), command });
+        return result;
     });
 
     const win = new BrowserWindow({
@@ -223,6 +231,11 @@ const main = async () => {
     ))) {
         throw new Error(`Preact content edit did not reach the backend: ${JSON.stringify(docCommands)}`);
     }
+    await waitFor(
+        win,
+        `document.querySelector('#docTreeArea .tree__item[data-doc-path="0"] > .tree__row .tree__label-text')?.textContent?.includes('Updated documentation label') === true`,
+        'Preact documentation tree-label synchronization'
+    );
     await win.webContents.executeJavaScript(`(() => {
         document.querySelector('#docMetaBottomRight [data-doc-meta-content-toggle="preact"]')
             ?.dispatchEvent(new MouseEvent('click', { bubbles: true }));
@@ -304,6 +317,119 @@ const main = async () => {
         'failed Preact documentation attribute rollback'
     );
     docCommandFailureMode = false;
+    await win.webContents.executeJavaScript(`(() => {
+        document.querySelector('#docTreeArea .tree__item[data-doc-path=""] > .tree__row')
+            ?.dispatchEvent(new MouseEvent('click', { bubbles: true }));
+        return true;
+    })()`, true);
+    await waitFor(
+        win,
+        `document.querySelector('#docMetaTop [data-doc-meta-attribute-view="preact"][data-attr-name="name"]') !== null`,
+        'Preact variable name attribute editor'
+    );
+    await win.webContents.executeJavaScript(`(() => {
+        const input = document.querySelector('#docMetaTop [data-doc-meta-attribute-view="preact"][data-attr-name="name"]');
+        if (!input) return false;
+        input.value = 'B9_renamed';
+        input.dispatchEvent(new Event('input', { bubbles: true }));
+        input.dispatchEvent(new Event('change', { bubbles: true }));
+        return true;
+    })()`, true);
+    const renameStarted = Date.now();
+    while (!metadataUpdates.some(({ variableName, patch }) => (
+        variableName === 'B9_trstplt' && patch?.name === 'B9_renamed'
+    )) && Date.now() - renameStarted < 2000) await wait(20);
+    if (!metadataUpdates.some(({ variableName, patch }) => (
+        variableName === 'B9_trstplt' && patch?.name === 'B9_renamed'
+    ))) {
+        throw new Error(`Preact variable rename did not use update-variable-meta: ${JSON.stringify(metadataUpdates)}`);
+    }
+    await win.webContents.executeJavaScript(`(() => {
+        document.querySelector('#docTreeArea .tree__item[data-doc-path="0"] > .tree__row')
+            ?.dispatchEvent(new MouseEvent('click', { bubbles: true }));
+        document.querySelector('#docTreeArea .tree__item[data-doc-path=""] > .tree__row')
+            ?.dispatchEvent(new MouseEvent('click', { bubbles: true }));
+        return true;
+    })()`, true);
+    await waitFor(
+        win,
+        `document.querySelector('#docMetaTop [data-doc-meta-attribute-view="preact"][data-attr-name="name"]')?.value === 'B9_trstplt'`,
+        'failed Preact variable rename rollback'
+    );
+    await win.webContents.executeJavaScript(`(() => {
+        document.querySelector('#docTreeArea .tree__item[data-doc-path="0"] > .tree__row')
+            ?.dispatchEvent(new MouseEvent('click', { bubbles: true }));
+        return true;
+    })()`, true);
+    await waitFor(
+        win,
+        `document.querySelector('#docMetaTop [data-doc-meta-content-view="preact"] textarea') !== null`,
+        'Preact documentation content editor before locale update'
+    );
+    const localeFocusEstablished = await win.webContents.executeJavaScript(`(() => {
+        const input = document.querySelector('#docMetaTop [data-doc-meta-content-view="preact"] textarea');
+        input?.focus();
+        input?.setSelectionRange(3, 3);
+        return document.activeElement === input && input?.selectionStart === 3 && input?.selectionEnd === 3;
+    })()`, true);
+    if (!localeFocusEstablished) throw new Error('Could not focus the Preact editor before locale update.');
+    win.webContents.send('i18nLanguageChanged', 'ro');
+    await waitFor(
+        win,
+        `document.querySelector('#docMetaTop [data-i18n="page.metadata.content"]')?.textContent === 'Conținut'`,
+        'Preact documentation locale update'
+    );
+    const localeFocusPreserved = await win.webContents.executeJavaScript(`(() => {
+        const input = document.querySelector('#docMetaTop [data-doc-meta-content-view="preact"] textarea');
+        return document.activeElement === input && input.selectionStart === 3 && input.selectionEnd === 3;
+    })()`, true);
+    if (!localeFocusPreserved) throw new Error('Documentation locale update replaced the focused Preact editor.');
+    win.webContents.send('i18nLanguageChanged', 'en');
+    await waitFor(
+        win,
+        `document.querySelector('#docMetaTop [data-i18n="page.metadata.content"]')?.textContent === 'Content'`,
+        'Preact documentation locale restoration'
+    );
+    await win.webContents.executeJavaScript(`(() => {
+        const input = document.querySelector('#docMetaTop [data-doc-meta-content-view="preact"] textarea');
+        if (!input) return false;
+        input.style.height = '77px';
+        input.dispatchEvent(new MouseEvent('mouseup', { bubbles: true }));
+        document.querySelector('#docTreeArea .tree__item[data-doc-path="${varFormatPath}"] > .tree__row')
+            ?.dispatchEvent(new MouseEvent('click', { bubbles: true }));
+        document.querySelector('#docTreeArea .tree__item[data-doc-path="0"] > .tree__row')
+            ?.dispatchEvent(new MouseEvent('click', { bubbles: true }));
+        return true;
+    })()`, true);
+    await waitFor(
+        win,
+        `document.querySelector('#docMetaTop [data-doc-meta-content-view="preact"] textarea')?.style.height === '77px'`,
+        'Preact documentation textarea height restoration'
+    );
+    await win.webContents.executeJavaScript(`(() => {
+        const input = document.querySelector('#docMetaTop [data-doc-meta-content-view="preact"] textarea');
+        if (!input) return false;
+        input.value = 'Delayed stale edit';
+        input.dispatchEvent(new Event('input', { bubbles: true }));
+        input.dispatchEvent(new Event('change', { bubbles: true }));
+        document.querySelector('#docTreeArea .tree__item[data-doc-path="${varFormatPath}"] > .tree__row')
+            ?.dispatchEvent(new MouseEvent('click', { bubbles: true }));
+        return true;
+    })()`, true);
+    const staleEditStarted = Date.now();
+    while (!docCommandCompletions.some(({ command }) => command.value === 'Delayed stale edit') && Date.now() - staleEditStarted < 2000) {
+        await wait(20);
+    }
+    if (!docCommandCompletions.some(({ command }) => command.value === 'Delayed stale edit')) {
+        throw new Error('Delayed Documentation Metadata command did not complete.');
+    }
+    const staleEditWasIgnored = await win.webContents.executeJavaScript(`(() => ({
+        replacementVisible: document.querySelector('#docMetaTop [data-doc-meta-attribute-view="preact"][data-attr-name="type"]') !== null,
+        staleTreeLabel: document.querySelector('#docTreeArea .tree__item[data-doc-path="0"] > .tree__row .tree__label-text')?.textContent?.includes('Delayed stale edit') === true,
+    }))()`, true);
+    if (!staleEditWasIgnored.replacementVisible || staleEditWasIgnored.staleTreeLabel) {
+        throw new Error(`Stale Documentation Metadata work affected the replacement view: ${JSON.stringify(staleEditWasIgnored)}`);
+    }
 
     // An older dataset's delayed name request must not overwrite the replacement dataset.
     await win.webContents.executeJavaScript(`(() => {
@@ -379,6 +505,9 @@ const main = async () => {
     console.log('[smoke-renderer-hardening] Preact documentation content edit passed.');
     console.log('[smoke-renderer-hardening] Preact documentation content toggle passed.');
     console.log('[smoke-renderer-hardening] Preact documentation attribute edit and rollback passed.');
+    console.log('[smoke-renderer-hardening] Preact documentation rename routing passed.');
+    console.log('[smoke-renderer-hardening] Preact documentation locale and focus passed.');
+    console.log('[smoke-renderer-hardening] Preact documentation stale work cancellation passed.');
     console.log('[smoke-renderer-hardening] Dataset replacement race passed.');
     console.log('[smoke-renderer-hardening] IPC metadata failure state passed.');
     win.close();
