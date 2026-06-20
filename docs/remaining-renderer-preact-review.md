@@ -32,7 +32,7 @@ a full renderer rewrite plan.
 - Main codebook ARIA tree view migration: done
 - Loading-controller view callback adaptation: done
 - Dataset indicator and child-row view migration: done
-- Full main-tree migration verification: not started
+- Full main-tree migration verification: done
 - Layout, splitters, toolbar, renderer startup, IPC bridge: deferred by design
 
 ## Remaining Vanilla Surfaces

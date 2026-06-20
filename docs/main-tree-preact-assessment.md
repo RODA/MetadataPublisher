@@ -40,7 +40,7 @@ defect in the current renderer.
 - Main codebook ARIA tree view migration: done
 - Loading-controller view callback adaptation: done
 - Dataset indicator and child-row view migration: done
-- Full migration verification: not started
+- Full migration verification: done
 - Layout, splitters, toolbar, renderer startup, and IPC bridge migration:
   deferred by design
 
@@ -267,12 +267,25 @@ Status: done.
 
 ### Slice 4: Full verification
 
-Status: not started.
+Status: done.
 
 Run the complete application verification suite required by the renderer
 migration plan, including both Electron renderer smokes and the auxiliary
 window smoke. The roundtrip codebook smoke is not required unless mutation,
 export, or persistence behavior changes.
+
+Verification completed:
+
+- `npm test` (165 tests)
+- `npm run architecture:report`
+- `npm run i18n:check`
+- `git diff --check`
+- `npm run smoke:renderer-hardening`
+- `npm run smoke:sav-renderer`
+- `./node_modules/.bin/electron scripts/smoke-auxiliary-windows.js`
+
+The roundtrip codebook smoke was not run because the migration did not change
+mutation, export, or persistence behavior.
 
 ## Deferred
 

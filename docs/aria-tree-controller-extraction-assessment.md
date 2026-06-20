@@ -212,8 +212,8 @@ Coverage:
 
 ### Slice 4: Optional Main Tree View Migration
 
-Assessment done in `docs/main-tree-preact-assessment.md`. The recommended view
-should own only:
+Done and verified as documented in `docs/main-tree-preact-assessment.md`. The
+view owns only:
 
 - main tree rows;
 - disclosure toggles;
