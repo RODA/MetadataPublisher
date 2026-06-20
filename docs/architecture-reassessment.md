@@ -166,12 +166,17 @@ migration would still improve watch mode, fixtures, assertions, and CI
 ergonomics, but it is a new quality phase rather than a blocker for this
 refactor.
 
-### Svelte or Solid is a separate frontend rewrite
+### The component-framework recommendation is addressed
 
-A component framework may make sense later for the DDI tree, metadata editor,
-labels panel, and stats panel. It should not be mixed into this architecture
-closeout. Introducing Svelte or Solid would change rendering architecture and
-needs its own migration plan.
+The underlying recommendation was to establish explicit renderer ownership and
+lifecycle boundaries. That is now implemented without a framework: panels own
+their render state, long-lived subscriptions are replaceable, rerenders dispose
+timers, observers, Sortable instances, and event handlers, and stale async work
+is rejected by lifecycle owners.
+
+Svelte, Solid, React, or Preact may still be considered as a separate product
+rewrite, but framework adoption is no longer an open reassessment item or a
+correctness prerequisite.
 
 ### Web portal readiness is architectural, not an implementation
 
