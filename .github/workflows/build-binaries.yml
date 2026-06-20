@@ -72,6 +72,7 @@ jobs:
             build/output/*.AppImage
             build/output/*.deb
           if-no-files-found: error
+          retention-days: 1
 
   windows-intel:
     runs-on: windows-latest
@@ -135,6 +136,7 @@ jobs:
             build/output/*.exe
             build/output/*.zip
           if-no-files-found: error
+          retention-days: 1
 
   macos-intel:
     runs-on: macos-15-intel
@@ -199,6 +201,7 @@ jobs:
           name: macos-intel-build
           path: build/output/*.dmg
           if-no-files-found: error
+          retention-days: 1
 
   publish-release-assets:
     runs-on: ubuntu-24.04
