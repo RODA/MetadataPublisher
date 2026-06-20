@@ -115,6 +115,121 @@ export const DocMetaContentToggle = ({
   </Fragment>
 );
 
+type DocMetaAttributeControlBaseProps = {
+  attrName: string;
+  value: string;
+  disabled: boolean;
+  disabledTitle: string;
+};
+
+export type DocMetaAttributeSelectProps = DocMetaAttributeControlBaseProps & {
+  values: string[];
+  onChange: (value: string) => void;
+};
+
+export const DocMetaAttributeSelect = ({
+  attrName,
+  value,
+  values,
+  disabled,
+  disabledTitle,
+  onChange,
+}: DocMetaAttributeSelectProps) => (
+  <select
+    class="form-control"
+    style={{ marginBottom: '10px' }}
+    data-attr-name={attrName}
+    data-doc-meta-attribute-view="preact"
+    value={value}
+    disabled={disabled}
+    title={disabled ? disabledTitle : undefined}
+    onChange={(event) => onChange(event.currentTarget.value)}
+  >
+    {values.map((option) => <option value={option}>{option}</option>)}
+  </select>
+);
+
+export type DocMetaAttributeTextProps = DocMetaAttributeControlBaseProps & {
+  onInput: (value: string) => void;
+  onChange: (value: string) => void;
+};
+
+export const DocMetaAttributeText = ({
+  attrName,
+  value,
+  disabled,
+  disabledTitle,
+  onInput,
+  onChange,
+}: DocMetaAttributeTextProps) => (
+  <textarea
+    rows={1}
+    class="form-control"
+    style={{ marginBottom: '10px' }}
+    data-attr-name={attrName}
+    data-doc-meta-attribute-view="preact"
+    defaultValue={value}
+    disabled={disabled}
+    title={disabled ? disabledTitle : undefined}
+    onInput={(event) => onInput(event.currentTarget.value)}
+    onChange={(event) => onChange(event.currentTarget.value)}
+  />
+);
+
+export type DocMetaAttributeToggleProps = {
+  checked: boolean;
+  name: string;
+  disabled: boolean;
+  onToggle: () => void;
+};
+
+export const DocMetaAttributeToggle = ({
+  checked,
+  name,
+  disabled,
+  onToggle,
+}: DocMetaAttributeToggleProps) => (
+  <Fragment>
+    <div
+      class="custom-checkbox ds-labels-table__checkbox meta-leaf-attr-check"
+      role="checkbox"
+      tabIndex={0}
+      aria-checked={checked ? 'true' : 'false'}
+      aria-disabled={disabled ? 'true' : undefined}
+      data-fill="true"
+      data-doc-meta-attribute-toggle="preact"
+      style="--active-color: #7bb798"
+      onClick={disabled ? undefined : (event) => {
+        event.stopPropagation();
+        onToggle();
+      }}
+    >
+      <svg
+        viewBox="0 0 100 100"
+        width="100%"
+        height="100%"
+        style="overflow: visible; position: absolute; top: -2px; left: -1px"
+      >
+        <path
+          d="M17 45 L45 80 L92 -15"
+          stroke="black"
+          fill="none"
+          class="tick-mark"
+        />
+      </svg>
+    </div>
+    <span
+      class="meta-leaf-attr-name"
+      onClick={disabled ? undefined : (event) => {
+        event.preventDefault();
+        onToggle();
+      }}
+    >
+      {name}
+    </span>
+  </Fragment>
+);
+
 export const mountDocMetaRegion = (
   owner: LifecycleOwner,
   container: HTMLElement,
