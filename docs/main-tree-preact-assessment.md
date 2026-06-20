@@ -37,7 +37,7 @@ defect in the current renderer.
 - `ariaTree.ts` helper, table-controller, and loading-controller extraction:
   done
 - Main codebook/dataset tree Preact assessment: done
-- Main codebook ARIA tree view migration: not started
+- Main codebook ARIA tree view migration: done
 - Dataset indicator and child-row view migration: not started
 - Layout, splitters, toolbar, renderer startup, and IPC bridge migration:
   deferred by design
@@ -163,30 +163,30 @@ through both slices.
 
 ### Public state and replacement
 
-- [ ] Preserve the `mountAriaTree(...)` signature and all call sites.
-- [ ] Preserve the exported `treeUiState` shape and
+- [x] Preserve the `mountAriaTree(...)` signature and all call sites.
+- [x] Preserve the exported `treeUiState` shape and
   `adjustExpandedAfterDeletion(...)` behavior.
-- [ ] Replacement unmounts the previous Preact root exactly once.
+- [x] Replacement unmounts the previous Preact root exactly once.
 - [ ] Replacement cancels owned timers, frames, and stale variable loads.
 - [ ] Expanded, focused, selected, dataset, variable-cache, and bottom-tab
   state restore from the existing snapshot.
 
 ### Codebook ARIA tree
 
-- [ ] Preserve `.tree`, `.tree__item`, `.tree__row`, `.tree__group`,
+- [x] Preserve `.tree`, `.tree__item`, `.tree__row`, `.tree__group`,
   `.tree__disclosure`, `.tree__label`, and `.tree__label-text`.
-- [ ] Preserve `tree-<node.id>` IDs, `role="tree"`, `role="treeitem"`,
+- [x] Preserve `tree-<node.id>` IDs, `role="tree"`, `role="treeitem"`,
   `role="group"`, and `aria-expanded` placement.
-- [ ] Preserve `data-repeatable="true"` on repeatable labels.
-- [ ] Disclosure clicks toggle without selecting or routing metadata.
-- [ ] Label clicks select and route the unchanged `id` and `pathIdx`.
-- [ ] Enter and Space select, route, and toggle nodes with children.
-- [ ] Arrow Up/Down traverse only visible nodes.
-- [ ] Arrow Right opens a closed node or moves to its first child.
-- [ ] Arrow Left closes an open node or moves to its parent.
-- [ ] Home and End move focus to the first and last visible nodes.
-- [ ] Roving `tabIndex` and post-rerender focus restoration remain unchanged.
-- [ ] The initial render does not force a focus ring.
+- [x] Preserve `data-repeatable="true"` on repeatable labels.
+- [x] Disclosure clicks toggle without selecting or routing metadata.
+- [x] Label clicks select and route the unchanged `id` and `pathIdx`.
+- [x] Enter and Space select, route, and toggle nodes with children.
+- [x] Arrow Up/Down traverse only visible nodes.
+- [x] Arrow Right opens a closed node or moves to its first child.
+- [x] Arrow Left closes an open node or moves to its parent.
+- [x] Home and End move focus to the first and last visible nodes.
+- [x] Roving `tabIndex` and post-rerender focus restoration remain unchanged.
+- [x] The initial render does not force a focus ring.
 
 ### Dataset navigation
 
@@ -236,6 +236,8 @@ metadata editing, rollback, and dataset replacement.
 ## Implementation Slices
 
 ### Slice 1: Codebook tree view
+
+Status: done.
 
 - Add the lifecycle-aware `mainTreeView.tsx` mount adapter.
 - Render only the codebook tree through Preact.
