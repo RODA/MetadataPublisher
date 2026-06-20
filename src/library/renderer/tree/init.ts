@@ -461,22 +461,25 @@ export const initTree: InitTree = () => {
     addBtn.title = i18n.t('toolbar.addElement');
     addBtn.setAttribute('data-i18n', 'toolbar.addElement');
     addBtn.disabled = true;
-    addBtn.addEventListener('click', () => {
-      const inVariables = getRendererDatasetSelectionKind() === 'variable' && !!getRendererDatasetSelectedVariable();
-      if (inVariables && isDocTabActive()) {
-        const names = allowedSubtreeFor('var');
-        coms.sendTo('main', 'openPicker', {
-          mode: 'docChildren',
-          root: 'var',
-          children: names,
-          docInsertMode: 'element',
-          listOnly: false,
-          docParentIdxPath: [],
-        });
-        return;
-      }
-      coms.sendTo('main', 'openPicker');
-    });
+    if (!addBtn.dataset.wired) {
+      addBtn.dataset.wired = 'true';
+      addBtn.addEventListener('click', () => {
+        const inVariables = getRendererDatasetSelectionKind() === 'variable' && !!getRendererDatasetSelectedVariable();
+        if (inVariables && isDocTabActive()) {
+          const names = allowedSubtreeFor('var');
+          coms.sendTo('main', 'openPicker', {
+            mode: 'docChildren',
+            root: 'var',
+            children: names,
+            docInsertMode: 'element',
+            listOnly: false,
+            docParentIdxPath: [],
+          });
+          return;
+        }
+        coms.sendTo('main', 'openPicker');
+      });
+    }
     // Mode buttons (placeholders)
     const modeButtons: Array<{ id: string; label: string; title: string; i18nKey: string }> = [
       { id: 'btnAddChild', label: 'Child', title: 'Add child', i18nKey: 'toolbar.addChild' },

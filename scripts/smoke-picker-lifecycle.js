@@ -1,8 +1,20 @@
 #!/usr/bin/env electron
-const { app, BrowserWindow } = require('electron');
+const { app, BrowserWindow, ipcMain, Menu } = require('electron');
 const path = require('path');
 
 process.env.NODE_ENV = process.env.NODE_ENV || 'test';
+
+let applicationMenuSetCount = 0;
+const applicationMenuSetStacks = [];
+const originalSetApplicationMenu = Menu.setApplicationMenu.bind(Menu);
+Menu.setApplicationMenu = (menu) => {
+    applicationMenuSetCount += 1;
+    if (applicationMenuSetStacks.length < 3) {
+        applicationMenuSetStacks.push(new Error('setApplicationMenu').stack);
+    }
+    return originalSetApplicationMenu(menu);
+};
+
 require('../dist/main');
 
 const fixture = process.argv[2] || '/Users/dusadrian/_ESS9RO_v2.xml';
@@ -38,6 +50,13 @@ const windowState = () => BrowserWindow.getAllWindows().map((win) => ({
     devtools: win.isDestroyed() ? false : win.webContents.getType() === 'remote',
 }));
 
+let openPickerIpcCount = 0;
+ipcMain.on('send-to', (_event, targetWindow, channel) => {
+    if (targetWindow === 'main' && channel === 'openPicker') {
+        openPickerIpcCount += 1;
+    }
+});
+
 const main = async () => {
     await app.whenReady();
     const mainWindow = await waitFor(
@@ -55,7 +74,14 @@ const main = async () => {
     }, 'loaded codebook', 30000);
 
     const cyclePicker = async () => {
+        openPickerIpcCount = 0;
         await mainWindow.webContents.executeJavaScript(`document.getElementById('btnAddElement')?.click()`);
+        await waitFor(async () => {
+            return openPickerIpcCount >= 1 ? openPickerIpcCount : false;
+        }, 'single picker IPC send');
+        if (openPickerIpcCount !== 1) {
+            throw new Error(`Add Element sent ${openPickerIpcCount} openPicker IPC messages.`);
+        }
         const picker = await waitFor(
             () => BrowserWindow.getAllWindows().find((win) => win.webContents.getURL().endsWith('/picker.html')),
             'picker window',
@@ -64,6 +90,12 @@ const main = async () => {
             () => picker.webContents.executeJavaScript(`window.metadataPublisherRendererReady === 'picker'`),
             'picker renderer',
         );
+        applicationMenuSetCount = 0;
+        applicationMenuSetStacks.length = 0;
+        await wait(500);
+        if (applicationMenuSetCount !== 0) {
+            throw new Error(`Application menu was rebuilt ${applicationMenuSetCount} times while picker was open.\n${applicationMenuSetStacks.join('\n---\n')}`);
+        }
         await waitFor(async () => {
             const state = await rendererState(mainWindow);
             return state.coverHidden && state.loaderHidden && !state.stopped;
@@ -72,7 +104,6 @@ const main = async () => {
         if (devtoolsWindows.length) {
             throw new Error(`Picker opened detached DevTools windows: ${JSON.stringify(devtoolsWindows)}`);
         }
-        await wait(500);
         picker.close();
         await waitFor(() => picker.isDestroyed(), 'picker close');
         await waitFor(async () => {

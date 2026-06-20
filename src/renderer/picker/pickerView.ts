@@ -1,4 +1,5 @@
 import i18n from '../../i18n';
+import { setBrowserLocale } from '../main/browserI18n';
 import { createLogger } from '../../library/logger';
 import * as utils from '../../library/utils';
 import * as pickerBridge from './pickerBridge';
@@ -848,7 +849,7 @@ export const initPickerView = () => {
   // Re-translate dynamic content when the UI language changes
   owner.onDispose(pickerBridge.onLanguageChanged((lang: unknown) => {
     try {
-      i18n.setLocale(String(lang));
+      setBrowserLocale(String(lang));
       i18n.translateDocument(document);
       if (selectedElement) {
         renderDetail(selectedElement);
