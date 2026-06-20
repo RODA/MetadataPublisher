@@ -236,4 +236,6 @@ test('rerendered renderer components register long-lived resources with lifecycl
     assert.match(aboutApp, /owner\.onDispose\(onMain\(IpcEvent\.i18nLanguageChanged/);
     assert.match(pickerView, /owner\.onDispose\(pickerBridge\.onPickerOptions/);
     assert.match(pickerData, /if \(!isActive\(\)\) return;/);
+    assert.match(tree, /if \(!addBtn\.dataset\.wired\) \{/);
+    assert.match(tree, /addBtn\.dataset\.wired = 'true';/);
 });
