@@ -212,8 +212,8 @@ Coverage:
 
 ### Slice 4: Optional Main Tree View Migration
 
-Only after slices 1-3, decide whether a `mainTreeView.tsx` is worth adding.
-That later view should own only:
+Assessment done in `docs/main-tree-preact-assessment.md`. The recommended view
+should own only:
 
 - main tree rows;
 - disclosure toggles;

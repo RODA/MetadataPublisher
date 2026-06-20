@@ -27,9 +27,10 @@ a full renderer rewrite plan.
 - Remaining renderer surface review: done
 - Documentation tree Preact migration: done
 - `ariaTree.ts` controller extraction assessment: done
-- `ariaTree.ts` controller extraction: not started
-- Main codebook/dataset tree Preact migration: deferred until after controller
-  extraction
+- `ariaTree.ts` controller extraction: done
+- Main codebook/dataset tree Preact assessment: done
+- Main codebook ARIA tree view migration: not started
+- Dataset indicator and child-row view migration: not started
 - Layout, splitters, toolbar, renderer startup, IPC bridge: deferred by design
 
 ## Remaining Vanilla Surfaces
@@ -246,9 +247,10 @@ Keep vanilla unless the toolbar itself is redesigned.
 
 ## Priority Recommendation
 
-1. Extract dataset/variable controller behavior from `ariaTree.ts` if the main
-   dataset/tree area remains in scope.
-2. Reassess a `mainTreeView.tsx` boundary only after that controller split.
+1. Migrate the codebook ARIA tree through the assessed `mainTreeView.tsx`
+   boundary if optional modernization remains in scope.
+2. Adapt the variable-loading controller to typed view callbacks before
+   migrating the dataset indicator and child rows.
 3. Do not migrate splitters, layout scaffolding, toolbar state, renderer
    startup, IPC, or shell wiring as part of the Preact pilot.
 
@@ -274,6 +276,7 @@ For a documentation tree migration, preserve:
 
 ## Deferred
 
-The main codebook/dataset tree remains a valid future target, but only after a
-controller split. Migrating it as one Preact component would broaden the pilot
-and increase the chance of hiding state ownership inside the view layer.
+The main codebook/dataset tree is now assessed in
+`docs/main-tree-preact-assessment.md`. Its controller split is complete, but it
+should still migrate in separate codebook-tree and dataset-navigation slices.
+Layout and application-shell surfaces remain deferred.
