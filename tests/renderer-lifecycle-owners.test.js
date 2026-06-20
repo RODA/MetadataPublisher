@@ -7,7 +7,6 @@ const {
     createLifecycleOwnerRegistry,
 } = require('../dist/library/renderer/lifecycleOwners');
 const {
-    mountDocMetaView,
     mountDocMetaRegion,
 } = require('../dist/library/renderer/docMetaView');
 
@@ -35,46 +34,26 @@ test('renderer lifecycle owners dispose replaced and matching components exactly
     assert.deepEqual(calls, ['first', 'leaf-a', 'leaf-b', 'second']);
 });
 
-test('documentation metadata mount replacement unmounts all Preact roots', () => {
+test('documentation metadata region replacement unmounts the prior Preact root', () => {
     const registry = createLifecycleOwnerRegistry();
-    const containers = {
-        top: { id: 'docMetaTop' },
-        description: { id: 'docMetaDesc' },
-        details: { id: 'docMetaBottomRight' },
-    };
+    const container = { id: 'docMetaTop' };
     const calls = [];
     const renderView = (view, container) => {
         calls.push({ mounted: view !== null, id: container.id });
     };
 
-    mountDocMetaView(registry.begin('doc-meta-render'), containers, {
-        top: 'first top',
-        description: 'first description',
-        details: 'first details',
-    }, renderView);
-    mountDocMetaView(registry.begin('doc-meta-render'), containers, {
-        top: 'second top',
-        description: 'second description',
-        details: 'second details',
-    }, renderView);
+    mountDocMetaRegion(registry.begin('doc-meta-render'), container, 'first', renderView);
+    mountDocMetaRegion(registry.begin('doc-meta-render'), container, 'second', renderView);
 
     assert.deepEqual(calls.map((call) => `${call.mounted ? 'mount' : 'unmount'}:${call.id}`), [
         'mount:docMetaTop',
-        'mount:docMetaDesc',
-        'mount:docMetaBottomRight',
         'unmount:docMetaTop',
-        'unmount:docMetaDesc',
-        'unmount:docMetaBottomRight',
         'mount:docMetaTop',
-        'mount:docMetaDesc',
-        'mount:docMetaBottomRight',
     ]);
 
     registry.disposeAll();
-    assert.deepEqual(calls.slice(-3).map((call) => `${call.mounted ? 'mount' : 'unmount'}:${call.id}`), [
+    assert.deepEqual(calls.slice(-1).map((call) => `${call.mounted ? 'mount' : 'unmount'}:${call.id}`), [
         'unmount:docMetaTop',
-        'unmount:docMetaDesc',
-        'unmount:docMetaBottomRight',
     ]);
 });
 
