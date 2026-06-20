@@ -2,6 +2,9 @@ import type { App, IpcMain } from 'electron';
 import * as fs from 'fs';
 import * as path from 'path';
 import { IpcInvoke } from '../../transport/ipcRoutes';
+import { createLogger } from '../../library/logger';
+
+const logger = createLogger('host:ipc:about-info');
 
 type AboutProfile = {
     authorName?: unknown;
@@ -29,7 +32,11 @@ const readPackageJson = (app: App, mainDirname: string): any => {
         try {
             const raw = fs.readFileSync(file, 'utf8');
             return JSON.parse(raw || '{}');
-        } catch {}
+        } catch (error) {
+            if ((error as NodeJS.ErrnoException)?.code !== 'ENOENT') {
+                logger.debug('failed to read About package metadata candidate', { file, error });
+            }
+        }
     }
     return {};
 };
@@ -48,7 +55,9 @@ const readAboutProfile = (): AboutProfile => {
             const raw = fs.readFileSync(file, 'utf8');
             const parsed = JSON.parse(raw || '{}');
             if (parsed && typeof parsed === 'object') return parsed as AboutProfile;
-        } catch {}
+        } catch (error) {
+            logger.warn('failed to read About profile', { file, error });
+        }
     }
     return {};
 };
