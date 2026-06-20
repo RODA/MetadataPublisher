@@ -25,8 +25,10 @@ import type {
   PickerSearchResult as SearchResult,
   PickerTreeLabelMode,
 } from './pickerTypes';
+import { createLifecycleOwnerRegistry } from '../../library/renderer/lifecycleOwners';
 
 const logger = createLogger('renderer:picker');
+const pickerViewOwners = createLifecycleOwnerRegistry();
 
 const ddiApi = {
   searchElements: (query: string, opts?: SearchOptions): Promise<SearchResult[]> =>
@@ -64,8 +66,34 @@ const loadEntriesByNames = async (names: string[]): Promise<PickerElement[]> => 
 };
 
 export const initPickerView = () => {
+  if (pickerViewOwners.keys().includes('picker-view')) return;
+  const owner = pickerViewOwners.begin('picker-view');
+  const timers = new Set<ReturnType<typeof setTimeout>>();
+  const frames = new Set<number>();
+  const scheduleTimer = (callback: () => void, delay: number) => {
+    const timer = setTimeout(() => {
+      timers.delete(timer);
+      if (!owner.signal.aborted) callback();
+    }, delay);
+    timers.add(timer);
+    return timer;
+  };
+  const scheduleFrame = (callback: () => void) => {
+    const frame = requestAnimationFrame(() => {
+      frames.delete(frame);
+      if (!owner.signal.aborted) callback();
+    });
+    frames.add(frame);
+    return frame;
+  };
+  owner.onDispose(() => {
+    for (const timer of timers) clearTimeout(timer);
+    for (const frame of frames) cancelAnimationFrame(frame);
+    timers.clear();
+    frames.clear();
+  });
   try { i18n.translateDocument(document); } catch {}
-  initRendererFontScale(pickerBridge);
+  owner.onDispose(initRendererFontScale(pickerBridge));
   const api = ddiApi;
 
   const searchInput = document.getElementById('searchInput') as HTMLInputElement | null;
@@ -107,6 +135,7 @@ export const initPickerView = () => {
       hasInsertButton: !!insertBtn,
       hasScopeMounts: !!scopeMountsReady,
     });
+    pickerViewOwners.dispose('picker-view');
     return;
   }
 
@@ -218,16 +247,16 @@ export const initPickerView = () => {
     toast.className = 'picker__toast';
     toast.textContent = text;
     document.body.appendChild(toast);
-    requestAnimationFrame(() => toast.classList.add('is-visible'));
-    setTimeout(() => {
+    scheduleFrame(() => toast.classList.add('is-visible'));
+    scheduleTimer(() => {
       toast.classList.remove('is-visible');
-      setTimeout(() => toast.remove(), 300);
+      scheduleTimer(() => toast.remove(), 300);
     }, 1800);
   };
 
   // After initial wiring, focus search box shortly after window becomes active
   try {
-    setTimeout(() => {
+    scheduleTimer(() => {
       try {
         searchInput.focus();
         searchInput.select();
@@ -632,7 +661,8 @@ export const initPickerView = () => {
     if (!selectedTreeItem) renderDetail(null, null);
   };
 
-  loadPickerInitialData({
+  owner.onDispose(loadPickerInitialData({
+    signal: owner.signal,
     shouldRenderTree: () => !lastQuery && !attrMode,
     renderTreeView,
     setGlobalAttributes: (attributes) => { globalAttributes = attributes; },
@@ -641,7 +671,7 @@ export const initPickerView = () => {
     setDdiTreeRoot: (tree) => { ddiTreeRoot = tree; },
     setAllElements: (elements) => { allElements = elements; },
     setMonolang: (flag) => { monolang = flag; },
-  });
+  }));
 
   const renderResults = (list: PickerElement[]) => {
     resultsEl.innerHTML = '';
@@ -673,6 +703,7 @@ export const initPickerView = () => {
   };
 
   const doSearch = async () => {
+    if (owner.signal.aborted) return;
     const query = searchInput.value.trim();
     lastQuery = query;
     if (!query) {
@@ -703,6 +734,7 @@ export const initPickerView = () => {
         examples: scopeChecked.examples,
       };
       const res = await api.searchElements(query, opts);
+      if (owner.signal.aborted) return;
       if (query !== lastQuery) return; // stale
       const filtered = allowedNames && allowedNames.size
         ? (res as PickerElement[]).filter((item) => item && typeof item.name === 'string' && allowedNames!.has(item.name))
@@ -717,7 +749,7 @@ export const initPickerView = () => {
 
   const scheduleSearch = () => {
     if (debounceTimer) clearTimeout(debounceTimer);
-    debounceTimer = window.setTimeout(doSearch, 200);
+    debounceTimer = scheduleTimer(() => { void doSearch(); }, 200) as unknown as number;
   };
 
   searchInput.addEventListener('input', scheduleSearch);
@@ -791,6 +823,7 @@ export const initPickerView = () => {
 
       const explicitPath = selectedTreePath && selectedTreePath.length ? selectedTreePath : null;
       const res = await api.insertElement(selectedElement.name, orderedAttrs, includeContent, allowExisting, explicitPath);
+      if (owner.signal.aborted) return;
 
       if (res && res.ok) {
         showToast(i18n.t('picker.toast.inserted'));
@@ -806,7 +839,7 @@ export const initPickerView = () => {
   });
 
   // Re-translate dynamic content when the UI language changes
-  pickerBridge.onLanguageChanged((lang: unknown) => {
+  owner.onDispose(pickerBridge.onLanguageChanged((lang: unknown) => {
     try {
       i18n.setLocale(String(lang));
       i18n.translateDocument(document);
@@ -817,10 +850,10 @@ export const initPickerView = () => {
         void doSearch();
       }
     } catch {}
-  });
+  }));
 
   // React to tree label mode changes from main (names/titles/both)
-  pickerBridge.onTreeLabelModeChanged((mode: unknown) => {
+  owner.onDispose(pickerBridge.onTreeLabelModeChanged((mode: unknown) => {
     const m = String(mode);
     if (m === 'name' || m === 'title' || m === 'both') {
       treeLabelMode = m;
@@ -829,9 +862,11 @@ export const initPickerView = () => {
         renderTreeView();
       }
     }
-  });
+  }));
 
-  pickerBridge.onPickerOptions((payload: any) => applyPickerOptions(payload, {
+  owner.onDispose(pickerBridge.onPickerOptions((payload: any) => {
+    if (owner.signal.aborted) return;
+    return applyPickerOptions(payload, {
     pickerRoot,
     detailEl,
     resultsEl,
@@ -857,6 +892,7 @@ export const initPickerView = () => {
     setSelectedAttributes: (attrs) => { selectedAttributes = attrs; },
     setSelectedAttributesNorm: (attrs) => { selectedAttributesNorm = attrs; },
     setIncludeContent: (value) => { includeContent = value; },
+    });
   }));
 
   syncRecommendedVisual();
@@ -868,3 +904,5 @@ export const initPickerView = () => {
   `;
   try { i18n.translateDocument(resultsEl as unknown as Document); } catch {}
 };
+
+export const disposePickerView = () => pickerViewOwners.dispose('picker-view');

@@ -9,12 +9,19 @@ import {
   InitLeafSplitter,
   InitLeafBottomSplitter
 } from './splitters.types';
+import { createLifecycleOwnerRegistry } from './lifecycleOwners';
 
 const metaLeafSplitState: Record<string, number> = {};
 const metaLeafBottomSplitState: Record<string, number> = {};
 let metaSplitSettingsLoaded = false;
+const splitterOwners = createLifecycleOwnerRegistry();
+
+export const disposeDocSplitter = (): void => splitterOwners.dispose('doc');
+export const disposeMetaLeafSplitters = (): void => splitterOwners.disposeMatching((key) => key.startsWith('meta-leaf:'));
+export const disposeAllSplitters = (): void => splitterOwners.disposeAll();
 
 export const initSplitter: InitSplitter = () => {
+  splitterOwners.dispose('main');
   const LS_KEY = 'mp-left-width';
   const root = document.documentElement;
   const content = document.querySelector('.content') as HTMLElement | null;
@@ -23,6 +30,7 @@ export const initSplitter: InitSplitter = () => {
   const DATASET_MIN_WIDTH = 320 + 280 + 4;
 
   if (!content || !splitter) return;
+  const owner = splitterOwners.begin('main');
 
   const getCssVarPx = (name: string): number => {
     const v = getComputedStyle(root).getPropertyValue(name).trim();
@@ -95,9 +103,9 @@ export const initSplitter: InitSplitter = () => {
     dragging = true;
     lastClientX = e.clientX;
     document.body.classList.add('dragging');
-    window.addEventListener('pointermove', onPointerMove);
-    window.addEventListener('pointerup', stopDragging);
-  });
+    window.addEventListener('pointermove', onPointerMove, { signal: owner.signal });
+    window.addEventListener('pointerup', stopDragging, { signal: owner.signal });
+  }, { signal: owner.signal });
 
   splitter.addEventListener('keydown', (e: KeyboardEvent) => {
     const step = e.shiftKey ? 20 : 10;
@@ -117,19 +125,21 @@ export const initSplitter: InitSplitter = () => {
       setTreeWidth(defaultLeft);
       try { localStorage.setItem(LS_KEY, String(defaultLeft)); } catch {}
     }
-  });
+  }, { signal: owner.signal });
 
   splitter.addEventListener('dblclick', () => {
     setTreeWidth(defaultLeft);
     try { localStorage.setItem(LS_KEY, String(defaultLeft)); } catch {}
-  });
+  }, { signal: owner.signal });
 };
 
 export const initDatasetSplitters: InitDatasetSplitters = () => {
+  splitterOwners.dispose('dataset');
   const area = document.getElementById('datasetArea') as HTMLElement | null;
   const splitTopV = document.getElementById('dsSplitterTopV') as HTMLElement | null;
   const splitH = document.getElementById('dsSplitterH') as HTMLElement | null;
   if (!area || !splitTopV || !splitH) return;
+  const owner = splitterOwners.begin('dataset');
 
   const getRect = () => area.getBoundingClientRect();
   const TOP_LEFT_MIN = 240;
@@ -139,6 +149,7 @@ export const initDatasetSplitters: InitDatasetSplitters = () => {
   let topFrac = 0.5;
 
   const applyFromFrac = () => {
+    if (owner.signal.aborted) return;
     const rect = getRect();
     const topSplitWidth = splitTopV.getBoundingClientRect().width || 2;
     area.style.setProperty('--ds-top-left-width', `${Math.round((rect.width - topSplitWidth) * topLeftFrac)}px`);
@@ -157,7 +168,7 @@ export const initDatasetSplitters: InitDatasetSplitters = () => {
     .finally(() => applyFromFrac())
     .catch(() => applyFromFrac());
 
-  window.addEventListener('resize', () => applyFromFrac());
+  window.addEventListener('resize', () => applyFromFrac(), { signal: owner.signal });
   try {
     const contentArea = document.querySelector('.content') as HTMLElement | null;
     if (contentArea) {
@@ -167,6 +178,7 @@ export const initDatasetSplitters: InitDatasetSplitters = () => {
         }
       });
       obs.observe(contentArea, { attributes: true, attributeFilter: ['class'] });
+      owner.onDispose(() => obs.disconnect());
     }
   } catch {}
 
@@ -207,17 +219,17 @@ export const initDatasetSplitters: InitDatasetSplitters = () => {
   };
   splitTopV.addEventListener('mousedown', (e) => {
     draggingTopV = true;
-    window.addEventListener('mousemove', onMoveTopV);
-    window.addEventListener('mouseup', endTopV);
+    window.addEventListener('mousemove', onMoveTopV, { signal: owner.signal });
+    window.addEventListener('mouseup', endTopV, { signal: owner.signal });
     e.preventDefault();
-  });
+  }, { signal: owner.signal });
   splitTopV.addEventListener('keydown', (e) => {
     const step = (e.shiftKey ? 25 : 10);
     const current = parseFloat(getComputedStyle(area).getPropertyValue('--ds-top-left-width').replace('px', '').trim()) || 0;
     if (e.key === 'ArrowLeft') { setTopLeft(current - step); e.preventDefault(); }
     if (e.key === 'ArrowRight') { setTopLeft(current + step); e.preventDefault(); }
     saveFracs();
-  });
+  }, { signal: owner.signal });
 
   let draggingH = false;
   const onMoveH = (e: MouseEvent) => {
@@ -232,20 +244,21 @@ export const initDatasetSplitters: InitDatasetSplitters = () => {
   };
   splitH.addEventListener('mousedown', (e) => {
     draggingH = true;
-    window.addEventListener('mousemove', onMoveH);
-    window.addEventListener('mouseup', endH);
+    window.addEventListener('mousemove', onMoveH, { signal: owner.signal });
+    window.addEventListener('mouseup', endH, { signal: owner.signal });
     e.preventDefault();
-  });
+  }, { signal: owner.signal });
   splitH.addEventListener('keydown', (e) => {
     const step = (e.shiftKey ? 25 : 10);
     const current = parseFloat(getComputedStyle(area).getPropertyValue('--ds-top-height').replace('px', '').trim()) || 0;
     if (e.key === 'ArrowUp') { setTop(current - step); e.preventDefault(); }
     if (e.key === 'ArrowDown') { setTop(current + step); e.preventDefault(); }
     saveFracs();
-  });
+  }, { signal: owner.signal });
 };
 
 export const initDocSplitter: InitDocSplitter = (container, splitter) => {
+  const owner = splitterOwners.begin('doc');
   const MIN_LEFT = 200;
   const MIN_RIGHT = 200;
 
@@ -254,6 +267,7 @@ export const initDocSplitter: InitDocSplitter = (container, splitter) => {
   let leftFrac = 0.5;
 
   const applyFromFrac = () => {
+    if (owner.signal.aborted) return;
     const rect = getRect();
     const splitWidth = splitter.getBoundingClientRect().width || 2;
     const usableWidth = Math.max(1, rect.width - splitWidth);
@@ -273,7 +287,7 @@ export const initDocSplitter: InitDocSplitter = (container, splitter) => {
     .finally(() => applyFromFrac())
     .catch(() => applyFromFrac());
 
-  window.addEventListener('resize', applyFromFrac);
+  window.addEventListener('resize', applyFromFrac, { signal: owner.signal });
 
   const saveFrac = () => {
     const rect = getRect();
@@ -310,10 +324,10 @@ export const initDocSplitter: InitDocSplitter = (container, splitter) => {
 
   splitter.addEventListener('mousedown', (e) => {
     dragging = true;
-    window.addEventListener('mousemove', onMove);
-    window.addEventListener('mouseup', endDrag);
+    window.addEventListener('mousemove', onMove, { signal: owner.signal });
+    window.addEventListener('mouseup', endDrag, { signal: owner.signal });
     e.preventDefault();
-  });
+  }, { signal: owner.signal });
 
   splitter.addEventListener('keydown', (e: KeyboardEvent) => {
     const step = e.shiftKey ? 25 : 10;
@@ -321,7 +335,7 @@ export const initDocSplitter: InitDocSplitter = (container, splitter) => {
     if (e.key === 'ArrowLeft') { setLeft(current - step); e.preventDefault(); }
     if (e.key === 'ArrowRight') { setLeft(current + step); e.preventDefault(); }
     // saveFrac is called by setLeft
-  });
+  }, { signal: owner.signal });
 };
 
 export const ensureMetaSplitSettings: EnsureMetaSplitSettings = () => {
@@ -356,12 +370,14 @@ export const ensureMetaSplitSettings: EnsureMetaSplitSettings = () => {
 };
 
 export const initLeafSplitter: InitLeafSplitter = (container, splitter, key) => {
+  const owner = splitterOwners.begin(`meta-leaf:top:${key}`);
   const MIN_TOP = 120;
   const MIN_BOTTOM = 160;
   ensureMetaSplitSettings();
   let frac = typeof metaLeafSplitState[key] === 'number' ? metaLeafSplitState[key] : 0.55;
 
   const applyFromFrac = () => {
+    if (owner.signal.aborted) return;
     const rect = container.getBoundingClientRect();
     const total = rect.height || 1;
     const maxTop = Math.max(MIN_TOP, total - MIN_BOTTOM);
@@ -370,7 +386,7 @@ export const initLeafSplitter: InitLeafSplitter = (container, splitter, key) => 
   };
 
   applyFromFrac();
-  window.addEventListener('resize', applyFromFrac);
+  window.addEventListener('resize', applyFromFrac, { signal: owner.signal });
 
   let dragging = false;
   const onMove = (e: MouseEvent) => {
@@ -394,19 +410,21 @@ export const initLeafSplitter: InitLeafSplitter = (container, splitter, key) => 
   };
   splitter.addEventListener('mousedown', (e) => {
     dragging = true;
-    window.addEventListener('mousemove', onMove);
-    window.addEventListener('mouseup', endDrag);
+    window.addEventListener('mousemove', onMove, { signal: owner.signal });
+    window.addEventListener('mouseup', endDrag, { signal: owner.signal });
     e.preventDefault();
-  });
+  }, { signal: owner.signal });
 };
 
 export const initLeafBottomSplitter: InitLeafBottomSplitter = (container, splitter, key) => {
+  const owner = splitterOwners.begin(`meta-leaf:bottom:${key}`);
   const MIN_LEFT = 160;
   const MIN_RIGHT = 160;
   ensureMetaSplitSettings();
   let frac = typeof metaLeafBottomSplitState[key] === 'number' ? metaLeafBottomSplitState[key] : 0.5;
 
   const applyFromFrac = () => {
+    if (owner.signal.aborted) return;
     const rect = container.getBoundingClientRect();
     const total = rect.width || 1;
     const maxLeft = Math.max(MIN_LEFT, total - MIN_RIGHT);
@@ -415,7 +433,7 @@ export const initLeafBottomSplitter: InitLeafBottomSplitter = (container, splitt
   };
 
   applyFromFrac();
-  window.addEventListener('resize', applyFromFrac);
+  window.addEventListener('resize', applyFromFrac, { signal: owner.signal });
 
   let dragging = false;
   const onMove = (e: MouseEvent) => {
@@ -439,8 +457,8 @@ export const initLeafBottomSplitter: InitLeafBottomSplitter = (container, splitt
   };
   splitter.addEventListener('mousedown', (e) => {
     dragging = true;
-    window.addEventListener('mousemove', onMove);
-    window.addEventListener('mouseup', endDrag);
+    window.addEventListener('mousemove', onMove, { signal: owner.signal });
+    window.addEventListener('mouseup', endDrag, { signal: owner.signal });
     e.preventDefault();
-  });
+  }, { signal: owner.signal });
 };

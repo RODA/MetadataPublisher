@@ -4,8 +4,10 @@ import { renderer } from '../../library/renderer';
 import { IpcEvent } from '../../transport/ipcRoutes';
 import { onMain } from '../../transport/appClient';
 import { i18n, setBrowserLocale } from './browserI18n';
+import { createLifecycleOwnerRegistry, type LifecycleOwner } from '../../library/renderer/lifecycleOwners';
 
 const log = createLogger('renderer:main');
+const mainWindowOwners = createLifecycleOwnerRegistry();
 
 const translatePage = () => {
     try {
@@ -15,8 +17,9 @@ const translatePage = () => {
     }
 };
 
-const scheduleInitialUI = () => {
+const scheduleInitialUI = (owner: LifecycleOwner) => {
     const run = () => {
+        if (owner.signal.aborted) return;
         translatePage();
         renderer.initSplitter();
         renderer.initTree();
@@ -31,30 +34,37 @@ const scheduleInitialUI = () => {
     ) | undefined;
 
     const schedule = () => {
-        if (typeof ric === 'function') ric(run, { timeout: 800 });
-        else setTimeout(run, 0);
+        if (owner.signal.aborted) return;
+        if (typeof ric === 'function') {
+            const idleId = ric(run, { timeout: 800 }) as unknown as number;
+            owner.onDispose(() => (window as any).cancelIdleCallback?.(idleId));
+        } else {
+            const timer = setTimeout(run, 0);
+            owner.onDispose(() => clearTimeout(timer));
+        }
     };
-    requestAnimationFrame(schedule);
+    const frame = requestAnimationFrame(schedule);
+    owner.onDispose(() => cancelAnimationFrame(frame));
 };
 
-const installMainWindowEventHandlers = () => {
-    onMain('addCover', (_event, text: unknown) => {
+const installMainWindowEventHandlers = (owner: LifecycleOwner) => {
+    owner.onDispose(onMain('addCover', (_event, text: unknown) => {
         try {
             cover.addCover(typeof text === 'string' ? text : undefined);
         } catch (error) {
             log.warn('failed to add cover overlay', { error });
         }
-    });
+    }));
 
-    onMain('removeCover', () => {
+    owner.onDispose(onMain('removeCover', () => {
         try {
             cover.removeCover();
         } catch (error) {
             log.warn('failed to remove cover overlay', { error });
         }
-    });
+    }));
 
-    onMain(IpcEvent.i18nLanguageChanged, (_event, langUnknown: unknown) => {
+    owner.onDispose(onMain(IpcEvent.i18nLanguageChanged, (_event, langUnknown: unknown) => {
         try {
             setBrowserLocale(String(langUnknown));
             i18n.translateDocument(document);
@@ -68,22 +78,29 @@ const installMainWindowEventHandlers = () => {
         } catch (error) {
             log.warn('failed to apply language change in main renderer', { lang: langUnknown, error });
         }
-    });
+    }));
 };
 
 export const startMainWindowApp = () => {
+    const owner = mainWindowOwners.begin('main-window-app');
     try {
-        installMainWindowEventHandlers();
+        installMainWindowEventHandlers(owner);
         (window as typeof window & { metadataPublisherRendererReady?: string })
             .metadataPublisherRendererReady = 'main';
         if (document.readyState === 'loading') {
-            document.addEventListener('DOMContentLoaded', scheduleInitialUI);
+            document.addEventListener('DOMContentLoaded', () => scheduleInitialUI(owner), {
+                once: true,
+                signal: owner.signal,
+            });
         } else {
-            scheduleInitialUI();
+            scheduleInitialUI(owner);
         }
     } catch (error) {
+        mainWindowOwners.dispose('main-window-app');
         log.error('failed to start main window renderer', { error });
     }
 };
+
+export const stopMainWindowApp = () => mainWindowOwners.dispose('main-window-app');
 
 startMainWindowApp();

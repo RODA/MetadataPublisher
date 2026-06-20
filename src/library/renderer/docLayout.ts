@@ -5,7 +5,7 @@ import type * as DL from './docLayout.types';
 import { FONT_SCALE_DEFAULT, FONT_SCALE_KEY, FONT_SCALE_MAX, FONT_SCALE_MIN } from './constants';
 import { renderDocTree } from './docTree';
 import { getRendererFontScale, setRendererFontScale } from './fontScaleState';
-import { initDocSplitter } from './splitters';
+import { disposeDocSplitter, initDocSplitter } from './splitters';
 
 let docLayoutInitialized = false;
 let refreshTreeLabelsForLocaleHandler: (() => void) | null = null;
@@ -79,6 +79,7 @@ export const ensureDocLayout: DL.EnsureDocLayout = () => {
 export const isDocLayoutInitialized: DL.IsDocLayoutInitialized = () => docLayoutInitialized;
 
 export const resetDocLayout: DL.ResetDocLayout = () => {
+  disposeDocSplitter();
   docLayoutInitialized = false;
   const docAreaEl = document.getElementById('docArea') as HTMLElement | null;
   if (docAreaEl) docAreaEl.innerHTML = '';
@@ -96,7 +97,9 @@ export const applyFontScale: DL.ApplyFontScale = (val, opts) => {
   if (fontScaleLabel) fontScaleLabel.textContent = `${Math.round(nextFontScale * 100)}%`;
   if (!opts?.persist) return;
   try { localStorage.setItem(FONT_SCALE_KEY, nextFontScale.toFixed(2)); } catch {}
-  try { invokeTypedMain(IpcInvoke.fontScaleSet, nextFontScale); } catch {}
+  void invokeTypedMain(IpcInvoke.fontScaleSet, nextFontScale).catch(() => {
+    // The live scale remains usable for this session even if host persistence fails.
+  });
 };
 
 export const loadFontScale: DL.LoadFontScale = () => {

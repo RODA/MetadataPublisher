@@ -2,6 +2,7 @@ import * as pickerBridge from './pickerBridge';
 import type { PickerElement, PickerTreeLabelMode } from './pickerTypes';
 
 type PickerInitialDataOptions = {
+    signal?: AbortSignal;
     shouldRenderTree: () => boolean;
     renderTreeView: () => void;
     setGlobalAttributes: (attributes: Record<string, any>) => void;
@@ -38,19 +39,23 @@ const flattenTreeElements = (tree: any): PickerElement[] => {
 };
 
 export const loadPickerInitialData = (options: PickerInitialDataOptions) => {
+    const isActive = () => !options.signal?.aborted;
     pickerBridge.getDdiGlobalAttributes().then((globals) => {
+        if (!isActive()) return;
         if (globals && typeof globals === 'object') {
             options.setGlobalAttributes(globals as Record<string, any>);
         }
     }).catch(() => { /* noop */ });
 
     pickerBridge.getDdiElements().then((elements) => {
+        if (!isActive()) return;
         if (elements && typeof elements === 'object') {
             options.setRawElements(elements as Record<string, any>);
         }
     }).catch(() => { /* noop */ });
 
     pickerBridge.getTreeLabelMode().then((mode) => {
+        if (!isActive()) return;
         const next = String(mode);
         if (next === 'name' || next === 'title' || next === 'both') {
             options.setTreeLabelMode(next);
@@ -58,6 +63,7 @@ export const loadPickerInitialData = (options: PickerInitialDataOptions) => {
     }).catch(() => { /* noop */ });
 
     pickerBridge.getDdiTree().then((tree) => {
+        if (!isActive()) return;
         try {
             if (tree && typeof tree === 'object') {
                 options.setDdiTreeRoot(tree);
@@ -70,10 +76,12 @@ export const loadPickerInitialData = (options: PickerInitialDataOptions) => {
     }).catch(() => { /* noop */ });
 
     pickerBridge.getMonolang().then((flag) => {
+        if (!isActive()) return;
         options.setMonolang(flag === true);
     }).catch(() => { /* noop */ });
 
-    pickerBridge.onMonolangChanged((flag: unknown) => {
+    return pickerBridge.onMonolangChanged((flag: unknown) => {
+        if (!isActive()) return;
         options.setMonolang(flag === true);
     });
 };

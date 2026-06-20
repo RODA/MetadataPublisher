@@ -17,11 +17,17 @@ const applyFontScale = (value: number) => {
 };
 
 export const initRendererFontScale = (bridge: FontScaleBridge) => {
+    let active = true;
     bridge.getFontScale()
-        .then((value) => applyFontScale(typeof value === 'number' ? value : 1))
-        .catch(() => applyFontScale(1));
+        .then((value) => { if (active) applyFontScale(typeof value === 'number' ? value : 1); })
+        .catch(() => { if (active) applyFontScale(1); });
 
-    bridge.onFontScaleChanged((value) => {
+    const off = bridge.onFontScaleChanged((value) => {
+        if (!active) return;
         applyFontScale(typeof value === 'number' ? value : Number(value));
     });
+    return () => {
+        active = false;
+        if (typeof off === 'function') off();
+    };
 };

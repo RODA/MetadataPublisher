@@ -52,6 +52,10 @@ export const readVarXmlFragmentFast = async (
         }
     }
 
+    if (index?.error) {
+        throw new Error(`source-index-error:${index.error}`);
+    }
+
     if (index && sourcePath && entry) {
         const xml = await readFragment(sourcePath, entry.start, entry.end);
         try { cdb.setVarXmlFragment(name, xml, entry.prefix || ''); } catch (error) {
@@ -88,7 +92,10 @@ export const readVarMetaFromFragment = (varName: string, xml: string) => {
         decimals: signals.decimals,
         measure,
         has_more_doc: signals.has_more_doc,
-        possible_weight: true,
+        // A DDI fragment does not contain enough information to establish that
+        // the underlying data are complete and nonnegative. Leave this unknown
+        // until the dataset backend supplies the authoritative signal.
+        possible_weight: undefined,
     };
 };
 

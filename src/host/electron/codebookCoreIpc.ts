@@ -14,28 +14,41 @@ export type ApplyCodebookMutation = (payload: string) => {
     error?: unknown;
 };
 
+export type ApplyCodebookMutations = (payloads: string[]) => ReturnType<ApplyCodebookMutation>;
+
 type RegisterCodebookCoreIpcOptions = {
     ipcMain: IpcMain;
     applyCodebookMutation: ApplyCodebookMutation;
 };
 
-export const createApplyCodebookMutation = (): ApplyCodebookMutation => {
-    return (payload: string) => {
+export const createApplyCodebookMutations = (): ApplyCodebookMutations => {
+    return (payloads: string[]) => {
         const loaded = cdb.getLoadedCodebook();
         if (!loaded || typeof loaded !== 'object') {
             return { ok: false as const, reason: 'no-codebook' as const };
         }
-        const result = applyCodebookCommandJs(loaded, payload);
-        if (!result.ok) {
-            return { ok: false as const, reason: 'apply-failed' as const, error: result.error };
+
+        const working = JSON.parse(JSON.stringify(loaded));
+        for (const payload of payloads) {
+            const result = applyCodebookCommandJs(working, payload);
+            if (!result.ok) {
+                return { ok: false as const, reason: 'apply-failed' as const, error: result.error };
+            }
         }
-        cdb.setLoadedCodebook(loaded);
-        try { cdb.setCodebookDirty(true); } catch {}
+
+        cdb.setLoadedCodebook(working);
+        cdb.setCodebookDirty(true);
         hostView.broadcastMonolangValue(cdb.getMonolang());
         hostView.broadcastLoadedCodebook({ book: cdb.getLoadedCodebook() });
         cdbact.scheduleShadowRebuild();
         return { ok: true as const };
     };
+};
+
+export const createApplyCodebookMutation = (
+    applyCodebookMutations: ApplyCodebookMutations = createApplyCodebookMutations()
+): ApplyCodebookMutation => {
+    return (payload: string) => applyCodebookMutations([payload]);
 };
 
 export const registerCodebookCoreIpc = (options: RegisterCodebookCoreIpcOptions): void => {
@@ -44,7 +57,7 @@ export const registerCodebookCoreIpc = (options: RegisterCodebookCoreIpcOptions)
     ipcMain.handle(IpcInvoke.getXmlCodebook, () => cdb.getLoadedCodebook());
     ipcMain.handle(IpcInvoke.monolangGet, () => cdb.getMonolang());
     ipcMain.handle(IpcInvoke.applyCodebookCommand, async (_event, cmdJson: unknown) => {
-        try { cdb.markUserAction(); } catch {}
+        cdb.markUserAction();
         const payload = typeof cmdJson === 'string' ? cmdJson : '';
         if (!payload) return { ok: false, reason: 'invalid-command' };
         try {

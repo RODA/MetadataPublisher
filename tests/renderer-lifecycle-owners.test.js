@@ -1,0 +1,62 @@
+const assert = require('node:assert/strict');
+const fs = require('node:fs');
+const path = require('node:path');
+const test = require('node:test');
+
+const {
+    createLifecycleOwnerRegistry,
+} = require('../dist/library/renderer/lifecycleOwners');
+
+test('renderer lifecycle owners dispose replaced and matching components exactly once', () => {
+    const registry = createLifecycleOwnerRegistry();
+    const calls = [];
+    const first = registry.begin('splitter:doc');
+    first.onDispose(() => calls.push('first'));
+    assert.equal(first.signal.aborted, false);
+
+    const second = registry.begin('splitter:doc');
+    second.onDispose(() => calls.push('second'));
+    assert.equal(first.signal.aborted, true);
+    assert.deepEqual(calls, ['first']);
+
+    registry.begin('splitter:leaf:a').onDispose(() => calls.push('leaf-a'));
+    registry.begin('splitter:leaf:b').onDispose(() => calls.push('leaf-b'));
+    registry.disposeMatching((key) => key.startsWith('splitter:leaf:'));
+    assert.deepEqual(calls, ['first', 'leaf-a', 'leaf-b']);
+    assert.deepEqual(registry.keys(), ['splitter:doc']);
+
+    registry.disposeAll();
+    registry.disposeAll();
+    assert.equal(second.signal.aborted, true);
+    assert.deepEqual(calls, ['first', 'leaf-a', 'leaf-b', 'second']);
+});
+
+test('rerendered renderer components register long-lived resources with lifecycle owners', () => {
+    const root = path.resolve(__dirname, '..');
+    const mainApp = fs.readFileSync(path.join(root, 'src/renderer/main/mainApp.ts'), 'utf8');
+    const tree = fs.readFileSync(path.join(root, 'src/library/renderer/tree/init.ts'), 'utf8');
+    const labels = fs.readFileSync(path.join(root, 'src/library/renderer/labels.ts'), 'utf8');
+    const stats = fs.readFileSync(path.join(root, 'src/library/renderer/stats.ts'), 'utf8');
+    const ariaTree = fs.readFileSync(path.join(root, 'src/library/renderer/tree/ariaTree.ts'), 'utf8');
+    const docMeta = fs.readFileSync(path.join(root, 'src/library/renderer/docMeta.ts'), 'utf8');
+    const aboutApp = fs.readFileSync(path.join(root, 'src/renderer/about/aboutApp.ts'), 'utf8');
+    const pickerView = fs.readFileSync(path.join(root, 'src/renderer/picker/pickerView.ts'), 'utf8');
+    const pickerData = fs.readFileSync(path.join(root, 'src/renderer/picker/pickerData.ts'), 'utf8');
+
+    assert.match(mainApp, /mainWindowOwners\.begin\('main-window-app'\)/);
+    assert.doesNotMatch(mainApp, /^\s*onMain\(/m);
+    assert.match(tree, /treeInitOwners\.begin\('tree-init'\)/);
+    assert.doesNotMatch(tree, /^\s*(?:coms\.on|onMain)\(/m);
+    assert.match(labels, /labelsRenderOwners\.begin\('labels-render'\)/);
+    assert.match(labels, /owner\.onDispose\(\(\) => sortable\.destroy\(\)\)/);
+    assert.match(labels, /if \(owner\.signal\.aborted\) return;/);
+    assert.match(stats, /owner\.onDispose\(coms\.on\('loadVariableDetailsStatsOnly'/);
+    assert.match(ariaTree, /ariaTreeOwners\.begin\(`\$\{ownerKey\}:variable-table`\)/);
+    assert.match(ariaTree, /tableOwner\.onDispose\(\(\) => sortable\.destroy\(\)\)/);
+    assert.match(ariaTree, /getRendererVariablePrefetchPromise\(\) === runner/);
+    assert.match(docMeta, /docMetaOwners\.begin\('doc-meta-render'\)/);
+    assert.match(docMeta, /owner\.onDispose\(\(\) => \{ if \(uiTimer\) clearTimeout\(uiTimer\); \}\)/);
+    assert.match(aboutApp, /owner\.onDispose\(onMain\(IpcEvent\.i18nLanguageChanged/);
+    assert.match(pickerView, /owner\.onDispose\(pickerBridge\.onPickerOptions/);
+    assert.match(pickerData, /if \(!isActive\(\)\) return;/);
+});

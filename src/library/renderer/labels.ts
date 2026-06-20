@@ -12,6 +12,7 @@ import * as utils from '../utils';
 import { I18N_BASE } from './constants';
 import { coms } from '../../modules/coms';
 import { shouldSuppressCommit } from './commitControlState';
+import { createLifecycleOwnerRegistry } from './lifecycleOwners';
 import {
   isValueWithinRange,
   normalizeNumericRange,
@@ -22,6 +23,7 @@ import {
 type LabelsRenderOptions = { loading?: boolean; error?: boolean; statsAvailable?: boolean };
 
 let labelsArea: HTMLElement | null = null;
+const labelsRenderOwners = createLifecycleOwnerRegistry();
 const labelsState: {
   currentVar: string | null;
   categories: VariableCategories | null;
@@ -33,6 +35,7 @@ const labelsState: {
 };
 
 export const setLabelsArea = (element: HTMLElement | null): void => {
+  if (labelsArea !== element) labelsRenderOwners.dispose('labels-render');
   labelsArea = element;
 };
 
@@ -45,6 +48,7 @@ export const renderLabelsArea: RenderLabelsArea = (
   categories?: VariableCategories | null,
   opts?: LabelsRenderOptions
 ) => {
+  const owner = labelsRenderOwners.begin('labels-render');
   if (!labelsArea) return;
   labelsArea.innerHTML = '';
   labelsState.currentVar = varName;
@@ -116,10 +120,15 @@ export const renderLabelsArea: RenderLabelsArea = (
 
   let applyTimer: any = null;
   let docPatchTimer: any = null;
+  owner.onDispose(() => {
+    if (applyTimer) clearTimeout(applyTimer);
+    if (docPatchTimer) clearTimeout(docPatchTimer);
+  });
   const scheduleDocPatch = (delayMs = 40) => {
-    if (!varName) return;
+    if (!varName || owner.signal.aborted) return;
     if (docPatchTimer) clearTimeout(docPatchTimer);
     docPatchTimer = setTimeout(() => {
+      if (owner.signal.aborted) return;
       try {
         const docAreaEl = document.getElementById('docArea') as HTMLElement | null;
         if (!docAreaEl || !docAreaEl.classList.contains('is-active')) return;
@@ -129,7 +138,7 @@ export const renderLabelsArea: RenderLabelsArea = (
     }, delayMs);
   };
   const scheduleApply = (delayMs = 600) => {
-    if (!varName) return;
+    if (!varName || owner.signal.aborted) return;
     if (applyTimer) clearTimeout(applyTimer);
     // Keep Documentation view in sync immediately while the user edits in Labels area.
     scheduleDocPatch(40);
@@ -164,10 +173,11 @@ export const renderLabelsArea: RenderLabelsArea = (
   };
 
   const applyToBackend = async () => {
-    if (!varName) return;
+    if (!varName || owner.signal.aborted) return;
     try {
       const payload = collectFromDom();
       const res = await invokeTypedMain(IpcInvoke.updateVariableCategories, varName, payload);
+      if (owner.signal.aborted) return;
       if (!res || typeof res !== 'object' || (res as any).ok !== true) {
         const msg = (res as any)?.error || (res as any)?.reason || 'apply failed';
         try { coms.sendTo('main', 'showMessageBox', 'error', 'Update Failed', String(msg)); } catch {}
@@ -183,6 +193,7 @@ export const renderLabelsArea: RenderLabelsArea = (
         } catch {}
       }
     } catch {
+      if (owner.signal.aborted) return;
       try { coms.sendTo('main', 'showMessageBox', 'error', 'Update Failed', 'apply failed'); } catch {}
     }
   };
@@ -350,7 +361,7 @@ export const renderLabelsArea: RenderLabelsArea = (
     tbodyEl.appendChild(tr);
   });
   table.appendChild(tbodyEl);
-  Sortable.create(tbodyEl, {
+  const sortable = Sortable.create(tbodyEl, {
     handle: '.ds-labels-drag',
     draggable: 'tr.ds-labels-data-row',
     animation: 120,
@@ -360,6 +371,7 @@ export const renderLabelsArea: RenderLabelsArea = (
     swapThreshold: 0.5,
     onEnd: () => { scheduleDocPatch(0); scheduleApply(200); },
   });
+  owner.onDispose(() => sortable.destroy());
   const addRow = document.createElement('tr');
   addRow.className = 'ds-labels-add-row';
   const addLabelCell = document.createElement('td');

@@ -22,6 +22,8 @@ import * as utils from '../utils';
 import { renderLabelsArea } from './labels';
 import { coms } from '../../modules/coms';
 import { getRendererWeightVariableName } from './weightVariableState';
+import { normalizeOptionalBoolean } from '../../modules/metadata/core/optionalBoolean';
+import { createLifecycleOwnerRegistry } from './lifecycleOwners';
 import {
   createOptionCheckbox,
   normalizeSummaryDetails,
@@ -31,6 +33,7 @@ import {
 const STATS_COLUMN_CONFIGS: StatsColumnConfig[] = [
   { key: 'cpd', labelKey: 'page.stats.frequency.cumulative' },
 ];
+const statsOwners = createLifecycleOwnerRegistry();
 
 const SUMMARY_FIELD_CONFIGS: SummaryFieldConfig[] = [
   {
@@ -117,6 +120,7 @@ const statsState: {
   lastOpts: undefined,
 };
 let variableDetailsNonce = 0;
+let variableStatsNonce = 0;
 
 export const setStatsArea = (element: HTMLElement | null): void => {
   statsArea = element;
@@ -675,9 +679,9 @@ export const renderStatsArea: RenderStatsArea = (
 };
 
 export const loadVariableDetails: LoadVariableDetails = async (varName, opts) => {
-  variableDetailsNonce += 1;
-  const nonce = variableDetailsNonce;
   const statsOnly = opts?.statsOnly === true;
+  const detailsNonce = statsOnly ? variableDetailsNonce : ++variableDetailsNonce;
+  const statsNonce = ++variableStatsNonce;
   if (!statsOnly) {
     renderLabelsArea(varName, undefined, { loading: true });
     renderStatsArea(varName, null, { loading: true });
@@ -686,7 +690,7 @@ export const loadVariableDetails: LoadVariableDetails = async (varName, opts) =>
   if (!statsOnly) {
     try {
       const fastPayload: unknown = await invokeTypedMain(IpcInvoke.variableCategoriesFromFragment, varName);
-      if (nonce !== variableDetailsNonce) return;
+      if (detailsNonce !== variableDetailsNonce) return;
       if (fastPayload && typeof fastPayload === 'object') {
         const raw = fastPayload as Record<string, unknown>;
         fragmentCategories = {
@@ -695,7 +699,7 @@ export const loadVariableDetails: LoadVariableDetails = async (varName, opts) =>
           na_values: raw.na_values,
           na_range: raw.na_range,
           type: raw.type,
-          possibleWeight: true,
+          possibleWeight: normalizeOptionalBoolean(raw.possible_weight),
         };
         renderLabelsArea(varName, fragmentCategories, { statsAvailable: false });
       }
@@ -705,20 +709,13 @@ export const loadVariableDetails: LoadVariableDetails = async (varName, opts) =>
   }
   try {
     const payload: unknown = await invokeTypedMain(IpcInvoke.describeVariableStats, varName, getRendererWeightVariableName());
-    if (nonce !== variableDetailsNonce) return;
+    if (!statsOnly && detailsNonce !== variableDetailsNonce) return;
     let categories: VariableCategories | null = null;
     let statsDetails: VariableStatsDetails | null = null;
-    let possibleWeightRaw = false;
+    let possibleWeightRaw: boolean | undefined;
     if (payload && typeof payload === 'object') {
       const payloadObj = payload as Record<string, unknown>;
-      const parsePossibleFlag = (value: unknown): boolean => {
-        if (typeof value === 'boolean') return value;
-        if (Array.isArray(value)) {
-          return value.some((entry) => typeof entry === 'boolean' ? entry : Boolean(entry));
-        }
-        return Boolean(value);
-      };
-      possibleWeightRaw = parsePossibleFlag(
+      possibleWeightRaw = normalizeOptionalBoolean(
         (payloadObj as any).possible_weight ?? (payloadObj as any).possible_numeric
       );
       const rawCategories = payloadObj.categories && typeof payloadObj.categories === 'object'
@@ -732,7 +729,7 @@ export const loadVariableDetails: LoadVariableDetails = async (varName, opts) =>
           na_values: payloadObj.na_values ?? rawCategories.na_values,
           na_range: payloadObj.na_range ?? rawCategories.na_range,
           type: typeInfo,
-          possibleWeight: parsePossibleFlag(
+          possibleWeight: normalizeOptionalBoolean(
             (rawCategories as any).possible_weight ?? possibleWeightRaw
           ),
         };
@@ -748,25 +745,36 @@ export const loadVariableDetails: LoadVariableDetails = async (varName, opts) =>
       }
     }
     if (!statsOnly) {
+      const resolvedCategories = fragmentCategories
+        ? {
+            ...fragmentCategories,
+            possibleWeight: categories?.possibleWeight ?? possibleWeightRaw,
+          }
+        : categories || { possibleWeight: possibleWeightRaw } as VariableCategories;
       renderLabelsArea(
         varName,
-        fragmentCategories || categories || { possibleWeight: possibleWeightRaw } as VariableCategories,
+        resolvedCategories,
         { statsAvailable: !!statsDetails }
       );
     }
-    renderStatsArea(varName, statsDetails);
+    if (statsNonce === variableStatsNonce) {
+      renderStatsArea(varName, statsDetails);
+    }
   } catch (error) {
-    if (nonce !== variableDetailsNonce) return;
+    if (!statsOnly && detailsNonce !== variableDetailsNonce) return;
     if (!statsOnly) renderLabelsArea(varName, undefined, { error: true });
-    renderStatsArea(varName, null, { error: true });
+    if (statsNonce === variableStatsNonce) {
+      renderStatsArea(varName, null, { error: true });
+    }
   }
 };
 
 // Allow other UI parts (e.g. Labels editor) to refresh only the stats pane
 try {
-  coms.on('loadVariableDetailsStatsOnly', (name: unknown) => {
+  const owner = statsOwners.begin('stats-subscriptions');
+  owner.onDispose(coms.on('loadVariableDetailsStatsOnly', (name: unknown) => {
     const varName = typeof name === 'string' ? name : '';
     if (!varName) return;
     void loadVariableDetails(varName, { statsOnly: true });
-  });
+  }));
 } catch {}

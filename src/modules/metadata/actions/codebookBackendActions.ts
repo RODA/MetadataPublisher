@@ -10,6 +10,10 @@ export const createCodebookBackendActions = (deps: CodebookBackendActionsDeps) =
         return metadataRBackend.loadDDIBundle(backend);
     };
 
+    const loadDDIBundleResult: Types.LoadDDIBundleResultLoader = (backend) => {
+        return metadataRBackend.loadDDIBundleResult(backend);
+    };
+
     const listVariableNames: Types.ListVariableNames = (backend) => {
         return metadataRBackend.listVariableNames(backend, deps.reloadLoadedDataset);
     };
@@ -87,6 +91,7 @@ export const createCodebookBackendActions = (deps: CodebookBackendActionsDeps) =
         listVariableMetadata,
         listVariableNames,
         loadDDIBundle,
+        loadDDIBundleResult,
         updateVariableCategories,
         updateVariableDocState,
         updateVariableMeta,

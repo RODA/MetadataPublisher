@@ -1,6 +1,7 @@
 import { BrowserWindow, shell } from 'electron';
 import * as path from 'path';
 import { IpcEvent } from '../../transport/ipcRoutes';
+import { createLogger } from '../../library/logger';
 
 type WindowIdMap = { [key: string]: number };
 
@@ -15,6 +16,8 @@ type AuxiliaryWindowManagerOptions = {
     getAboutTitle: () => string;
     safeSend: SafeSend;
 };
+
+const log = createLogger('host:auxiliary-windows');
 
 export type AuxiliaryWindowManager = {
     openPickerWindow: (options: any) => void;
@@ -35,7 +38,9 @@ export const createAuxiliaryWindowManager = (
                 if (pickerWindow && !pickerWindow.isDestroyed()) {
                     pickerWindow.focus();
                 }
-            } catch {}
+            } catch (error) {
+                log.debug('failed to focus picker window after delay', { error });
+            }
         }, delayMs);
     };
 
@@ -46,10 +51,14 @@ export const createAuxiliaryWindowManager = (
                 if (mainWindow && !mainWindow.isDestroyed()) {
                     options.safeSend(mainWindow, 'addCover');
                 }
-            } catch {}
+            } catch (error) {
+                log.warn('failed to cover main window while refocusing picker', { error });
+            }
 
             if (pendingPickerOptions) {
-                try { pickerWindow.webContents.send(IpcEvent.pickerOptions, pendingPickerOptions); } catch {}
+                try { pickerWindow.webContents.send(IpcEvent.pickerOptions, pendingPickerOptions); } catch (error) {
+                    log.warn('failed to update existing picker options', { error });
+                }
                 pendingPickerOptions = null;
             }
 
@@ -75,7 +84,9 @@ export const createAuxiliaryWindowManager = (
         try {
             pickerWindow.removeMenu();
             pickerWindow.setMenuBarVisibility(false);
-        } catch {}
+        } catch (error) {
+            log.debug('failed to hide picker menu', { error });
+        }
 
         pickerWindow.on('closed', () => {
             options.safeSend(options.getMainWindow(), 'removeCover');
@@ -86,7 +97,10 @@ export const createAuxiliaryWindowManager = (
             options.safeSend(mainWindow, 'addCover');
         }
 
-        pickerWindow.loadFile(path.join(options.hostDirname, '../src/pages/picker.html'));
+        void pickerWindow.loadFile(path.join(options.hostDirname, '../src/pages/picker.html')).catch((error) => {
+            log.error('failed to load picker window', { error });
+            if (pickerWindow && !pickerWindow.isDestroyed()) pickerWindow.close();
+        });
         pickerWindow.webContents.once('did-finish-load', () => {
             options.safeSend(pickerWindow, IpcEvent.i18nLanguageChanged, options.getLocale());
 
@@ -145,7 +159,9 @@ export const createAuxiliaryWindowManager = (
             try {
                 aboutWindow.removeMenu();
                 aboutWindow.setMenuBarVisibility(false);
-            } catch {}
+            } catch (error) {
+                log.debug('failed to hide About menu', { error });
+            }
         }
 
         aboutWindow.on('closed', () => {
@@ -154,17 +170,28 @@ export const createAuxiliaryWindowManager = (
 
         try {
             aboutWindow.webContents.setWindowOpenHandler(({ url }) => {
-                try { void shell.openExternal(url); } catch {}
+                void shell.openExternal(url).catch((error) => {
+                    log.warn('failed to open external About link', { url, error });
+                });
                 return { action: 'deny' };
             });
             aboutWindow.webContents.on('will-navigate', (event, url) => {
                 if (typeof url === 'string' && url.startsWith('file:')) return;
-                try { event.preventDefault(); } catch {}
-                try { void shell.openExternal(url); } catch {}
+                try { event.preventDefault(); } catch (error) {
+                    log.warn('failed to prevent external navigation in About window', { url, error });
+                }
+                void shell.openExternal(url).catch((error) => {
+                    log.warn('failed to open external About navigation', { url, error });
+                });
             });
-        } catch {}
+        } catch (error) {
+            log.warn('failed to install About external-navigation guards', { error });
+        }
 
-        aboutWindow.loadFile(path.join(options.hostDirname, '../src/pages/about.html'));
+        void aboutWindow.loadFile(path.join(options.hostDirname, '../src/pages/about.html')).catch((error) => {
+            log.error('failed to load About window', { error });
+            if (aboutWindow && !aboutWindow.isDestroyed()) aboutWindow.close();
+        });
         aboutWindow.webContents.once('did-finish-load', () => {
             options.safeSend(aboutWindow, IpcEvent.i18nLanguageChanged, options.getLocale());
         });

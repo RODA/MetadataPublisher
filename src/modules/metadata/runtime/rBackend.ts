@@ -1,6 +1,7 @@
 import type { Backend } from '../../backend';
 import type { BackendRunResult } from '../../backend/types';
 import type { DDIBundle } from '../dditree.types';
+import { normalizeOptionalBoolean } from '../core/optionalBoolean';
 import * as Types from '../codebook.types';
 import {
     describeVariableRequest,
@@ -24,7 +25,9 @@ import {
     type MetadataRCommand,
 } from './rCommands';
 
-export type LoadedDatasetReloader = (backend: Backend) => Promise<boolean>;
+export type LoadedDatasetReloader = (
+    backend: Backend
+) => Promise<boolean | Types.ReloadLoadedDatasetResult>;
 
 export const ensureBackendReadyNoUi = async (backend: Backend): Promise<boolean> => {
     try {
@@ -99,6 +102,18 @@ export const decodeStringArray: Types.DecodeStringArray = (value) => {
     return Array.isArray(value) ? (value as string[]) : [];
 };
 
+const ddiBundleFailure = (
+    reason: Types.LoadDDIBundleFailureReason,
+    error: unknown
+): Types.LoadDDIBundleResult => {
+    const message = error instanceof Error ? error.message : String(error || reason);
+    return {
+        ok: false,
+        reason,
+        error: message || reason,
+    };
+};
+
 export const reconnectBackend = async (backend: Backend): Promise<boolean> => {
     try {
         if (typeof backend.restart === 'function') {
@@ -130,6 +145,27 @@ const isRecoverableBackendError = function(error: unknown): boolean {
     });
 };
 
+const normalizeReloadLoadedDatasetResult = (
+    value: boolean | Types.ReloadLoadedDatasetResult
+): Types.ReloadLoadedDatasetResult => {
+    if (value && typeof value === 'object' && 'ok' in value) {
+        return value;
+    }
+    return value
+        ? { ok: true }
+        : {
+            ok: false,
+            reason: 'load-failed',
+            error: 'Loaded dataset reload failed.',
+        };
+};
+
+const loadedDatasetReloadError = (
+    result: Exclude<Types.ReloadLoadedDatasetResult, { ok: true }>
+): Error => {
+    return new Error(`loaded-dataset-reload-failed(${result.reason}): ${result.error}`);
+};
+
 export const runOrRecoverLoadedDataset = async (
     backend: Backend,
     cmd: string,
@@ -149,9 +185,9 @@ export const runOrRecoverLoadedDataset = async (
             throw firstError;
         }
 
-        const reloaded = await reloadLoadedDataset(backend);
-        if (!reloaded) {
-            throw firstError;
+        const reloaded = normalizeReloadLoadedDatasetResult(await reloadLoadedDataset(backend));
+        if (!reloaded.ok) {
+            throw loadedDatasetReloadError(reloaded);
         }
 
         return runOrThrowNoUi(backend, cmd, opts);
@@ -178,20 +214,24 @@ export const runMetadataCommandOrRecoverLoadedDataset = async (
             throw firstError;
         }
 
-        const reloaded = await reloadLoadedDataset(backend);
-        if (!reloaded) {
-            throw firstError;
+        const reloaded = normalizeReloadLoadedDatasetResult(await reloadLoadedDataset(backend));
+        if (!reloaded.ok) {
+            throw loadedDatasetReloadError(reloaded);
         }
 
         return runMetadataCommandOrThrowNoUi(backend, request, fallbackCommand, opts);
     }
 };
 
-export const loadDDIBundle: Types.LoadDDIBundle = async (backend) => {
-    if (backend.mode !== 'nativer') return null;
+export const loadDDIBundleResult: Types.LoadDDIBundleResultLoader = async (backend) => {
+    if (backend.mode !== 'nativer') {
+        return ddiBundleFailure('unsupported-backend', 'DDI bundle loading requires the native R backend.');
+    }
 
     const ready = await ensureBackendReadyNoUi(backend);
-    if (!ready) return null;
+    if (!ready) {
+        return ddiBundleFailure('backend-not-ready', 'Backend is not ready.');
+    }
 
     try {
         const bundle = await runMetadataCommandOrThrowNoUi(
@@ -199,57 +239,51 @@ export const loadDDIBundle: Types.LoadDDIBundle = async (backend) => {
             loadDdiBundleRequest(),
             loadDdiBundleCommand()
         );
-        return decodeDDIBundle(bundle);
+        const decoded = decodeDDIBundle(bundle);
+        if (!decoded) {
+            return ddiBundleFailure('invalid-bundle', 'Invalid DDI bundle payload.');
+        }
+        return {
+            ok: true,
+            bundle: decoded,
+        };
     }
-    catch {
-        return null;
+    catch (error) {
+        return ddiBundleFailure('bundle-command-failed', error);
     }
+};
+
+export const loadDDIBundle: Types.LoadDDIBundle = async (backend) => {
+    const result = await loadDDIBundleResult(backend);
+    return result.ok ? result.bundle : null;
+};
+
+const ensureMetadataBackendReady = async (backend: Backend): Promise<void> => {
+    const ready = await ensureBackendReadyNoUi(backend);
+    if (!ready) throw new Error('backend-not-ready');
 };
 
 export const listVariableNames = async (
     backend: Backend,
     reloadLoadedDataset: LoadedDatasetReloader
 ): Promise<string[]> => {
-    const ready = await ensureBackendReadyNoUi(backend);
-    if (!ready) return [];
-
-    try {
-        const result = await runMetadataCommandOrRecoverLoadedDataset(
-            backend,
-            listVariableNamesRequest(),
-            listVariableNamesCommand(),
-            reloadLoadedDataset
-        );
-        return decodeStringArray(result);
-    }
-    catch {
-        return [];
-    }
+    await ensureMetadataBackendReady(backend);
+    const result = await runMetadataCommandOrRecoverLoadedDataset(
+        backend,
+        listVariableNamesRequest(),
+        listVariableNamesCommand(),
+        reloadLoadedDataset
+    );
+    if (!Array.isArray(result)) throw new Error('invalid-variable-names-payload');
+    return result.map((name) => String(name));
 };
 
 export const listVariableMetadata = async (
     backend: Backend,
     reloadLoadedDataset: LoadedDatasetReloader
 ): Promise<unknown[]> => {
-    const ready = await ensureBackendReadyNoUi(backend);
-    if (!ready) return [];
-
-    try {
-        const names = await runMetadataCommandOrRecoverLoadedDataset(
-            backend,
-            listVariableNamesRequest(),
-            listVariableNamesCommand(),
-            reloadLoadedDataset
-        );
-        const arr = decodeStringArray(names);
-
-        return arr.map((name) => {
-            return { name };
-        });
-    }
-    catch {
-        return [];
-    }
+    const names = await listVariableNames(backend, reloadLoadedDataset);
+    return names.map((name) => ({ name }));
 };
 
 export const getVariableMetadataBatch = async (
@@ -257,8 +291,7 @@ export const getVariableMetadataBatch = async (
     names: string[],
     reloadLoadedDataset: LoadedDatasetReloader
 ): Promise<unknown[]> => {
-    const ready = await ensureBackendReadyNoUi(backend);
-    if (!ready) return [];
+    await ensureMetadataBackendReady(backend);
 
     const list = Array.isArray(names)
         ? names.map((x) => String(x ?? '').trim()).filter(Boolean)
@@ -266,34 +299,30 @@ export const getVariableMetadataBatch = async (
 
     if (!list.length) return [];
 
-    try {
-        const payload = await runMetadataCommandOrRecoverLoadedDataset(
-            backend,
-            getVariableMetadataBatchRequest(list),
-            getVariableMetadataBatchCommand(list),
-            reloadLoadedDataset
-        ) as Record<string, unknown> | null;
-        const vars = Array.isArray((payload as any)?.vars) ? ((payload as any).vars as any[]) : [];
+    const payload = await runMetadataCommandOrRecoverLoadedDataset(
+        backend,
+        getVariableMetadataBatchRequest(list),
+        getVariableMetadataBatchCommand(list),
+        reloadLoadedDataset
+    ) as Record<string, unknown> | null;
+    if (!payload || typeof payload !== 'object' || !Array.isArray((payload as any).vars)) {
+        throw new Error('invalid-variable-metadata-payload');
+    }
+    const vars = (payload as any).vars as any[];
 
-        return vars.map((v) => {
-            return {
-                name: String(v?.name ?? ''),
-                label: String(v?.label ?? ''),
-                type: String(v?.type ?? ''),
-                measure: String(v?.measure ?? ''),
-                width: v?.width,
-                decimals: v?.decimals,
-                possible_weight: !!v?.possible_weight,
-                id: v?.id,
-                var_xml: typeof v?.var_xml === 'string' ? v.var_xml : ''
-            };
-        }).filter((v) => {
-            return !!v.name;
-        });
-    }
-    catch {
-        return [];
-    }
+    return vars.map((v) => {
+        return {
+            name: String(v?.name ?? ''),
+            label: String(v?.label ?? ''),
+            type: String(v?.type ?? ''),
+            measure: String(v?.measure ?? ''),
+            width: v?.width,
+            decimals: v?.decimals,
+            possible_weight: normalizeOptionalBoolean(v?.possible_weight),
+            id: v?.id,
+            var_xml: typeof v?.var_xml === 'string' ? v.var_xml : ''
+        };
+    }).filter((v) => !!v.name);
 };
 
 export const getVariableMetadataOne = async (
@@ -301,22 +330,16 @@ export const getVariableMetadataOne = async (
     name: string,
     reloadLoadedDataset: LoadedDatasetReloader
 ): Promise<unknown | null> => {
-    const ready = await ensureBackendReadyNoUi(backend);
-    if (!ready) return null;
-
-    try {
-        const result = await runMetadataCommandOrRecoverLoadedDataset(
-            backend,
-            getVariableMetadataOneRequest(name),
-            getVariableMetadataOneCommand(name),
-            reloadLoadedDataset
-        );
-
-        return (result && typeof result === 'object') ? result : null;
-    }
-    catch {
-        return null;
-    }
+    await ensureMetadataBackendReady(backend);
+    const result = await runMetadataCommandOrRecoverLoadedDataset(
+        backend,
+        getVariableMetadataOneRequest(name),
+        getVariableMetadataOneCommand(name),
+        reloadLoadedDataset
+    );
+    if (result === null || result === undefined) return null;
+    if (typeof result !== 'object') throw new Error('invalid-variable-metadata-payload');
+    return result;
 };
 
 export const describeVariable = async (
@@ -325,22 +348,14 @@ export const describeVariable = async (
     weightVariableName: string | undefined,
     reloadLoadedDataset: LoadedDatasetReloader
 ): Promise<unknown | null> => {
-    const ready = await ensureBackendReadyNoUi(backend);
-    if (!ready) return null;
-
-    try {
-        const result = await runMetadataCommandOrRecoverLoadedDataset(
-            backend,
-            describeVariableRequest(name, weightVariableName),
-            describeVariableCommand(name, weightVariableName),
-            reloadLoadedDataset
-        );
-
-        return result ?? null;
-    }
-    catch {
-        return null;
-    }
+    await ensureMetadataBackendReady(backend);
+    const result = await runMetadataCommandOrRecoverLoadedDataset(
+        backend,
+        describeVariableRequest(name, weightVariableName),
+        describeVariableCommand(name, weightVariableName),
+        reloadLoadedDataset
+    );
+    return result ?? null;
 };
 
 export const describeVariableStats = async (
@@ -349,22 +364,14 @@ export const describeVariableStats = async (
     weightVariableName: string | undefined,
     reloadLoadedDataset: LoadedDatasetReloader
 ): Promise<unknown | null> => {
-    const ready = await ensureBackendReadyNoUi(backend);
-    if (!ready) return null;
-
-    try {
-        const result = await runMetadataCommandOrRecoverLoadedDataset(
-            backend,
-            describeVariableStatsRequest(name, weightVariableName),
-            describeVariableStatsCommand(name, weightVariableName),
-            reloadLoadedDataset
-        );
-
-        return result ?? null;
-    }
-    catch {
-        return null;
-    }
+    await ensureMetadataBackendReady(backend);
+    const result = await runMetadataCommandOrRecoverLoadedDataset(
+        backend,
+        describeVariableStatsRequest(name, weightVariableName),
+        describeVariableStatsCommand(name, weightVariableName),
+        reloadLoadedDataset
+    );
+    return result ?? null;
 };
 
 export const updateVariableMeta = async (

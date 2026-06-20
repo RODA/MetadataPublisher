@@ -198,10 +198,19 @@ const getEmbeddedDatasetReplacement = async (
     backend: Backend,
     deps: ExportDeps,
     fileDscrXml: string
-): Promise<XmlSectionReplacement | null> => {
+): Promise<{ ok: true; replacement: XmlSectionReplacement | null } | { ok: false; error: string }> => {
     if (backend.capabilities?.supportsBinaryPayloads && backend.getEmbeddedDataset) {
         const binary = await backend.getEmbeddedDataset();
-        if (binary.ok) return fileDscrBinaryReplacement(fileDscrXml, binary.stream);
+        if (!binary.ok) {
+            return {
+                ok: false,
+                error: binary.error || 'embedded-dataset-export-failed',
+            };
+        }
+        return {
+            ok: true,
+            replacement: fileDscrBinaryReplacement(fileDscrXml, binary.stream),
+        };
     }
 
     try {
@@ -211,10 +220,21 @@ const getEmbeddedDatasetReplacement = async (
             getEmbeddedDatasetB64Command()
         );
         if (typeof embedded === 'string' && embedded.trim()) {
-            return fileDscrReplacement(fileDscrXml, embedded);
+            return {
+                ok: true,
+                replacement: fileDscrReplacement(fileDscrXml, embedded),
+            };
         }
-    } catch {}
-    return null;
+        return {
+            ok: true,
+            replacement: null,
+        };
+    } catch (error) {
+        return {
+            ok: false,
+            error: error instanceof Error ? error.message : String(error),
+        };
+    }
 };
 
 const buildSourceDdiXmlStream = async (
@@ -260,7 +280,8 @@ const buildSourceDdiXmlStream = async (
     const fileDscrXml = getTopSectionXmlFromCodebook(deps.getLoadedCodebook(), 'fileDscr');
     if (fileDscrXml?.trim()) {
         const embeddedReplacement = await getEmbeddedDatasetReplacement(backend, deps, fileDscrXml);
-        if (embeddedReplacement) replacements.set('fileDscr', embeddedReplacement);
+        if (!embeddedReplacement.ok) return embeddedReplacement;
+        if (embeddedReplacement.replacement) replacements.set('fileDscr', embeddedReplacement.replacement);
     }
 
     const chunks = spliceTopLevelXmlSections({
@@ -316,7 +337,8 @@ const buildForeignDdiXmlStream = async (
     const fileDscrXml = getTopSectionXmlFromCodebook(exportTree, 'fileDscr');
     if (fileDscrXml?.trim()) {
         const embeddedReplacement = await getEmbeddedDatasetReplacement(backend, deps, fileDscrXml);
-        if (embeddedReplacement) replacements.set('fileDscr', embeddedReplacement);
+        if (!embeddedReplacement.ok) return embeddedReplacement;
+        if (embeddedReplacement.replacement) replacements.set('fileDscr', embeddedReplacement.replacement);
     }
 
     const chunks = spliceTopLevelXmlSections({
@@ -375,23 +397,49 @@ const writeStreamChunk = async (writer: fs.WriteStream, value: BlobPart): Promis
     });
 };
 
-const writeReadableStreamToPath = async (
+const destroyWriteStreamAndWait = async (writer: fs.WriteStream): Promise<void> => {
+    if (writer.closed) return;
+
+    await new Promise<void>((resolve) => {
+        writer.once('close', () => resolve());
+        if (!writer.destroyed) {
+            writer.destroy();
+        }
+    });
+};
+
+const atomicTempPathFor = (outPath: string): string => {
+    const dir = path.dirname(outPath);
+    const base = path.basename(outPath);
+    const suffix = `${process.pid}-${Date.now()}-${Math.random().toString(36).slice(2)}`;
+    return path.join(dir, `.${base}.${suffix}.tmp`);
+};
+
+export const writeReadableStreamToPathAtomic = async (
     stream: ReadableStream<BlobPart>,
     outPath: string
 ): Promise<void> => {
+    const tmpPath = atomicTempPathFor(outPath);
     const reader = stream.getReader();
-    const writer = fs.createWriteStream(outPath);
+    const writer = fs.createWriteStream(tmpPath, { flags: 'wx' });
+    let completed = false;
     try {
         while (true) {
             const next = await reader.read();
             if (next.done) break;
             await writeStreamChunk(writer, next.value);
         }
-    } finally {
-        reader.releaseLock();
         await new Promise<void>((resolve, reject) => {
             writer.end((error?: Error | null) => error ? reject(error) : resolve());
         });
+        await fs.promises.rename(tmpPath, outPath);
+        completed = true;
+    } finally {
+        reader.releaseLock();
+        if (!completed) {
+            await destroyWriteStreamAndWait(writer);
+            try { await fs.promises.unlink(tmpPath); } catch {}
+        }
     }
 };
 
@@ -462,7 +510,12 @@ export const buildDdiXmlForExportWithDeps = async (
         if (typeof embedded === 'string' && embedded.trim()) {
             xml = upsertEmbeddedDatasetNoteInXml(xml, embedded);
         }
-    } catch {}
+    } catch (error) {
+        return {
+            ok: false as const,
+            error: error instanceof Error ? error.message : String(error),
+        };
+    }
 
     const clean = sanitizeExportXml(xml);
     if (!clean.ok) return { ok: false as const, error: clean.error };
@@ -499,6 +552,6 @@ export const exportDdiXmlToPathWithDeps = async (
     const built = await buildDdiXmlStreamForExportWithDeps(backend, deps);
     if (!built.ok) return built;
 
-    await writeReadableStreamToPath(built.stream, outPath);
+    await writeReadableStreamToPathAtomic(built.stream, outPath);
     return { ok: true as const };
 };

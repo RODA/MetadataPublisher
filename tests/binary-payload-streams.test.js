@@ -6,6 +6,7 @@ const {
     createBase64EncodeStream,
 } = require('../dist/modules/metadata/io/base64Streams');
 const {
+    loadCodebookXmlStreamResultWithDeps,
     loadCodebookXmlStreamWithDeps,
 } = require('../dist/modules/metadata/io/codebookLoad');
 
@@ -117,4 +118,60 @@ test('stream codebook load decodes embedded base64 directly into backend binary 
     assert.equal(tree.name, 'codeBook');
     assert.equal(tree.dataset_missing, false);
     assert.equal(JSON.stringify(tree).includes(payload), false);
+});
+
+test('stream codebook load result reports backend readiness failures', async () => {
+    const result = await loadCodebookXmlStreamResultWithDeps(
+        {
+            mode: 'web',
+            capabilities: {
+                supportsHostMounts: false,
+                supportsLocalFilesystem: false,
+                supportsBinaryPayloads: true,
+            },
+            ensureReady: async () => 'refused',
+            run: async () => assert.fail('run should not be called when backend is refused'),
+        },
+        new Blob(['<codeBook/>']).stream(),
+        { appVersion: 'test', getDdiElement: () => null }
+    );
+
+    assert.deepEqual(result, {
+        ok: false,
+        reason: 'backend-not-ready',
+        error: 'Backend is not ready.',
+    });
+});
+
+test('stream codebook load result reports embedded dataset load failures', async () => {
+    const xml = [
+        '<codeBook><fileDscr>',
+        '<notes ID="rawdata" subject="R dataset, serialized gzip">QUJD</notes>',
+        '</fileDscr></codeBook>',
+    ].join('');
+    const result = await loadCodebookXmlStreamResultWithDeps(
+        {
+            mode: 'web',
+            capabilities: {
+                supportsHostMounts: false,
+                supportsLocalFilesystem: false,
+                supportsBinaryPayloads: true,
+            },
+            ensureReady: async () => 'ready',
+            run: async () => ({ ok: true }),
+            runMetadataCommand: async () => ({ ok: true }),
+            loadEmbeddedDataset: async (stream) => {
+                await readBytes(stream);
+                return { ok: false, error: 'synthetic embedded load failure' };
+            },
+        },
+        new Blob([xml]).stream(),
+        { appVersion: 'test', getDdiElement: () => null }
+    );
+
+    assert.deepEqual(result, {
+        ok: false,
+        reason: 'xml-load-failed',
+        error: 'synthetic embedded load failure',
+    });
 });

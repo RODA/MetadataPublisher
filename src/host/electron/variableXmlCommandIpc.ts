@@ -73,9 +73,18 @@ export const registerVariableXmlCommandIpc = (options: RegisterVariableXmlComman
             const outXml = finalRes.xml;
             const prefix = (existingOverride?.prefix ?? entry?.prefix ?? '') || '';
             const outPrefixed = prefixXmlFragment(outXml, prefix);
+            try {
+                await cdbact.persistVarFragmentAndOrder(name, outPrefixed);
+            } catch (error) {
+                logger.error('persist variable XML command failed', { name, error });
+                return {
+                    ok: false,
+                    reason: 'fragment-sync-failed',
+                    error: String((error as any)?.message ?? error),
+                };
+            }
             cdb.setVarXmlOverride(name, outPrefixed, prefix);
             cdb.setVarXmlFragment(name, outPrefixed, prefix);
-            void cdbact.persistVarFragmentShadowVoid(name, outPrefixed);
             try { cdb.setDataDscrTouched(true); } catch (error) {
                 logger.warn('failed to mark dataDscr touched after variable XML command', { name, error });
             }

@@ -55,9 +55,13 @@ export const createMainProcessMainWindow = (
         );
     });
 
-    if (options.development) setTimeout(() => { mainWindow.focus(); }, 0);
+    if (options.development) setTimeout(() => {
+        if (!mainWindow.isDestroyed()) mainWindow.focus();
+    }, 0);
 
-    mainWindow.loadFile(path.join(options.hostDirname, '../src/pages/main.html'));
+    void mainWindow.loadFile(path.join(options.hostDirname, '../src/pages/main.html')).catch((error) => {
+        options.reportStartupFailure('The main window failed to load.', error);
+    });
 
     options.rebuildApplicationMenu();
 
@@ -72,7 +76,11 @@ export const createMainProcessMainWindow = (
     }
 
     if (options.development) {
-        mainWindow.webContents.openDevTools();
+        try {
+            mainWindow.webContents.openDevTools();
+        } catch (error) {
+            log.warn('failed to open main window developer tools', { error });
+        }
         setTimeout(() => {
             if (!mainWindow.isDestroyed()) {
                 mainWindow.focus();

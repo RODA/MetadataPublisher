@@ -188,8 +188,12 @@ app.whenReady().then(async () => {
             mainWindow,
             auxiliaryWindows,
             outputPath: packagedSecuritySmokeOutput,
+        }).catch((error) => {
+            reportStartupFailure('Packaged security smoke failed.', error);
         });
     }
+}).catch((error) => {
+    reportStartupFailure('Application initialization failed.', error);
 });
 
 app.on('window-all-closed', () => {

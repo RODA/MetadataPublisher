@@ -22,7 +22,35 @@ export const commitLoadedCodebookSession = async (opts: {
     setShadowXmlPath: (path: string | null) => void;
     setVarFragmentStoreDir: (dir: string | null) => void;
     setVarFragmentOrder: (order: string[]) => void;
-}): Promise<{ shadowPath: string; fragDir: string; shadowReady: boolean }> => {
+}): Promise<{ ok: true; shadowPath: string; fragDir: string } | { ok: false; error: string }> => {
+    const shadowPath = makeShadowPathForSource(opts.userDataDir, opts.effectiveLoadPath);
+    const fragDir = `${shadowPath}.vars`;
+
+    try {
+        await fs.promises.rm(fragDir, { recursive: true, force: true });
+        await fs.promises.mkdir(fragDir, { recursive: true });
+    } catch (error) {
+        return {
+            ok: false,
+            error: `fragment-store-setup-failed: ${error instanceof Error ? error.message : String(error)}`,
+        };
+    }
+
+    try {
+        await fs.promises.mkdir(path.dirname(shadowPath), { recursive: true });
+        if (opts.isXmlInput) {
+            await fs.promises.copyFile(opts.effectiveLoadPath, shadowPath);
+        } else {
+            const xml = serializeJsonNodeToXml(opts.codebook, 0);
+            await fs.promises.writeFile(shadowPath, xml, 'utf8');
+        }
+    } catch (error) {
+        return {
+            ok: false,
+            error: `shadow-setup-failed: ${error instanceof Error ? error.message : String(error)}`,
+        };
+    }
+
     opts.setLoadedCodebook(opts.codebook);
     opts.setLoadedCodebookSourcePath(opts.effectiveLoadPath);
     opts.setLoadedCodebookExportHintPath(opts.stableSourcePath);
@@ -33,30 +61,11 @@ export const commitLoadedCodebookSession = async (opts: {
     opts.clearVarXmlFragments();
     opts.clearVarFragmentStore();
 
-    const shadowPath = makeShadowPathForSource(opts.userDataDir, opts.effectiveLoadPath);
     opts.setShadowXmlPath(shadowPath);
-    const fragDir = `${shadowPath}.vars`;
     opts.setVarFragmentStoreDir(fragDir);
     opts.setVarFragmentOrder([]);
 
-    try {
-        await fs.promises.rm(fragDir, { recursive: true, force: true });
-        await fs.promises.mkdir(fragDir, { recursive: true });
-    } catch {}
-
-    try {
-        await fs.promises.mkdir(path.dirname(shadowPath), { recursive: true });
-        if (opts.isXmlInput) {
-            await fs.promises.copyFile(opts.effectiveLoadPath, shadowPath);
-        } else {
-            const xml = serializeJsonNodeToXml(opts.codebook, 0);
-            await fs.promises.writeFile(shadowPath, xml, 'utf8');
-        }
-        return { shadowPath, fragDir, shadowReady: true };
-    } catch {
-        opts.setShadowXmlPath(null);
-        return { shadowPath, fragDir, shadowReady: false };
-    }
+    return { ok: true, shadowPath, fragDir };
 };
 
 export const commitNewCodebookSession = (opts: {

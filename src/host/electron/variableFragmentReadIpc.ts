@@ -4,6 +4,9 @@ import { IpcInvoke } from '../../transport/ipcRoutes';
 import * as cdb from '../../modules/metadata/codebook';
 import * as cdbact from '../../modules/metadata/codebookActions';
 import { deriveVarSignalsFromVarXmlJs } from '../../modules/metadata/mutations/codebookMutations';
+import { createLogger } from '../../library/logger';
+
+const logger = createLogger('host:ipc:variable-fragment-read');
 
 type VarXmlFragment = {
     xml: string;
@@ -67,7 +70,9 @@ export const registerVariableFragmentReadIpc = (options: RegisterVariableFragmen
                         cdb.setVarXmlFragment(name, built, '');
                         await cdbact.persistVarFragmentShadowVoid(name, built);
                         processed.push(name);
-                    } catch {}
+                    } catch (error) {
+                        logger.warn('failed to cache primed variable fragment', { name, error });
+                    }
                 }
             }
             const remaining = names.slice(stopAt).filter((n) => !processed.includes(n));
@@ -90,33 +95,26 @@ export const registerVariableFragmentReadIpc = (options: RegisterVariableFragmen
                 labels: signal.categories.map((c) => String(c.label ?? '')),
                 na_values: Array.isArray(signal.missing_values) ? [...signal.missing_values] : [],
                 na_range: signal.missing_range ?? null,
-                possible_weight: true,
+                possible_weight: undefined,
                 type: [],
             };
-        } catch {
-            return null;
+        } catch (error) {
+            throw new Error(`variable-categories-read-failed: ${error instanceof Error ? error.message : String(error)}`);
         }
     });
 
     options.ipcMain.handle(IpcInvoke.describeVariable, async (_event, variableName: string, weightVariableName?: string) => {
         const name = typeof variableName === 'string' ? variableName : '';
-        if (!name) return null;
-
-        try {
-            return await cdbact.describeVariable(options.getBackend(), name, weightVariableName);
-        } catch {
-            return null;
-        }
+        if (!name) throw new Error('invalid-variable-name');
+        return cdbact.describeVariable(options.getBackend(), name, weightVariableName);
     });
 
     options.ipcMain.handle(IpcInvoke.describeVariableStats, async (_event, variableName: string, weightVariableName?: string) => {
         const name = typeof variableName === 'string' ? variableName : '';
-        if (!name) return null;
+        if (!name) throw new Error('invalid-variable-name');
         foregroundStatsRequests += 1;
         try {
             return await cdbact.describeVariableStats(options.getBackend(), name, weightVariableName);
-        } catch {
-            return null;
         } finally {
             foregroundStatsRequests = Math.max(0, foregroundStatsRequests - 1);
         }

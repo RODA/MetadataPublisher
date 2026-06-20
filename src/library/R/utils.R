@@ -1657,8 +1657,11 @@ env$get_embedded_dataset_b64 <- function() {
         base64enc::base64encode(gz)
     }, capture = TRUE)
 
-    if (!is.null(tc$error) || is.null(tc$value) || !length(tc$value)) {
-        return("")
+    if (!is.null(tc$error)) {
+        admisc::stopError(as.character(tc$error)[1])
+    }
+    if (is.null(tc$value) || !length(tc$value)) {
+        admisc::stopError("Embedded dataset serialization failed.")
     }
     as.character(tc$value)[1]
 }

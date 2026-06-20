@@ -39,6 +39,7 @@ import {
   setRendererVariableMetadataCache,
   setRendererVariablePrefetchPromise,
 } from '../variableCacheState';
+import { setRendererWeightVariableName } from '../weightVariableState';
 import {
   applyFontScale,
   ensureDocLayout,
@@ -73,6 +74,7 @@ import {
   setDocTreeContext,
 } from '../docTree';
 import { renderDocMeta } from '../docMeta';
+import { createLifecycleOwnerRegistry } from '../lifecycleOwners';
 import {
   captureDocScrollRestore,
   captureMetaLeafScroll,
@@ -99,7 +101,7 @@ import { normalizeName, prettyXmlExample } from '../shared';
 import { shouldAvoidDataDscr, shouldRenderFullPath } from '../renderOptions';
 import { extractVariableCategoriesFromVarXml } from '../varXml';
 import { applyCodebookCommand, applyVariableDocCommand } from '../codebookCommands';
-import { initLeafBottomSplitter, initLeafSplitter } from '../splitters';
+import { disposeMetaLeafSplitters, initLeafBottomSplitter, initLeafSplitter } from '../splitters';
 import { adjustExpandedAfterDeletion, mountAriaTree, treeUiState } from './ariaTree';
 import { updateDocAddButtons } from './toolbar';
 import type {
@@ -115,6 +117,7 @@ import type {
 const dropLogger = createLogger('renderer:drop');
 const labelsLogger = createLogger('renderer:labels');
 const treeLogger = createLogger('renderer:tree');
+const treeInitOwners = createLifecycleOwnerRegistry();
 
 function normToTree(
   node: NormNode,
@@ -134,6 +137,7 @@ function normToTree(
 }
 
 export const initTree: InitTree = () => {
+  const owner = treeInitOwners.begin('tree-init');
   const container = document.querySelector('.tree-wrapper') as HTMLElement | null;
   if (!container) return;
 
@@ -411,11 +415,11 @@ export const initTree: InitTree = () => {
   };
 
   loadFontScale();
-  onMain(IpcEvent.fontScaleChanged, (_e, scale: unknown) => {
+  owner.onDispose(onMain(IpcEvent.fontScaleChanged, (_e, scale: unknown) => {
     const n = typeof scale === 'number' ? scale : Number(scale);
     if (!Number.isFinite(n)) return;
     applyFontScale(n, { persist: false });
-  });
+  }));
   if (topToolbar) {
     controlsSlot = topToolbar.querySelector('.tree-controls') as HTMLElement | null;
     if (!controlsSlot) {
@@ -1010,6 +1014,8 @@ export const initTree: InitTree = () => {
     datasetSelectionKind: null as 'editor' | 'variable' | null,
     datasetSelectedVariable: null as string | null,
   };
+  let datasetGeneration = 0;
+  let docVariableLoadNonce = 0;
 
   const clearTreeState = () => {
     state.selectedId = null;
@@ -1543,6 +1549,9 @@ export const initTree: InitTree = () => {
     // For full loads (initial or new codebook), reset dataset/variable state.
     // For incremental codebook updates (e.g., inserting elements), preserve it.
     if (!incrementalUpdate) {
+      datasetGeneration += 1;
+      docVariableLoadNonce += 1;
+      const loadGeneration = datasetGeneration;
       resetVariableCache();
       hideDatasetView();
       // Start variable metadata prefetch immediately after a full codebook load
@@ -1552,6 +1561,7 @@ export const initTree: InitTree = () => {
           try {
             // Fast prefetch path: get all names first so Variables can render immediately.
             const names: unknown = await invokeTypedMain(IpcInvoke.variableNames);
+            if (loadGeneration !== datasetGeneration) return;
             const arr = Array.isArray(names) ? (names as string[]) : [];
             const variables = arr.map((name) => ({ name: String(name) }));
             setRendererVariableMetadataCache([...variables]);
@@ -1563,6 +1573,7 @@ export const initTree: InitTree = () => {
                 try {
                   const warmNames = arr.slice(0, warmCount).map((x) => String(x ?? '')).filter(Boolean);
                   const rows: unknown = await invokeTypedMain(IpcInvoke.variableMetaBatch, warmNames);
+                  if (loadGeneration !== datasetGeneration) return;
                   const byName = new Map<string, Record<string, unknown>>();
                   if (Array.isArray(rows)) {
                     for (const row of rows) {
@@ -1591,9 +1602,11 @@ export const initTree: InitTree = () => {
                 const BATCH = 20;
                 const sleep = (ms: number) => new Promise<void>((resolve) => setTimeout(resolve, ms));
                 while (queue.length) {
+                  if (loadGeneration !== datasetGeneration) return;
                   const chunk = queue.slice(0, BATCH);
                   queue = queue.slice(BATCH);
                   const res = await invokeTypedMain(IpcInvoke.primeVariableFragmentsBatch, chunk);
+                  if (loadGeneration !== datasetGeneration) return;
                   const rem = Array.isArray(res?.remaining) ? (res.remaining as string[]) : [];
                   if (rem.length) {
                     // Foreground statistics should take priority, but background priming should resume promptly.
@@ -1610,7 +1623,9 @@ export const initTree: InitTree = () => {
           } catch {
             // Best effort prefetch only.
           } finally {
-            setRendererVariablePrefetchPromise(null);
+            if (loadGeneration === datasetGeneration) {
+              setRendererVariablePrefetchPromise(null);
+            }
           }
         })();
         setRendererVariablePrefetchPromise(runner);
@@ -1771,9 +1786,12 @@ export const initTree: InitTree = () => {
     }
   };
   labelsLogger.debug('fetching DDI elements');
-  invokeTypedMain(IpcInvoke.ddiElements).then((elements) => applyElements(elements)).catch(() => {});
+  invokeTypedMain(IpcInvoke.ddiElements).then((elements) => {
+    if (!owner.signal.aborted) applyElements(elements);
+  }).catch(() => {});
   // Fetch global attribute specs (shared across elements, excluding root codeBook)
   invokeTypedMain(IpcInvoke.ddiGlobalAttributes).then((globals) => {
+    if (owner.signal.aborted) return;
     if (globals && typeof globals === 'object') {
       state.globalAttributes = globals as Record<string, any>;
       try {
@@ -1786,13 +1804,14 @@ export const initTree: InitTree = () => {
   }).catch(() => {});
   // Fetch monolingual flag (xml:lang on root codeBook)
   invokeTypedMain(IpcInvoke.monolangGet).then((flag) => {
+    if (owner.signal.aborted) return;
     state.monolang = flag === true;
     rerenderTreeWithElements();
   }).catch(() => {});
   // Also react to a broadcast once main finishes boot and computes elements
-  coms.on('ddi-elements', (elements: unknown) => applyElements(elements));
+  owner.onDispose(coms.on('ddi-elements', (elements: unknown) => applyElements(elements)));
   // React to broadcast of global attribute specs
-  coms.on('ddi-global-attributes', (globals: unknown) => {
+  owner.onDispose(coms.on('ddi-global-attributes', (globals: unknown) => {
     if (globals && typeof globals === 'object') {
       state.globalAttributes = globals as Record<string, any>;
       rerenderTreeWithElements();
@@ -1803,10 +1822,10 @@ export const initTree: InitTree = () => {
         }
       } catch {}
     }
-  });
+  }));
 
   // React to monolang flag changes from main (root xml:lang toggled)
-  onMain(IpcEvent.monolangChanged, (_e, flag: unknown) => {
+  owner.onDispose(onMain(IpcEvent.monolangChanged, (_e, flag: unknown) => {
     state.monolang = flag === true;
     rerenderTreeWithElements();
     // Also refresh variable-level documentation metadata so global attributes
@@ -1820,13 +1839,13 @@ export const initTree: InitTree = () => {
         }
       }
     } catch {}
-  });
+  }));
 
   // 2) Also listen for a later broadcast
-  coms.on('xmlcodebook', (book: unknown) => render(book));
+  owner.onDispose(coms.on('xmlcodebook', (book: unknown) => render(book)));
 
   // Reset to a new, empty document: hide metadata, show drop overlay, clear tree
-  coms.on('newDocument', () => {
+  owner.onDispose(coms.on('newDocument', () => {
     try {
       state.lastPayload = null;
       state.treeRoot = null;
@@ -1834,6 +1853,7 @@ export const initTree: InitTree = () => {
       state.selectedPath = [];
       state.datasetMissing = false;
       setRendererDatasetMissing(false);
+      disposeMetaLeafSplitters();
       clearMetaContent();
       const variableAreaEl = document.getElementById('variableArea') as HTMLElement | null;
       if (variableAreaEl) variableAreaEl.innerHTML = '';
@@ -1867,10 +1887,10 @@ export const initTree: InitTree = () => {
       if (docBtn) { docBtn.disabled = true; docBtn.classList.remove('is-active'); }
       clearDocUiState();
     } catch {}
-  });
+  }));
 
   // React to Tree Label Mode changes from Settings menu
-  coms.on(IpcEvent.treeLabelModeChanged, (mode: unknown) => {
+  owner.onDispose(coms.on(IpcEvent.treeLabelModeChanged, (mode: unknown) => {
     const m = String(mode);
     if (m === 'name' || m === 'title' || m === 'both') {
       labelsLogger.debug('tree label mode changed', { mode: m });
@@ -1881,9 +1901,9 @@ export const initTree: InitTree = () => {
         if (docTreeRoot) renderDocTree(docTreeRoot);
       }
     }
-  });
+  }));
 
-  coms.on('docInsertVarElement', async (payload: unknown) => {
+  owner.onDispose(coms.on('docInsertVarElement', async (payload: unknown) => {
     try {
       if (!payload || typeof payload !== 'object') return;
       const obj = payload as any;
@@ -2104,15 +2124,24 @@ export const initTree: InitTree = () => {
 
       restoreDocScroll();
     } catch {}
-  });
+  }));
 
-  coms.on('docVarChanged', () => {
+  owner.onDispose(coms.on('docVarChanged', () => {
     // Async: we must rebuild the tree before rendering, otherwise users see the default skeleton.
+    docVariableLoadNonce += 1;
+    const requestNonce = docVariableLoadNonce;
     void (async () => {
       try {
-        if (!isDocLayoutInitialized()) return;
+        if (owner.signal.aborted || !isDocLayoutInitialized()) return;
         await ensureDdiElementsLoaded();
+        if (owner.signal.aborted || requestNonce !== docVariableLoadNonce) return;
         const varName = getRendererDatasetSelectedVariable();
+        const selectionStillCurrent = () => (
+          !owner.signal.aborted &&
+          requestNonce === docVariableLoadNonce &&
+          getRendererDatasetSelectionKind() === 'variable' &&
+          getRendererDatasetSelectedVariable() === varName
+        );
         const key = getRendererDatasetSelectionKind() === 'variable' && varName ? String(varName) : '__default__';
         const prevVarName = getLastDocVarName() as string | undefined;
         const sameVar = !!(varName && prevVarName && String(prevVarName) === String(varName));
@@ -2126,6 +2155,7 @@ export const initTree: InitTree = () => {
         if (getRendererDatasetSelectionKind() === 'variable' && varName) {
           try {
             const res = await invokeTypedMain(IpcInvoke.variableXmlFragment, String(varName));
+            if (!selectionStillCurrent()) return;
             if (res && typeof res === 'object' && (res as any).ok === true) {
               const xml = String((res as any).xml ?? '');
               const xmlns = String((res as any).xmlns ?? '');
@@ -2133,6 +2163,8 @@ export const initTree: InitTree = () => {
             }
           } catch {}
         }
+
+        if (varName && !selectionStillCurrent()) return;
 
         setLastDocVar(
           key,
@@ -2155,11 +2187,11 @@ export const initTree: InitTree = () => {
         restorePendingDocScroll();
       } catch {}
     })();
-  });
+  }));
 
   // Fast path: when editing value labels in Labels area, patch the in-memory Documentation tree
   // immediately so users see the change without waiting for the backend debounce/apply roundtrip.
-  coms.on('docPatchVariableCategories', (payload: unknown) => {
+  owner.onDispose(coms.on('docPatchVariableCategories', (payload: unknown) => {
     try {
       if (!isDocLayoutInitialized() || !isDocTabActive()) return;
       if (!payload || typeof payload !== 'object') return;
@@ -2271,10 +2303,10 @@ export const initTree: InitTree = () => {
       // Restore scroll after the re-render settles.
       restorePendingDocScroll();
     } catch {}
-  });
+  }));
 
   // Fast path: while typing a variable name in Variables area, mirror it into Documentation var@name.
-  coms.on('docPatchVarName', (payload: unknown) => {
+  owner.onDispose(coms.on('docPatchVarName', (payload: unknown) => {
     try {
       if (!isDocLayoutInitialized() || !isDocTabActive()) return;
       if (!payload || typeof payload !== 'object') return;
@@ -2307,10 +2339,10 @@ export const initTree: InitTree = () => {
         }
       } catch {}
     } catch {}
-  });
+  }));
 
   // Fast path: while typing Decimals in Variables area, mirror it into Documentation var@dcml.
-  coms.on('docPatchVarDcml', (payload: unknown) => {
+  owner.onDispose(coms.on('docPatchVarDcml', (payload: unknown) => {
     try {
       if (!isDocLayoutInitialized() || !isDocTabActive()) return;
       if (!payload || typeof payload !== 'object') return;
@@ -2382,10 +2414,10 @@ export const initTree: InitTree = () => {
         }
       } catch {}
     } catch {}
-  });
+  }));
 
   // Fast path: while typing Width in Variables area, mirror it into Documentation varFormat content.
-  coms.on('docPatchVarWidth', (payload: unknown) => {
+  owner.onDispose(coms.on('docPatchVarWidth', (payload: unknown) => {
     try {
       if (!isDocLayoutInitialized() || !isDocTabActive()) return;
       if (!payload || typeof payload !== 'object') return;
@@ -2436,10 +2468,10 @@ export const initTree: InitTree = () => {
         }
       } catch {}
     } catch {}
-  });
+  }));
 
   // Fast path: while changing Measure in Variables area, mirror it into Documentation var@nature.
-  coms.on('docPatchVarNature', (payload: unknown) => {
+  owner.onDispose(coms.on('docPatchVarNature', (payload: unknown) => {
     try {
       if (!isDocLayoutInitialized() || !isDocTabActive()) return;
       if (!payload || typeof payload !== 'object') return;
@@ -2495,10 +2527,10 @@ export const initTree: InitTree = () => {
         }
       } catch {}
     } catch {}
-  });
+  }));
 
   // Fast path: while changing Type in Variables area, mirror it into Documentation varFormat@type.
-  coms.on('docPatchVarType', (payload: unknown) => {
+  owner.onDispose(coms.on('docPatchVarType', (payload: unknown) => {
     try {
       if (!isDocLayoutInitialized() || !isDocTabActive()) return;
       if (!payload || typeof payload !== 'object') return;
@@ -2560,11 +2592,11 @@ export const initTree: InitTree = () => {
         }
       } catch {}
     } catch {}
-  });
+  }));
 
   // Fast path: while typing a variable label in Variables area, mirror it into Documentation var/labl
   // so docMeta + doc tree label update without waiting for the backend apply.
-  coms.on('docPatchVarLabel', (payload: unknown) => {
+  owner.onDispose(coms.on('docPatchVarLabel', (payload: unknown) => {
     try {
       if (!isDocLayoutInitialized() || !isDocTabActive()) return;
       if (!payload || typeof payload !== 'object') return;
@@ -2631,7 +2663,7 @@ export const initTree: InitTree = () => {
         }
       } catch {}
     } catch {}
-  });
+  }));
 
   function renderMetadataImpl() {
     const metaArea = getMetaArea();
@@ -2649,6 +2681,7 @@ export const initTree: InitTree = () => {
     if (shouldAvoidDataDscr() && isDataDscrName(node.name)) return;
 
     const prevScroll = metaContent.scrollTop;
+    disposeMetaLeafSplitters();
     metaContent.innerHTML = '';
     controlsSlot.innerHTML = '';
 
@@ -3504,6 +3537,7 @@ export const initTree: InitTree = () => {
 
 const resetVariableCache = () => {
   resetRendererVariableCache();
+  setRendererWeightVariableName(null);
   setRendererDatasetSelectionKind(null);
   setRendererDatasetSelectedVariable(null);
   setLastRendererDatasetSelectedVariable(null);

@@ -54,6 +54,9 @@ jobs:
       - name: Build Electron app (Windows Intel)
         run: npx electron-builder --win nsis portable --x64 --publish never
 
+      - name: Smoke packaged app security
+        run: npm run smoke:packaged-security
+
       - name: Rename Windows artifacts
         run: npm run rename:win
 

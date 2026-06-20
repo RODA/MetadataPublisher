@@ -1,17 +1,25 @@
 export const loadWithReconnectRetry = async <T>(opts: {
     loadOnce: () => Promise<T | null>;
+    isLoaded?: (value: T | null) => boolean;
+    shouldRetry?: (value: T | null) => boolean;
     reconnect: () => Promise<boolean>;
     onReconnect?: () => void;
     timingLog?: (label: string, details?: Record<string, unknown>) => void;
     now?: () => number;
 }): Promise<T | null> => {
     const now = opts.now || (() => Date.now());
+    const isLoaded = opts.isLoaded || ((value: T | null) => !!value);
+    const shouldRetry = opts.shouldRetry || ((value: T | null) => !isLoaded(value));
 
     const firstStart = now();
     let loaded = await opts.loadOnce();
     opts.timingLog?.('loadCodebookFile:loadCodebook-call', { ms: now() - firstStart });
 
-    if (loaded) {
+    if (isLoaded(loaded)) {
+        return loaded;
+    }
+
+    if (!shouldRetry(loaded)) {
         return loaded;
     }
 

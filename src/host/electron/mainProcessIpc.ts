@@ -1,7 +1,7 @@
 import type { App, BrowserWindow, Dialog, IpcMain } from 'electron';
 import type { Backend } from '../../modules/backend';
 import { registerAboutInfoIpc } from './aboutInfoIpc';
-import { createApplyCodebookMutation, registerCodebookCoreIpc } from './codebookCoreIpc';
+import { createApplyCodebookMutation, createApplyCodebookMutations, registerCodebookCoreIpc } from './codebookCoreIpc';
 import { registerDdiInsertElementIpc } from './ddiInsertElementIpc';
 import { registerDdiLookupIpc } from './ddiLookupIpc';
 import { registerDroppedFileIpc } from './droppedFileIpc';
@@ -29,7 +29,7 @@ type SettingsStore = {
 };
 
 type CodebookActions = {
-    loadCodebookFile: (filePath: string) => Promise<unknown>;
+    loadCodebookFile: (filePath: string) => Promise<{ ok: boolean; reason?: string; error?: string }>;
     promptLoadCodebook: () => Promise<unknown> | unknown;
     broadcastMonolang: () => void;
 };
@@ -51,6 +51,11 @@ type RegisterMainProcessIpcOptions = {
     settings: SettingsStore;
     t: (key: string, vars?: Record<string, string>) => string;
     windowIds: { [key: string]: number };
+};
+
+export const isDuplicateIpcHandlerError = (error: unknown): boolean => {
+    const message = error instanceof Error ? error.message : String(error);
+    return /second handler|already registered|handler.*exists/i.test(message);
 };
 
 export const registerMainProcessIpc = (options: RegisterMainProcessIpcOptions): void => {
@@ -84,14 +89,15 @@ export const registerMainProcessIpc = (options: RegisterMainProcessIpcOptions): 
             t: (key) => options.t(key),
         });
 
-        const applyCodebookMutation = createApplyCodebookMutation();
+        const applyCodebookMutations = createApplyCodebookMutations();
+        const applyCodebookMutation = createApplyCodebookMutation(applyCodebookMutations);
         registerCodebookCoreIpc({
             ipcMain: options.ipcMain,
             applyCodebookMutation,
         });
         registerDdiInsertElementIpc({
             ipcMain: options.ipcMain,
-            applyCodebookMutation,
+            applyCodebookMutations,
             getMainWindow: options.getMainWindow,
             safeSend: options.safeSend,
         });
@@ -119,5 +125,8 @@ export const registerMainProcessIpc = (options: RegisterMainProcessIpcOptions): 
             ipcMain: options.ipcMain,
             readVarXmlFragmentFast,
         });
-    } catch { /* noop: handler may already be registered in some hot-reload flows */ }
+    } catch (error) {
+        if (!isDuplicateIpcHandlerError(error)) throw error;
+        // Hot reload may re-register handlers that are already live.
+    }
 };

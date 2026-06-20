@@ -86,12 +86,18 @@ const emit = (scope: string, level: LogLevel, message: string, details?: LogDeta
         ...(details ? { details: serialize(details) } : {}),
     };
     const line = JSON.stringify(record);
-    if (level === 'error') {
-        console.error(line);
-    } else if (level === 'warn') {
-        console.warn(line);
-    } else {
-        console.log(line);
+    try {
+        if (level === 'error') {
+            console.error(line);
+        } else if (level === 'warn') {
+            console.warn(line);
+        } else {
+            console.log(line);
+        }
+    } catch {
+        // Logging must never crash the Electron main process. During smoke-test
+        // shutdown the parent stdio pipe can disappear before late async cleanup
+        // logs are emitted, which makes console.* throw EPIPE.
     }
 };
 

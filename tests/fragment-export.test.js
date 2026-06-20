@@ -14,7 +14,10 @@ const {
     readVarMetaFromFragment,
     readVarXmlFragmentFast,
 } = require('../dist/host/electron/variableFragmentAccess');
-const { varFragFileName } = require('../dist/modules/metadata/fragments/varFragmentStore');
+const {
+    ensureVarFragmentStoreComplete,
+    varFragFileName,
+} = require('../dist/modules/metadata/fragments/varFragmentStore');
 const { writeDataDscrXmlFromPayload } = require('../dist/modules/metadata/io/dataDscrWriter');
 const {
     buildForeignFragmentDataDscrRows,
@@ -34,7 +37,7 @@ const resetCodebookFragmentState = () => {
     cdb.setVarXmlIndex(null);
 };
 
-test('reads variable fragment metadata without R', () => {
+test('reads variable fragment metadata without inventing a dataset-backed weight signal', () => {
     const meta = readVarMetaFromFragment(
         'income',
         '<var name="income" nature="ratio" dcml="2"><labl>Household income</labl><varFormat type="numeric">F10.2</varFormat></var>'
@@ -48,7 +51,7 @@ test('reads variable fragment metadata without R', () => {
         decimals: 2,
         measure: 'ratio',
         has_more_doc: false,
-        possible_weight: true,
+        possible_weight: undefined,
     });
 });
 
@@ -107,6 +110,32 @@ test('reads variable fragments from memory, override, disk store, and source ind
     } finally {
         resetCodebookFragmentState();
         await new Promise((resolve) => setTimeout(resolve, 50));
+        await fs.promises.rm(tmp, { recursive: true, force: true });
+    }
+});
+
+test('source index errors reject fragment reads instead of reporting absence', async () => {
+    resetCodebookFragmentState();
+    const tmp = await makeTempDir();
+    try {
+        const sourcePath = path.join(tmp, 'codebook.xml');
+        await fs.promises.writeFile(sourcePath, '<codeBook><dataDscr><var name="source"/></dataDscr></codeBook>', 'utf8');
+
+        cdb.setLoadedCodebookSourcePath(sourcePath);
+        cdb.setVarFragmentStoreDir(tmp);
+        cdb.setVarXmlIndex({
+            xmlns: '',
+            error: 'synthetic partial index failure',
+            vars: new Map([['source', { start: 21, end: 41, prefix: '' }]]),
+            stop: () => {},
+        });
+
+        await assert.rejects(
+            readVarXmlFragmentFast('source'),
+            /source-index-error:synthetic partial index failure/
+        );
+    } finally {
+        resetCodebookFragmentState();
         await fs.promises.rm(tmp, { recursive: true, force: true });
     }
 });
@@ -244,6 +273,52 @@ test('reports incomplete indexed exports when a fragment cannot be found', async
     });
 
     assert.deepEqual(result, { ok: false, error: 'fragment-store-incomplete:missing' });
+});
+
+test('reports source index errors before treating fragments as absent', async () => {
+    const result = await buildIndexedDataDscrRows({
+        index: {
+            error: 'synthetic index read failure',
+            vars: new Map([['missing', { start: 0, end: 10, prefix: '' }]]),
+        },
+        overrides: new Map(),
+        preferredOrder: [],
+        fragmentCache: new Map(),
+        fragmentStoreDir: null,
+        varFragFileName,
+        setVarXmlFragment: () => {},
+        persistVarFragmentAndOrder: async () => {},
+        setVarFragmentOrderAndPersist: async () => {},
+    });
+
+    assert.deepEqual(result, {
+        ok: false,
+        error: 'source-index-error:synthetic index read failure',
+    });
+});
+
+test('fragment hydration reports source index errors explicitly', async () => {
+    resetCodebookFragmentState();
+    const tmp = await makeTempDir();
+    try {
+        cdb.setLoadedCodebookSourcePath(path.join(tmp, 'study.xml'));
+        cdb.setVarFragmentStoreDir(tmp);
+        cdb.setVarXmlIndex({
+            error: 'synthetic async index failure',
+            vars: new Map([['income', { start: 0, end: 10, prefix: '' }]]),
+            stop: () => {},
+        });
+
+        const result = await ensureVarFragmentStoreComplete();
+
+        assert.deepEqual(result, {
+            ok: false,
+            error: 'source-index-error:synthetic async index failure',
+        });
+    } finally {
+        resetCodebookFragmentState();
+        await fs.promises.rm(tmp, { recursive: true, force: true });
+    }
 });
 
 test('builds foreign dataDscr rows from local fragments and backend fallbacks', async () => {

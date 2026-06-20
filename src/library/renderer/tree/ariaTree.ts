@@ -38,10 +38,14 @@ import {
 } from '../weightVariableState';
 import { loadVariableDetails } from '../stats';
 import { updateDocAddButtons } from './toolbar';
+import { createLifecycleOwnerRegistry } from '../lifecycleOwners';
 import type { DatasetTreeUiState, TreeNode, TreeUiSnapshot, VariableMeta } from './tree.types';
 
 // Preserve expand/selection state across remounts
 export const treeUiState = new WeakMap<HTMLElement, TreeUiSnapshot>();
+const ariaTreeOwners = createLifecycleOwnerRegistry();
+const ariaTreeOwnerKeys = new WeakMap<HTMLElement, string>();
+let ariaTreeOwnerSequence = 0;
 
 // When a node is deleted, collapse its subtree and shift expanded ids of following siblings
 export const adjustExpandedAfterDeletion = (expanded: Set<string>, deletedPath: number[]) => {
@@ -89,6 +93,37 @@ export function mountAriaTree(
   initialSelectedId?: string,
   opts?: { datasetMissing?: boolean; onTreeSelectionCleared?: () => void }
 ) {
+  let ownerKey = ariaTreeOwnerKeys.get(container);
+  if (!ownerKey) {
+    ownerKey = `aria-tree:${++ariaTreeOwnerSequence}`;
+    ariaTreeOwnerKeys.set(container, ownerKey);
+  }
+  const owner = ariaTreeOwners.begin(ownerKey);
+  owner.onDispose(() => ariaTreeOwners.dispose(`${ownerKey}:variable-table`));
+  const mountTimers = new Set<ReturnType<typeof setTimeout>>();
+  const mountFrames = new Set<number>();
+  const scheduleMountTimeout = (callback: () => void, delay: number) => {
+    const timer = setTimeout(() => {
+      mountTimers.delete(timer);
+      if (!owner.signal.aborted) callback();
+    }, delay);
+    mountTimers.add(timer);
+    return timer;
+  };
+  const scheduleMountFrame = (callback: () => void) => {
+    const frame = requestAnimationFrame(() => {
+      mountFrames.delete(frame);
+      if (!owner.signal.aborted) callback();
+    });
+    mountFrames.add(frame);
+    return frame;
+  };
+  owner.onDispose(() => {
+    for (const timer of mountTimers) clearTimeout(timer);
+    for (const frame of mountFrames) cancelAnimationFrame(frame);
+    mountTimers.clear();
+    mountFrames.clear();
+  });
   container.innerHTML = '';
   const prev = treeUiState.get(container);
   const expanded = prev?.expanded ? new Set(prev.expanded) : new Set<string>([data.id]);
@@ -216,7 +251,7 @@ export function mountAriaTree(
             width: normalizeMissing(obj.width ?? (obj.Width as unknown ?? null)),
             decimals: normalizeMissing(obj.decimals ?? (obj.Decimals as unknown ?? null)),
             measure: normalizeMeasure(obj.measure ?? (obj.Measure as unknown ?? '')),
-            possible_weight: possibleWeight ?? true,
+            possible_weight: possibleWeight,
             has_more_doc: hasExtraDoc ?? null,
           } as VariableMeta;
         })
@@ -244,7 +279,7 @@ export function mountAriaTree(
             width: widths[i] !== undefined ? normalizeMissing(widths[i]) : null,
             decimals: decimals[i] !== undefined ? normalizeMissing(decimals[i]) : null,
             measure: normalizeMeasure(measures[i]),
-            possible_weight: possibleWeights[i] !== undefined ? (asBool(possibleWeights[i]) ?? true) : true,
+            possible_weight: possibleWeights[i] !== undefined ? asBool(possibleWeights[i]) : undefined,
             has_more_doc: hasMoreDocs[i] !== undefined ? (asBool(hasMoreDocs[i]) ?? null) : null,
           });
         }
@@ -262,7 +297,21 @@ export function mountAriaTree(
   };
 
   const renderVariableTable = (vars: VariableMeta[]) => {
+    const tableOwner = ariaTreeOwners.begin(`${ownerKey}:variable-table`);
     if (!variableAreaEl) return;
+    const ownedTimers = new Set<ReturnType<typeof setTimeout>>();
+    const scheduleOwnedTimeout = (callback: () => void, delay: number) => {
+      const timer = setTimeout(() => {
+        ownedTimers.delete(timer);
+        if (!tableOwner.signal.aborted) callback();
+      }, delay);
+      ownedTimers.add(timer);
+      return timer;
+    };
+    tableOwner.onDispose(() => {
+      for (const timer of ownedTimers) clearTimeout(timer);
+      ownedTimers.clear();
+    });
     let varsOrder: VariableMeta[] = [...vars];
     variableAreaEl.innerHTML = '';
     variableAreaEl.classList.add('variables-table-area');
@@ -292,6 +341,10 @@ export function mountAriaTree(
         window.removeEventListener('mouseup', onMouseUp);
         persistColumnWidths();
       };
+      tableOwner.onDispose(() => {
+        window.removeEventListener('mousemove', onMouseMove);
+        window.removeEventListener('mouseup', onMouseUp);
+      });
       resizer.addEventListener('mousedown', (event) => {
         event.preventDefault();
         startX = event.clientX;
@@ -333,6 +386,7 @@ export function mountAriaTree(
         const prevScrollTop = bodyElBefore?.scrollTop ?? 0;
         try {
           const metaPayload: unknown = await invokeTypedMain(IpcInvoke.variableMetadata);
+          if (tableOwner.signal.aborted) return;
           const variables = normalizeVariableMetadata(metaPayload);
           if (variables.length) {
             updateVariableCache(variables);
@@ -349,11 +403,15 @@ export function mountAriaTree(
               void loadVariableDetails(selectedName, { statsOnly: true });
             }
           }
-        } catch {}
+        } catch (error) {
+          const message = error instanceof Error ? error.message : String(error);
+          try { coms.sendTo('main', 'showMessageBox', 'error', 'Variable Metadata Failed', message); } catch {}
+        }
       };
 
       // Allow other panes (e.g. Documentation edits) to refresh the variables list.
       setRefreshVariableListHandler(refreshVariableList);
+      tableOwner.onDispose(() => setRefreshVariableListHandler(null));
 
       vars.forEach((v) => {
         const row = document.createElement('div');
@@ -361,6 +419,7 @@ export function mountAriaTree(
         row.setAttribute('role', 'row');
         row.tabIndex = 0;
         row.dataset.varName = v.name;
+        row.dataset.possibleWeightHydrated = typeof v.possible_weight === 'boolean' ? 'true' : 'false';
         if (datasetSelectionKind === 'variable' && datasetSelectedVariable === v.name) {
           row.classList.add('is-selected');
         }
@@ -372,6 +431,7 @@ export function mountAriaTree(
           const input = document.createElement('input');
           input.type = 'text';
           input.value = value;
+          input.dataset.committedValue = value;
           input.className = 'vars-table__input';
           if (key === 'label') {
             input.title = value || '';
@@ -391,6 +451,7 @@ export function mountAriaTree(
           input.type = 'number';
           input.type = 'text';
           input.value = value;
+          input.dataset.committedValue = value;
           input.className = 'vars-table__input vars-table__input--number';
           inputfilters.setIntegers([input]);
           cell.appendChild(input);
@@ -422,6 +483,7 @@ export function mountAriaTree(
             if (opt.value.toLowerCase() === (value || '').toLowerCase()) option.selected = true;
             select.appendChild(option);
           });
+          select.dataset.committedValue = select.value;
           cell.appendChild(select);
           const arrow = document.createElement('span');
           arrow.className = 'vars-select-arrow';
@@ -462,15 +524,15 @@ export function mountAriaTree(
         const weightCell = document.createElement('div');
         weightCell.className = 'vars-table__cell vars-table__cell--weight';
         const weightCheckbox = utils.makeCheckbox(getRendererWeightVariableName() === v.name);
-        const weightAllowed = v.possible_weight === true;
-        if (!weightAllowed) {
-          weightCell.classList.add('vars-table__cell--readonly');
-        }
-        weightCheckbox.classList.toggle('custom-checkbox--disabled', !weightAllowed);
-        weightCheckbox.setAttribute('aria-disabled', weightAllowed ? 'false' : 'true');
-        weightCheckbox.tabIndex = weightAllowed ? 0 : -1;
+        const applyWeightAvailability = (weightAllowed: boolean) => {
+          weightCell.classList.toggle('vars-table__cell--readonly', !weightAllowed);
+          weightCheckbox.classList.toggle('custom-checkbox--disabled', !weightAllowed);
+          weightCheckbox.setAttribute('aria-disabled', weightAllowed ? 'false' : 'true');
+          weightCheckbox.tabIndex = weightAllowed ? 0 : -1;
+        };
+        applyWeightAvailability(v.possible_weight === true);
         const toggleWeight = () => {
-          if (!weightAllowed) return;
+          if (weightCheckbox.getAttribute('aria-disabled') === 'true') return;
           const next = weightCheckbox.getAttribute('aria-checked') === 'true';
           const newState = !next;
           weightCheckbox.setAttribute('aria-checked', newState ? 'true' : 'false');
@@ -482,7 +544,7 @@ export function mountAriaTree(
           }
         };
         weightCheckbox.addEventListener('click', (event) => {
-          if (!weightAllowed) {
+          if (weightCheckbox.getAttribute('aria-disabled') === 'true') {
             // Let the row click handler treat this as a normal variable selection.
             return;
           }
@@ -524,6 +586,7 @@ export function mountAriaTree(
 
         row.addEventListener('click', (event) => {
           const target = event.target as HTMLElement | null;
+          const weightAllowed = weightCheckbox.getAttribute('aria-disabled') !== 'true';
           if (weightAllowed && target && target.closest('.vars-table__cell--weight')) return;
           selectRow();
         });
@@ -564,30 +627,43 @@ export function mountAriaTree(
           const originalName = v.name;
 
           if (labelInput) {
-            const prev = labelInput.value;
+            let commitInFlight = false;
             // Fast UI sync: while typing a variable label, mirror into Documentation var/labl
             // (no backend roundtrip). The backend apply still happens on blur/change.
             let patchTimer: any = null;
+            tableOwner.onDispose(() => { if (patchTimer) clearTimeout(patchTimer); });
             const scheduleDocPatch = () => {
               try {
                 if (!isDocTabActive()) return;
                 if (getRendererDatasetSelectionKind() !== 'variable' || getRendererDatasetSelectedVariable() !== originalName) return;
                 if (patchTimer) clearTimeout(patchTimer);
-                patchTimer = setTimeout(() => {
+                patchTimer = scheduleOwnedTimeout(() => {
                   try { coms.send('docPatchVarLabel', { varName: originalName, label: String(labelInput.value ?? '') }); } catch {}
                 }, 40);
               } catch {}
             };
             labelInput.addEventListener('input', () => scheduleDocPatch());
             const apply = async () => {
+              if (commitInFlight) return;
               if (shouldSuppressCommit()) return;
+              const prev = String(labelInput.dataset.committedValue ?? '');
               const next = String(labelInput.value ?? '').trim();
               if (next === String(prev ?? '').trim()) return;
-              const r = await applyVarPatch(originalName, { label: next });
-              if (r.ok) {
+              commitInFlight = true;
+              try {
+                const r = await applyVarPatch(originalName, { label: next });
+                if (!r.ok) {
+                  labelInput.value = prev;
+                  labelInput.title = prev || '';
+                  try { coms.send('docPatchVarLabel', { varName: originalName, label: prev }); } catch {}
+                  return;
+                }
+                labelInput.dataset.committedValue = next;
                 void refreshVariableList(r.name);
                 // Keep Documentation view in sync immediately when editing in Variables area.
                 try { coms.send('docVarChanged'); } catch {}
+              } finally {
+                commitInFlight = false;
               }
             };
             labelInput.addEventListener('blur', () => { void apply(); });
@@ -595,57 +671,88 @@ export function mountAriaTree(
           }
 
           if (typeSelect) {
+            let commitInFlight = false;
             const apply = async () => {
+              if (commitInFlight) return;
+              const prev = String(typeSelect.dataset.committedValue ?? '');
               const next = String(typeSelect.value ?? '').trim();
-              if (!next) return;
+              if (!next || next === prev) return;
               try {
                 if (isDocTabActive()) {
                   coms.send('docPatchVarType', { varName: originalName, type: next });
                 }
               } catch {}
-              const r = await applyVarPatch(originalName, { type: next });
-              if (r.ok) void refreshVariableList(r.name);
+              commitInFlight = true;
+              try {
+                const r = await applyVarPatch(originalName, { type: next });
+                if (!r.ok) {
+                  typeSelect.value = prev;
+                  syncDecimalsDisabled();
+                  try { coms.send('docPatchVarType', { varName: originalName, type: prev }); } catch {}
+                  return;
+                }
+                typeSelect.dataset.committedValue = next;
+                void refreshVariableList(r.name);
+              } finally {
+                commitInFlight = false;
+              }
             };
             typeSelect.addEventListener('change', () => { void apply(); });
           }
 
           if (measureSelect) {
+            let commitInFlight = false;
             const apply = async () => {
+              if (commitInFlight) return;
+              const prev = String(measureSelect.dataset.committedValue ?? '');
               const next = String(measureSelect.value ?? '').trim();
+              if (next === prev) return;
               try {
                 if (isDocTabActive()) {
                   coms.send('docPatchVarNature', { varName: originalName, nature: next });
                 }
               } catch {}
-              const r = await applyVarPatch(originalName, { measure: next });
-              if (!r.ok) return;
-              const nextName = r.name || originalName;
-              // Avoid full table reload for measure edits; patch row/cache in place.
+              commitInFlight = true;
               try {
-                const nextMeasure = next.toLowerCase();
-                if (measureSelect.value !== nextMeasure) measureSelect.value = nextMeasure;
-                if (cachedVariableMetadata) {
-                  const idx = cachedVariableMetadata.findIndex((x) => x.name === nextName || x.name === originalName);
-                  if (idx >= 0) {
-                    cachedVariableMetadata[idx] = { ...cachedVariableMetadata[idx], measure: nextMeasure, name: nextName };
-                    setRendererVariableMetadataCache([...cachedVariableMetadata]);
-                  }
+                const r = await applyVarPatch(originalName, { measure: next });
+                if (!r.ok) {
+                  measureSelect.value = prev;
+                  try { coms.send('docPatchVarNature', { varName: originalName, nature: prev }); } catch {}
+                  return;
                 }
-              } catch {}
+                const nextName = r.name || originalName;
+                // Avoid full table reload for measure edits; patch row/cache in place.
+                try {
+                  const nextMeasure = next.toLowerCase();
+                  if (measureSelect.value !== nextMeasure) measureSelect.value = nextMeasure;
+                  measureSelect.dataset.committedValue = nextMeasure;
+                  if (cachedVariableMetadata) {
+                    const idx = cachedVariableMetadata.findIndex((x) => x.name === nextName || x.name === originalName);
+                    if (idx >= 0) {
+                      cachedVariableMetadata[idx] = { ...cachedVariableMetadata[idx], measure: nextMeasure, name: nextName };
+                      setRendererVariableMetadataCache([...cachedVariableMetadata]);
+                    }
+                  }
+                } catch {}
+              } finally {
+                commitInFlight = false;
+              }
             };
             measureSelect.addEventListener('change', () => { void apply(); });
           }
 
         const wireIntField = (input: HTMLInputElement | null, key: 'width' | 'decimals') => {
           if (!input) return;
+            let commitInFlight = false;
             if (key === 'width') {
               let patchTimer: any = null;
+              tableOwner.onDispose(() => { if (patchTimer) clearTimeout(patchTimer); });
               const scheduleDocPatch = () => {
                 try {
                   if (!isDocTabActive()) return;
                   if (getRendererDatasetSelectionKind() !== 'variable' || getRendererDatasetSelectedVariable() !== originalName) return;
                   if (patchTimer) clearTimeout(patchTimer);
-                  patchTimer = setTimeout(() => {
+                  patchTimer = scheduleOwnedTimeout(() => {
                     try { coms.send('docPatchVarWidth', { varName: originalName, width: String(input.value ?? '') }); } catch {}
                   }, 40);
                 } catch {}
@@ -656,12 +763,13 @@ export function mountAriaTree(
             // (no backend roundtrip). Backend commit still happens on blur/change.
             if (key === 'decimals') {
               let patchTimer: any = null;
+              tableOwner.onDispose(() => { if (patchTimer) clearTimeout(patchTimer); });
               const scheduleDocPatch = () => {
                 try {
                   if (!isDocTabActive()) return;
                   if (getRendererDatasetSelectionKind() !== 'variable' || getRendererDatasetSelectedVariable() !== originalName) return;
                   if (patchTimer) clearTimeout(patchTimer);
-                  patchTimer = setTimeout(() => {
+                  patchTimer = scheduleOwnedTimeout(() => {
                     try { coms.send('docPatchVarDcml', { varName: originalName, dcml: String(input.value ?? '') }); } catch {}
                   }, 40);
                 } catch {}
@@ -669,28 +777,42 @@ export function mountAriaTree(
               input.addEventListener('input', () => scheduleDocPatch());
             }
             const apply = async () => {
+              if (commitInFlight) return;
               if (shouldSuppressCommit()) return;
+              const prev = String(input.dataset.committedValue ?? '');
               const raw = String(input.value ?? '').trim();
+              if (raw === String(prev ?? '').trim()) return;
               const patch: Record<string, unknown> = {};
               patch[key] = raw === '' ? '' : Number(raw);
-              const r = await applyVarPatch(originalName, patch);
-              if (!r.ok) return;
-              const nextName = r.name || originalName;
+              commitInFlight = true;
               try {
-                const normalizedValue = raw === '' ? '' : String(Number(raw));
-                input.value = normalizedValue;
-                if (cachedVariableMetadata) {
-                  const idx = cachedVariableMetadata.findIndex((x) => x.name === nextName || x.name === originalName);
-                  if (idx >= 0) {
-                    cachedVariableMetadata[idx] = {
-                      ...cachedVariableMetadata[idx],
-                      [key]: normalizedValue === '' ? null : Number(normalizedValue),
-                      name: nextName,
-                    } as VariableMeta;
-                    setRendererVariableMetadataCache([...cachedVariableMetadata]);
-                  }
+                const r = await applyVarPatch(originalName, patch);
+                if (!r.ok) {
+                  input.value = prev;
+                  const eventName = key === 'width' ? 'docPatchVarWidth' : 'docPatchVarDcml';
+                  try { coms.send(eventName, { varName: originalName, [key === 'width' ? 'width' : 'dcml']: prev }); } catch {}
+                  return;
                 }
-              } catch {}
+                const nextName = r.name || originalName;
+                try {
+                  const normalizedValue = raw === '' ? '' : String(Number(raw));
+                  input.value = normalizedValue;
+                  input.dataset.committedValue = normalizedValue;
+                  if (cachedVariableMetadata) {
+                    const idx = cachedVariableMetadata.findIndex((x) => x.name === nextName || x.name === originalName);
+                    if (idx >= 0) {
+                      cachedVariableMetadata[idx] = {
+                        ...cachedVariableMetadata[idx],
+                        [key]: normalizedValue === '' ? null : Number(normalizedValue),
+                        name: nextName,
+                      } as VariableMeta;
+                      setRendererVariableMetadataCache([...cachedVariableMetadata]);
+                    }
+                  }
+                } catch {}
+              } finally {
+                commitInFlight = false;
+              }
             };
             input.addEventListener('blur', () => { void apply(); });
             input.addEventListener('change', () => { void apply(); });
@@ -699,34 +821,45 @@ export function mountAriaTree(
           wireIntField(decimalsInput2, 'decimals');
 
           if (nameInput) {
+            let commitInFlight = false;
             // Fast UI sync: while typing a variable name, mirror into Documentation var@name
             // (no backend roundtrip). The backend rename still happens on blur/change.
             let patchTimer: any = null;
+            tableOwner.onDispose(() => { if (patchTimer) clearTimeout(patchTimer); });
             const scheduleDocPatch = () => {
               try {
                 if (!isDocTabActive()) return;
                 if (getRendererDatasetSelectionKind() !== 'variable' || getRendererDatasetSelectedVariable() !== originalName) return;
                 if (patchTimer) clearTimeout(patchTimer);
-                patchTimer = setTimeout(() => {
+                patchTimer = scheduleOwnedTimeout(() => {
                   try { coms.send('docPatchVarName', { varName: originalName, name: String(nameInput.value ?? '') }); } catch {}
                 }, 40);
               } catch {}
             };
             nameInput.addEventListener('input', () => scheduleDocPatch());
             const apply = async () => {
+              if (commitInFlight) return;
               if (shouldSuppressCommit()) return;
+              const prev = String(nameInput.dataset.committedValue ?? originalName);
               const next = String(nameInput.value ?? '').trim();
-              if (!next || next === originalName) return;
-              const r = await applyVarPatch(originalName, { name: next });
-              if (!r.ok) {
-                nameInput.value = originalName;
-                return;
+              if (!next || next === prev) return;
+              commitInFlight = true;
+              try {
+                const r = await applyVarPatch(originalName, { name: next });
+                if (!r.ok) {
+                  nameInput.value = prev;
+                  try { coms.send('docPatchVarName', { varName: originalName, name: prev }); } catch {}
+                  return;
+                }
+                nameInput.dataset.committedValue = r.name;
+                // Keep selection in sync with rename
+                if (getRendererWeightVariableName() === originalName) {
+                  setRendererWeightVariableName(r.name);
+                }
+                void refreshVariableList(r.name);
+              } finally {
+                commitInFlight = false;
               }
-              // Keep selection in sync with rename
-              if (getRendererWeightVariableName() === originalName) {
-                setRendererWeightVariableName(r.name);
-              }
-              void refreshVariableList(r.name);
             };
             nameInput.addEventListener('blur', () => { void apply(); });
             nameInput.addEventListener('change', () => { void apply(); });
@@ -742,6 +875,8 @@ export function mountAriaTree(
         const visibleProbeBatchSize = 20;
         const attemptedOneShot = new Set<string>();
         const inFlightOneShot = new Set<string>();
+        const visibleProbeRetries = new Map<string, number>();
+        const maxVisibleProbeRetries = 3;
         const parseNumberCell = (row: HTMLElement, col: 'width' | 'decimals'): string => {
           const input = row.querySelector(`.vars-table__cell[data-column="${col}"] input`) as HTMLInputElement | null;
           return String(input?.value ?? '').trim();
@@ -750,7 +885,8 @@ export function mountAriaTree(
           const setInput = (col: string, value: string) => {
             const input = row.querySelector(`.vars-table__cell[data-column="${col}"] input`) as HTMLInputElement | null;
             if (!input) return;
-            input.value = value;
+            input.dataset.committedValue = value;
+            if (document.activeElement !== input) input.value = value;
           };
           const setSelect = (col: string, value: string) => {
             const sel = row.querySelector(`.vars-table__cell[data-column="${col}"] select`) as HTMLSelectElement | null;
@@ -759,7 +895,10 @@ export function mountAriaTree(
             if (!raw) return;
             const target = raw.toLowerCase();
             const opt = Array.from(sel.options).find((o) => String(o.value || '').trim().toLowerCase() === target);
-            if (opt && sel.value !== opt.value) sel.value = opt.value;
+            if (opt) {
+              sel.dataset.committedValue = opt.value;
+              if (document.activeElement !== sel && sel.value !== opt.value) sel.value = opt.value;
+            }
           };
           if (typeof meta.name === 'string' && meta.name) row.dataset.varName = meta.name;
           if (typeof meta.label === 'string') setInput('label', meta.label);
@@ -767,6 +906,18 @@ export function mountAriaTree(
           if (meta.width !== undefined && meta.width !== null) setInput('width', String(meta.width));
           if (meta.decimals !== undefined && meta.decimals !== null) setInput('decimals', String(meta.decimals));
           if (typeof meta.measure === 'string') setSelect('measure', meta.measure);
+          if (typeof meta.possible_weight === 'boolean') {
+            row.dataset.possibleWeightHydrated = 'true';
+            const weightCell = row.querySelector('.vars-table__cell--weight') as HTMLElement | null;
+            const weightCheckbox = weightCell?.querySelector('.custom-checkbox') as HTMLElement | null;
+            if (weightCell && weightCheckbox) {
+              const weightAllowed = meta.possible_weight === true;
+              weightCell.classList.toggle('vars-table__cell--readonly', !weightAllowed);
+              weightCheckbox.classList.toggle('custom-checkbox--disabled', !weightAllowed);
+              weightCheckbox.setAttribute('aria-disabled', weightAllowed ? 'false' : 'true');
+              weightCheckbox.tabIndex = weightAllowed ? 0 : -1;
+            }
+          }
           // Keep Dec. readonly state aligned when type changes programmatically.
           const typeSel = row.querySelector('.vars-table__cell[data-column="type"] select') as HTMLSelectElement | null;
           const decInput = row.querySelector('.vars-table__cell[data-column="decimals"] input') as HTMLInputElement | null;
@@ -778,6 +929,7 @@ export function mountAriaTree(
           }
         };
         const isVisibleRowIncomplete = (row: HTMLElement): boolean => {
+          if (row.dataset.possibleWeightHydrated !== 'true') return true;
           const typeSel = row.querySelector('.vars-table__cell[data-column="type"] select') as HTMLSelectElement | null;
           if (!typeSel) return true;
           const t = String(typeSel.value ?? '').trim();
@@ -790,43 +942,64 @@ export function mountAriaTree(
           return false;
         };
         const probeVisibleRows = async () => {
-          if (visibleProbeInFlight) return;
-          if (Date.now() < pauseVisibleProbeUntil) return;
+          if (tableOwner.signal.aborted || visibleProbeInFlight) return;
+          if (Date.now() < pauseVisibleProbeUntil) {
+            scheduleOwnedTimeout(() => { void probeVisibleRows(); }, Math.max(40, pauseVisibleProbeUntil - Date.now()));
+            return;
+          }
           const viewportTop = body.scrollTop;
           const viewportBottom = viewportTop + body.clientHeight;
+          const viewportGeometryAvailable = body.clientHeight > 0;
           const rows = Array.from(body.querySelectorAll<HTMLElement>('.vars-table__row'));
           const targets: Array<{ row: HTMLElement; name: string }> = [];
           for (const row of rows) {
             const top = row.offsetTop;
             const bottom = top + row.offsetHeight;
-            const visible = bottom > viewportTop && top < viewportBottom;
+            const visible = !viewportGeometryAvailable || (bottom > viewportTop && top < viewportBottom);
             if (!visible) continue;
             const name = String(row.dataset.varName ?? '').trim();
             if (!name) continue;
-            if (isVisibleRowIncomplete(row) && !attemptedOneShot.has(name) && !inFlightOneShot.has(name)) {
+            const retries = visibleProbeRetries.get(name) ?? 0;
+            if (isVisibleRowIncomplete(row) && retries < maxVisibleProbeRetries && !attemptedOneShot.has(name) && !inFlightOneShot.has(name)) {
               targets.push({ row, name });
             }
           }
           if (!targets.length) return;
           visibleProbeInFlight = true;
           let processed = 0;
+          let shouldRetry = false;
           try {
             const batch = targets.slice(0, visibleProbeBatchSize);
             for (const { name } of batch) inFlightOneShot.add(name);
             try {
               const names = batch.map((x) => x.name);
               const rowsPayload: unknown = await invokeTypedMain(IpcInvoke.variableMetaBatch, names);
+              if (tableOwner.signal.aborted) return;
               const normalized = normalizeVariableMetadata(rowsPayload);
               const byName = new Map<string, VariableMeta>();
               normalized.forEach((m) => byName.set(String(m.name || ''), m));
               for (const { row, name } of batch) {
                 const meta = byName.get(name);
-                if (!meta) continue;
+                if (!meta) {
+                  const retries = (visibleProbeRetries.get(name) ?? 0) + 1;
+                  visibleProbeRetries.set(name, retries);
+                  shouldRetry = shouldRetry || retries < maxVisibleProbeRetries;
+                  if (retries >= maxVisibleProbeRetries) {
+                    row.dataset.metadataState = 'error';
+                    row.title = 'Variable metadata could not be loaded.';
+                  }
+                  continue;
+                }
                 patchRowFromMeta(row, meta);
+                visibleProbeRetries.delete(name);
+                delete row.dataset.metadataState;
+                row.removeAttribute('title');
                 if (cachedVariableMetadata) {
                   const idx = cachedVariableMetadata.findIndex((x) => x.name === name);
                   if (idx >= 0) cachedVariableMetadata[idx] = { ...cachedVariableMetadata[idx], ...meta };
                 }
+                const orderIdx = varsOrder.findIndex((x) => x.name === name);
+                if (orderIdx >= 0) varsOrder[orderIdx] = { ...varsOrder[orderIdx], ...meta };
                 processed += 1;
                 attemptedOneShot.add(name);
               }
@@ -834,24 +1007,31 @@ export function mountAriaTree(
                 setRendererVariableMetadataCache([...cachedVariableMetadata]);
               }
             } catch {
-              // Leave for retry on next probe if needed.
+              for (const { row, name } of batch) {
+                visibleProbeRetries.set(name, maxVisibleProbeRetries);
+                row.dataset.metadataState = 'error';
+                row.title = 'Variable metadata could not be loaded.';
+              }
             } finally {
               for (const { name } of batch) inFlightOneShot.delete(name);
             }
           } finally {
             visibleProbeInFlight = false;
             // Drain viewport progressively even without additional user scroll events.
-            if (processed > 0) {
-              setTimeout(() => { void probeVisibleRows(); }, 40);
+            if (processed > 0 || shouldRetry) {
+              scheduleOwnedTimeout(() => { void probeVisibleRows(); }, shouldRetry ? 250 : 40);
             }
           }
         };
         const scheduleVisibleProbe = () => {
           if (visibleProbeTimer) clearTimeout(visibleProbeTimer);
-          visibleProbeTimer = setTimeout(() => { void probeVisibleRows(); }, 90);
+          visibleProbeTimer = scheduleOwnedTimeout(() => { void probeVisibleRows(); }, 90);
         };
         body.addEventListener('scroll', () => scheduleVisibleProbe());
-        requestAnimationFrame(() => scheduleVisibleProbe());
+        const frame = requestAnimationFrame(() => {
+          if (!tableOwner.signal.aborted) scheduleVisibleProbe();
+        });
+        tableOwner.onDispose(() => cancelAnimationFrame(frame));
 
         // Deprioritize visible-row hydration immediately after explicit variable selection,
         // so describe-variable (labels + stats/frequencies) is not delayed behind one-shot reads.
@@ -878,7 +1058,9 @@ export function mountAriaTree(
       });
     };
 
-    const syncOrderFromDom = () => {
+    const syncOrderFromDom = async () => {
+      if (tableOwner.signal.aborted) return;
+      const previousOrder = [...varsOrder];
       const orderedNames = Array.from(body.querySelectorAll<HTMLElement>('.vars-table__row'))
         .map((r) => r.dataset.varName)
         .filter((n): n is string => !!n);
@@ -887,24 +1069,35 @@ export function mountAriaTree(
         .map((name) => metaByName.get(name))
         .filter((meta): meta is VariableMeta => !!meta);
       if (reordered.length === varsOrder.length) {
+        try {
+          const result = await invokeTypedMain(IpcInvoke.variableOrderSet, reordered.map((x) => x.name));
+          if (tableOwner.signal.aborted) return;
+          if (!result?.ok) {
+            renderVariableTable(previousOrder);
+            try { coms.sendTo('main', 'showMessageBox', 'error', 'Reorder Failed', String(result?.error ?? result?.reason ?? 'apply failed')); } catch {}
+            return;
+          }
+        } catch {
+          renderVariableTable(previousOrder);
+          try { coms.sendTo('main', 'showMessageBox', 'error', 'Reorder Failed', 'apply failed'); } catch {}
+          return;
+        }
         varsOrder = reordered;
         updateVariableCache(reordered);
-        try {
-          void invokeTypedMain(IpcInvoke.variableOrderSet, reordered.map((x) => x.name));
-        } catch {}
         persistTreeState();
       }
       updateRowNumbers();
     };
 
-    Sortable.create(body, {
+    const sortable = Sortable.create(body, {
       handle: '.vars-table__cell--rownum',
       draggable: '.vars-table__row',
       animation: 120,
       ghostClass: 'vars-table__row--ghost',
       chosenClass: 'vars-table__row--dragging',
-      onEnd: () => syncOrderFromDom(),
+      onEnd: () => { void syncOrderFromDom(); },
     });
+    tableOwner.onDispose(() => sortable.destroy());
     updateRowNumbers();
   };
 
@@ -1059,10 +1252,13 @@ export function mountAriaTree(
       if (prefetchPromise) {
         if (withCover) {
           setDatasetLoading(true);
-          try { await prefetchPromise; } finally { setDatasetLoading(false); }
+          try { await prefetchPromise; } finally {
+            if (!owner.signal.aborted) setDatasetLoading(false);
+          }
         } else {
           await prefetchPromise;
         }
+        if (owner.signal.aborted) return;
         const cachedMetadata = getRendererVariableMetadataCache();
         const prefetched = cachedMetadata
           ? normalizeVariableMetadata(cachedMetadata as unknown)
@@ -1086,22 +1282,34 @@ export function mountAriaTree(
         }
       }
       setRendererVariableListLoading(true);
-      const runner = (async () => {
+      let runner!: Promise<void>;
+      runner = (async () => {
         if (withCover) setDatasetLoading(true);
         try {
           const names: unknown = await invokeTypedMain(IpcInvoke.variableNames);
+          if (owner.signal.aborted) return;
           const arr = Array.isArray(names) ? (names as string[]) : [];
           const variables = arr.map((name) => ({ name: String(name) }));
           varsLoaded = true;
           populateVarsHost(variables);
           persistTreeState();
-        } catch {
+        } catch (error) {
+          if (owner.signal.aborted) return;
+          varsLoaded = false;
           varsHost.textContent = '';
-          renderLabelsArea(null, undefined, { error: true });
+          if (variableAreaEl) {
+            variableAreaEl.innerHTML = '';
+            const errorEl = document.createElement('p');
+            errorEl.className = 'vars-table__empty';
+            errorEl.textContent = `Variable metadata could not be loaded: ${error instanceof Error ? error.message : String(error)}`;
+            variableAreaEl.appendChild(errorEl);
+          }
         } finally {
-          if (withCover) setDatasetLoading(false);
-          setRendererVariableListLoading(false);
-          setRendererVariablePrefetchPromise(null);
+          if (getRendererVariablePrefetchPromise() === runner) {
+            if (withCover) setDatasetLoading(false);
+            setRendererVariableListLoading(false);
+            setRendererVariablePrefetchPromise(null);
+          }
         }
       })();
       setRendererVariablePrefetchPromise(runner);
@@ -1115,8 +1323,17 @@ export function mountAriaTree(
 
     const setVarsExpanded = async (nextState: boolean, skipPersist = false) => {
       if (nextState) await ensureVarsLoaded();
+      if (owner.signal.aborted) return;
       varsExpanded = nextState;
       applyVarsExpandedState();
+      if (nextState) {
+        const bodyEl = document.querySelector('.vars-table__body') as HTMLElement | null;
+        bodyEl?.dispatchEvent(new Event('scroll'));
+        scheduleMountFrame(() => {
+          const currentBodyEl = document.querySelector('.vars-table__body') as HTMLElement | null;
+          currentBodyEl?.dispatchEvent(new Event('scroll'));
+        });
+      }
       if (!skipPersist) persistTreeState();
     };
 
@@ -1331,7 +1548,7 @@ export function mountAriaTree(
     // Avoid initial focus ring, but keep focus on subsequent rerenders
     if (!firstRender) {
       // Restore focus to the newly rendered focused node
-      setTimeout(() => focusRow(focusedId || data.id), 0);
+      scheduleMountTimeout(() => focusRow(focusedId || data.id), 0);
     }
     firstRender = false;
   };

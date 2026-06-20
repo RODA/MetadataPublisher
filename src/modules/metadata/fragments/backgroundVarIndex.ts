@@ -17,7 +17,13 @@ type BackgroundVarIndexDeps = {
     setVarXmlFragment: (name: string, xml: string, prefix?: string) => void;
     persistVarFragmentAndOrder: (name: string, xml: string) => Promise<void>;
     isUserActive: (idleMs: number) => boolean;
+    onResult?: (result: BackgroundVarIndexResult) => void;
 };
+
+export type BackgroundVarIndexResult =
+    | { ok: true; status: 'completed'; processed: number; failures: number }
+    | { ok: true; status: 'aborted'; processed: number; failures: number }
+    | { ok: false; status: 'failed'; error: string; processed: number; failures: number };
 
 const log = createLogger('metadata:background-index');
 const sleep = (ms: number) => new Promise<void>((resolve) => setTimeout(resolve, ms));
@@ -43,20 +49,44 @@ export const updateDatasetVarSignalsBatchVoid = async (
 };
 
 export const createBackgroundVarIndexController = (deps: BackgroundVarIndexDeps) => {
-    let bgIndexAbort: { aborted: boolean } | null = null;
+    let bgIndexAbort: { aborted: boolean; index?: VarXmlIndex } | null = null;
     let bgIndexStartTimer: ReturnType<typeof setTimeout> | null = null;
+    let scheduledResolve: ((result: BackgroundVarIndexResult) => void) | null = null;
+    let scheduledPromise: Promise<BackgroundVarIndexResult> | null = null;
+    let runInFlight: Promise<BackgroundVarIndexResult> | null = null;
+    let lastResult: BackgroundVarIndexResult | null = null;
+
+    const publish = (result: BackgroundVarIndexResult): BackgroundVarIndexResult => {
+        lastResult = result;
+        try { deps.onResult?.(result); } catch {}
+        return result;
+    };
 
     const abort = () => {
         if (bgIndexStartTimer) {
             clearTimeout(bgIndexStartTimer);
             bgIndexStartTimer = null;
+            const result = publish({ ok: true, status: 'aborted', processed: 0, failures: 0 });
+            scheduledResolve?.(result);
+            scheduledResolve = null;
+            scheduledPromise = null;
         }
-        if (bgIndexAbort) bgIndexAbort.aborted = true;
+        if (bgIndexAbort) {
+            bgIndexAbort.aborted = true;
+            try { bgIndexAbort.index?.stop(); } catch (error) {
+                log.warn('failed to stop variable XML index', { error });
+            }
+        }
     };
 
-    const start = (hostFilePath: string) => {
-        if (bgIndexAbort) bgIndexAbort.aborted = true;
-        const token = { aborted: false };
+    const start = (hostFilePath: string): Promise<BackgroundVarIndexResult> => {
+        if (bgIndexAbort) {
+            bgIndexAbort.aborted = true;
+            try { bgIndexAbort.index?.stop(); } catch (error) {
+                log.warn('failed to stop replaced variable XML index', { error });
+            }
+        }
+        const token: { aborted: boolean; index?: VarXmlIndex } = { aborted: false };
         bgIndexAbort = token;
 
         const index = ((): ReturnType<typeof startVarXmlIndex> | null => {
@@ -65,15 +95,26 @@ export const createBackgroundVarIndexController = (deps: BackgroundVarIndexDeps)
                 return null;
             }
         })();
-        if (!index) return;
+        if (!index) {
+            return Promise.resolve(publish({
+                ok: false,
+                status: 'failed',
+                error: 'variable XML index could not be started',
+                processed: 0,
+                failures: 0,
+            }));
+        }
+        token.index = index;
         deps.setVarXmlIndex(index);
 
-        const backend = deps.getBackend();
         const names: string[] = [];
 
-        const run = async () => {
+        const run = async (): Promise<BackgroundVarIndexResult> => {
+            const backend = deps.getBackend();
             const eagerCount = 60;
             let eagerProcessed = 0;
+            let processed = 0;
+            let failures = 0;
             for (let tries = 0; tries < 50 && !token.aborted; tries += 1) {
                 const current = Array.from(index.vars.keys());
                 if (current.length) {
@@ -125,39 +166,90 @@ export const createBackgroundVarIndexController = (deps: BackgroundVarIndexDeps)
                 try {
                     const xml = await deps.readFragment(index.filePath, entry.start, entry.end);
                     try { deps.setVarXmlFragment(varName, xml, entry.prefix || ''); } catch (error) {
+                        failures += 1;
                         log.warn('failed to cache background-indexed variable fragment', { name: varName, error });
                     }
                     try { await deps.persistVarFragmentAndOrder(varName, xml); } catch (error) {
+                        failures += 1;
                         log.warn('failed to persist background-indexed variable fragment', { name: varName, error });
                     }
                     const signal = deriveVarSignalsFromVarXmlJs(xml);
                     if (!signal) continue;
                     batch.push({ name: varName, signal });
                     eagerProcessed += 1;
+                    processed += 1;
                     await flush(false);
                 } catch (error) {
+                    failures += 1;
                     log.debug('failed to process background-indexed variable fragment', { name: varName, error });
                 }
             }
 
             if (!token.aborted) await flush(true);
+            if (token.aborted) return { ok: true, status: 'aborted', processed, failures };
+            if (index.error) {
+                return {
+                    ok: false,
+                    status: 'failed',
+                    error: `source-index-error:${index.error}`,
+                    processed,
+                    failures,
+                };
+            }
+            return { ok: true, status: 'completed', processed, failures };
         };
 
-        void run();
+        let currentRun!: Promise<BackgroundVarIndexResult>;
+        currentRun = run()
+            .catch((error): BackgroundVarIndexResult => ({
+                ok: false,
+                status: 'failed',
+                error: error instanceof Error ? error.message : String(error),
+                processed: 0,
+                failures: 0,
+            }))
+            .then(publish)
+            .finally(() => {
+                if (bgIndexAbort === token) bgIndexAbort = null;
+                if (runInFlight === currentRun) runInFlight = null;
+            });
+        runInFlight = currentRun;
+        return currentRun;
     };
 
     const schedule = (hostFilePath: string, delayMs = 250) => {
-        if (bgIndexStartTimer) {
-            clearTimeout(bgIndexStartTimer);
-            bgIndexStartTimer = null;
-        }
+        abort();
         const filePath = String(hostFilePath || '');
-        if (!filePath) return;
+        if (!filePath) {
+            const result = publish({ ok: false, status: 'failed', error: 'missing-source-path', processed: 0, failures: 0 });
+            return Promise.resolve(result);
+        }
+        let resolveJob!: (result: BackgroundVarIndexResult) => void;
+        const currentScheduledPromise = new Promise<BackgroundVarIndexResult>((resolve) => {
+            resolveJob = resolve;
+        });
+        scheduledPromise = currentScheduledPromise;
+        scheduledResolve = resolveJob;
         bgIndexStartTimer = setTimeout(() => {
             bgIndexStartTimer = null;
-            start(filePath);
+            if (scheduledResolve === resolveJob) scheduledResolve = null;
+            void start(filePath).then((result) => {
+                resolveJob(result);
+                if (scheduledPromise === currentScheduledPromise) scheduledPromise = null;
+            });
         }, Math.max(0, Number(delayMs) || 0));
+        return currentScheduledPromise;
     };
 
-    return { abort, schedule };
+    return {
+        abort,
+        getLastResult: () => lastResult,
+        schedule,
+        waitForIdle: () => scheduledPromise ?? runInFlight ?? Promise.resolve(lastResult ?? {
+            ok: true as const,
+            status: 'aborted' as const,
+            processed: 0,
+            failures: 0,
+        }),
+    };
 };

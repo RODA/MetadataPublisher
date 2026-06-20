@@ -17,80 +17,86 @@ type RegisterVariableMetadataIpcOptions = {
     readVarXmlFragmentFast: (varName: string) => Promise<VarXmlFragment | null>;
 };
 
+const errorMessage = (error: unknown): string => String((error as any)?.message ?? error);
+
 export const registerVariableMetadataIpc = (options: RegisterVariableMetadataIpcOptions): void => {
     const { getBackend, ipcMain, readVarMetaFromFragment, readVarXmlFragmentFast } = options;
 
     ipcMain.handle(IpcInvoke.variableNames, async () => {
-        try {
-            return await cdbact.listVariableNames(getBackend());
-        } catch {
-            return [] as string[];
-        }
+        return cdbact.listVariableNames(getBackend());
     });
 
     ipcMain.handle(IpcInvoke.variableMetadata, async () => {
-        try {
-            return await cdbact.listVariableMetadata(getBackend());
-        } catch {
-            return [] as unknown[];
-        }
+        return cdbact.listVariableMetadata(getBackend());
     });
 
     ipcMain.handle(IpcInvoke.variableOrderSet, async (_event, names: unknown) => {
         try {
             const list = Array.isArray(names) ? names.map((x) => String(x ?? '')).filter(Boolean) : [];
             if (!list.length) return { ok: false, reason: 'invalid-order' };
-            await (cdbact as any).setVarFragmentOrderAndPersistVoid?.(list);
-            try { cdb.setDataDscrTouched(true); } catch {}
+            await cdbact.setVarFragmentOrderAndPersistVoid(list);
+            cdb.setDataDscrTouched(true);
             return { ok: true };
-        } catch (e) {
-            return { ok: false, reason: String((e as any)?.message ?? e) };
+        } catch (error) {
+            return { ok: false, reason: 'persist-failed', error: errorMessage(error) };
         }
     });
 
     ipcMain.handle(IpcInvoke.variableMetaBatch, async (_event, variableNames: unknown) => {
-        try {
-            const names = Array.isArray(variableNames)
-                ? variableNames.map((x) => String(x ?? '').trim()).filter(Boolean)
-                : [];
-            if (!names.length) return [] as unknown[];
-            const out: Array<Record<string, unknown>> = [];
-            const pending = new Set<string>(names);
+        const names = Array.isArray(variableNames)
+            ? variableNames.map((x) => String(x ?? '').trim()).filter(Boolean)
+            : [];
+        if (!names.length) return [] as unknown[];
+        const out: Array<Record<string, unknown>> = [];
+        const pending = new Set<string>(names);
+        const failures: string[] = [];
 
+        try {
+            const rows = await cdbact.getVariableMetadataBatch(getBackend(), names);
+            if (Array.isArray(rows)) {
+                for (const row of rows) {
+                    if (!row || typeof row !== 'object') continue;
+                    const nm = String((row as any).name ?? '').trim();
+                    if (!nm) continue;
+                    const cleaned = { ...(row as Record<string, unknown>) };
+                    delete (cleaned as any).var_xml;
+                    out.push(cleaned);
+                    pending.delete(nm);
+                }
+            }
+        } catch (error) {
+            failures.push(error instanceof Error ? error.message : String(error));
+        }
+
+        for (const name of Array.from(pending)) {
             try {
-                const rows = await (cdbact as any).getVariableMetadataBatch?.(getBackend(), names);
-                if (Array.isArray(rows)) {
-                    for (const row of rows) {
-                        if (!row || typeof row !== 'object') continue;
-                        const nm = String((row as any).name ?? '').trim();
-                        if (!nm) continue;
-                        const cleaned = { ...(row as Record<string, unknown>) };
-                        delete (cleaned as any).var_xml;
-                        out.push(cleaned);
-                        pending.delete(nm);
+                const frag = await readVarXmlFragmentFast(name);
+                if (frag?.xml) {
+                    const fromFrag = readVarMetaFromFragment(name, frag.xml);
+                    if (fromFrag) {
+                        out.push(fromFrag as Record<string, unknown>);
+                        pending.delete(name);
+                        continue;
                     }
                 }
-            } catch {}
-
-            for (const name of Array.from(pending)) {
-                try {
-                    const frag = await readVarXmlFragmentFast(name);
-                    if (frag?.xml) {
-                        const fromFrag = readVarMetaFromFragment(name, frag.xml);
-                        if (fromFrag) {
-                            out.push(fromFrag as Record<string, unknown>);
-                            continue;
-                        }
-                    }
-                } catch {}
-                try {
-                    const one = await cdbact.getVariableMetadataOne(getBackend(), name);
-                    if (one && typeof one === 'object') out.push(one as Record<string, unknown>);
-                } catch {}
+            } catch (error) {
+                failures.push(`${name}: ${error instanceof Error ? error.message : String(error)}`);
             }
-            return out;
-        } catch {
-            return [] as unknown[];
+            try {
+                const one = await cdbact.getVariableMetadataOne(getBackend(), name);
+                if (one && typeof one === 'object') {
+                    out.push(one as Record<string, unknown>);
+                    pending.delete(name);
+                }
+            } catch (error) {
+                failures.push(`${name}: ${error instanceof Error ? error.message : String(error)}`);
+            }
         }
+
+        if (pending.size) {
+            const detail = failures.length ? ` (${failures.join('; ')})` : '';
+            throw new Error(`variable-metadata-incomplete: ${Array.from(pending).join(', ')}${detail}`);
+        }
+        return out;
     });
 };
