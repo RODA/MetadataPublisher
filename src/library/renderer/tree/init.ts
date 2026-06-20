@@ -1,5 +1,6 @@
 import { invokeTypedMain, onMain } from '../../../transport/appClient';
 import { IpcEvent, IpcInvoke } from '../../../transport/ipcRoutes';
+import { h } from 'preact';
 import { i18n } from '../../../i18n';
 import { coms, showMessage } from '../../../modules/coms';
 import { cover } from '../../../modules/cover';
@@ -103,6 +104,15 @@ import { extractVariableCategoriesFromVarXml } from '../varXml';
 import { applyCodebookCommand, applyVariableDocCommand } from '../codebookCommands';
 import { disposeMetaLeafSplitters, initLeafBottomSplitter, initLeafSplitter } from '../splitters';
 import { adjustExpandedAfterDeletion, mountAriaTree, treeUiState } from './ariaTree';
+import {
+  MetaLeafAttributeGroup,
+  MetaLeafAttributesGrid,
+  MetaLeafContentEditor,
+  MetaLeafNoValue,
+  MetaLeafSpecGroup,
+  MetaLeafSpecPanel,
+  mountMetaLeafView,
+} from './metaLeafView';
 import { updateDocAddButtons } from './toolbar';
 import type {
   ElementsIndex,
@@ -118,6 +128,7 @@ const dropLogger = createLogger('renderer:drop');
 const labelsLogger = createLogger('renderer:labels');
 const treeLogger = createLogger('renderer:tree');
 const treeInitOwners = createLifecycleOwnerRegistry();
+const metaLeafOwners = createLifecycleOwnerRegistry();
 
 function normToTree(
   node: NormNode,
@@ -138,6 +149,7 @@ function normToTree(
 
 export const initTree: InitTree = () => {
   const owner = treeInitOwners.begin('tree-init');
+  owner.onDispose(() => metaLeafOwners.disposeAll());
   const container = document.querySelector('.tree-wrapper') as HTMLElement | null;
   if (!container) return;
 
@@ -2680,13 +2692,14 @@ export const initTree: InitTree = () => {
     if (!node) return;
     if (shouldAvoidDataDscr() && isDataDscrName(node.name)) return;
 
-    const prevScroll = metaContent.scrollTop;
-    disposeMetaLeafSplitters();
-    metaContent.innerHTML = '';
-    controlsSlot.innerHTML = '';
+	    const prevScroll = metaContent.scrollTop;
+	    disposeMetaLeafSplitters();
+	    metaLeafOwners.disposeAll();
+	    metaContent.innerHTML = '';
+	    controlsSlot.innerHTML = '';
 
-    const pathKey = namePath.join('/');
-    const uiState: MetaUiState = getMetaUiState(pathKey);
+	    const pathKey = namePath.join('/');
+	    const uiState: MetaUiState = getMetaUiState(pathKey);
 
     if (normRoot) {
       // Helper: build display label based on current mode (name/title/both)
@@ -2710,108 +2723,95 @@ export const initTree: InitTree = () => {
       };
 
       const renderTopValueEditor = (target: NormNode, container: HTMLElement) => {
-        Array.from(container.querySelectorAll('.meta-leaf-value-grid, .meta-leaf-no-value')).forEach((el) => el.remove());
+        Array.from(container.querySelectorAll('[data-meta-leaf-content-host], .meta-leaf-value-grid, .meta-leaf-no-value')).forEach((el) => el.remove());
+        const contentOwner = metaLeafOwners.begin('meta-leaf-content');
         const hasValueNow = target.value !== undefined && target.value !== null;
+        const host = document.createElement('div');
+        host.dataset.metaLeafContentHost = 'preact';
         const anchor = container.querySelector('.meta-leaf-attrs-title, .meta-leaf-attrs-grid') as HTMLElement | null;
-        if (hasValueNow) {
-          const grid = document.createElement('div');
-          grid.className = 'form-grid meta-leaf-value-grid';
-
-          const label = document.createElement('div');
-          label.className = 'form-label';
-          label.setAttribute('data-i18n', 'page.metadata.content');
-          label.textContent = i18n.t('page.metadata.content');
-          grid.appendChild(label);
-
-          const rawValue = target.value === null || target.value === undefined ? '' : String(target.value);
-          let lastValue = rawValue.replace(/^\s+/, '').replace(/\s+$/, '');
-          const input = document.createElement('textarea');
-          input.rows = 1;
-          (input as HTMLTextAreaElement).className = 'form-control';
-          (input as HTMLTextAreaElement).value = lastValue;
-          if (uiState.contentHeight && uiState.contentHeight > 0) {
-            input.style.height = `${uiState.contentHeight}px`;
-          }
-          const apply = async () => {
-            const newVal = (input as HTMLTextAreaElement).value.replace(/^\s+/, '').replace(/\s+$/, '');
-            if (newVal === lastValue) return;
-            const prevValue = target.value;
-            const prevLastValue = lastValue;
-            lastValue = newVal;
-            const prevMissing = (target as any)._mp_valueWasMissing === true;
-            target.value = newVal;
-            const ddiPath = idxPathToDdiPath(state.treeRoot, keyPath);
-            if (!ddiPath) {
-              target.value = prevValue;
-              (target as any)._mp_valueWasMissing = prevMissing;
-              lastValue = prevLastValue;
-              renderTopValueEditor(target, container);
-              reportOutOfSync('missing xpath for content update');
-              return;
-            }
-            const missingFlag = (target as any)._mp_valueWasMissing === true;
-            setUiBusy(true);
-            try {
-              let res: { ok: boolean; reason?: string; error?: string } | null = null;
-              if (newVal === '') {
-                if (!missingFlag) {
-                  res = await applyCodebookCommand({ op: 'removeContent', xpath: ddiPath });
-                }
-              } else if (missingFlag) {
-                res = await applyCodebookCommand({ op: 'addContent', xpath: ddiPath, value: newVal });
-                (target as any)._mp_valueWasMissing = false;
-              } else {
-                res = await applyCodebookCommand({ op: 'changeContent', xpath: ddiPath, value: newVal });
-              }
-              if (res && !res.ok) {
-                target.value = prevValue;
-                (target as any)._mp_valueWasMissing = prevMissing;
-                lastValue = prevLastValue;
-                renderTopValueEditor(target, container);
-                try { showMessage('error', 'Apply Failed', res.error || res.reason || 'apply failed'); } catch {}
-              }
-            } catch {
-              target.value = prevValue;
-              (target as any)._mp_valueWasMissing = prevMissing;
-              lastValue = prevLastValue;
-              renderTopValueEditor(target, container);
-              try { showMessage('error', 'Apply Failed', 'apply failed'); } catch {}
-            } finally {
-              setUiBusy(false);
-            }
-          };
-          const persistHeight = () => {
-            const h = input.offsetHeight;
-            if (h && Number.isFinite(h)) {
-              uiState.contentHeight = h;
-              setMetaUiState(pathKey, uiState);
-            }
-          };
-          input.addEventListener('change', async () => { await apply(); persistHeight(); });
-          input.addEventListener('blur', async () => { await apply(); persistHeight(); });
-          input.addEventListener('mouseup', () => { persistHeight(); });
-          grid.appendChild(input);
-          if (anchor && anchor.parentElement === container) {
-            container.insertBefore(grid, anchor);
-          } else {
-            container.appendChild(grid);
-          }
+        if (anchor && anchor.parentElement === container) {
+          container.insertBefore(host, anchor);
         } else {
-          const info = document.createElement('div');
-          info.className = 'meta-leaf-no-value';
-          // info.textContent = i18n.t('page.metadata.noTextValue');
-          // info.style.fontSize = '0.85rem';
-          if (anchor && anchor.parentElement === container) {
-            container.insertBefore(info, anchor);
-          } else {
-            container.appendChild(info);
-          }
+          container.appendChild(host);
         }
+
+        if (!hasValueNow) {
+          mountMetaLeafView(contentOwner, host, h(MetaLeafNoValue, {}));
+          return;
+        }
+
+        const rawValue = target.value === null || target.value === undefined ? '' : String(target.value);
+        let lastValue = rawValue.replace(/^\s+/, '').replace(/\s+$/, '');
+        const apply = async (inputValue: string) => {
+          const newVal = inputValue.replace(/^\s+/, '').replace(/\s+$/, '');
+          if (newVal === lastValue) return;
+          const prevValue = target.value;
+          const prevLastValue = lastValue;
+          lastValue = newVal;
+          const prevMissing = (target as any)._mp_valueWasMissing === true;
+          target.value = newVal;
+          const ddiPath = idxPathToDdiPath(state.treeRoot, keyPath);
+          if (!ddiPath) {
+            target.value = prevValue;
+            (target as any)._mp_valueWasMissing = prevMissing;
+            lastValue = prevLastValue;
+            renderTopValueEditor(target, container);
+            reportOutOfSync('missing xpath for content update');
+            return;
+          }
+          const missingFlag = (target as any)._mp_valueWasMissing === true;
+          setUiBusy(true);
+          try {
+            let res: { ok: boolean; reason?: string; error?: string } | null = null;
+            if (newVal === '') {
+              if (!missingFlag) {
+                res = await applyCodebookCommand({ op: 'removeContent', xpath: ddiPath });
+              }
+            } else if (missingFlag) {
+              res = await applyCodebookCommand({ op: 'addContent', xpath: ddiPath, value: newVal });
+              (target as any)._mp_valueWasMissing = false;
+            } else {
+              res = await applyCodebookCommand({ op: 'changeContent', xpath: ddiPath, value: newVal });
+            }
+            if (res && !res.ok) {
+              target.value = prevValue;
+              (target as any)._mp_valueWasMissing = prevMissing;
+              lastValue = prevLastValue;
+              renderTopValueEditor(target, container);
+              try { showMessage('error', 'Apply Failed', res.error || res.reason || 'apply failed'); } catch {}
+            }
+          } catch {
+            target.value = prevValue;
+            (target as any)._mp_valueWasMissing = prevMissing;
+            lastValue = prevLastValue;
+            renderTopValueEditor(target, container);
+            try { showMessage('error', 'Apply Failed', 'apply failed'); } catch {}
+          } finally {
+            setUiBusy(false);
+          }
+        };
+        const persistHeight = (h: number) => {
+          if (h && Number.isFinite(h)) {
+            uiState.contentHeight = h;
+            setMetaUiState(pathKey, uiState);
+          }
+        };
+        mountMetaLeafView(
+          contentOwner,
+          host,
+          h(MetaLeafContentEditor, {
+            label: i18n.t('page.metadata.content'),
+            value: lastValue,
+            height: uiState.contentHeight,
+            onCommit: (value: string, height: number) => { void apply(value); persistHeight(height); },
+            onResize: persistHeight,
+          }),
+        );
       };
 
       const renderTopAttributesGrid = (target: NormNode, container: HTMLElement) => {
-        // Clear any previous attributes title/grid
-        Array.from(container.querySelectorAll('.meta-leaf-attrs-title, .meta-leaf-attrs-grid')).forEach((el) => el.remove());
+        Array.from(container.querySelectorAll('[data-meta-leaf-attrs-host], .meta-leaf-attrs-title, .meta-leaf-attrs-grid')).forEach((el) => el.remove());
+        const attrsOwner = metaLeafOwners.begin('meta-leaf-attrs');
         if (!target.attributes || typeof target.attributes !== 'object') return;
         const attrs = target.attributes as Record<string, unknown>;
         const keys = Object.keys(attrs);
@@ -2857,214 +2857,118 @@ export const initTree: InitTree = () => {
         pushOrderedKeys(perElementSpecs, elementKeysOrdered);
         pushOrderedKeys(globalSpecs, globalKeysOrdered);
 
-        // Any remaining attributes that weren't covered by specs
         keys.forEach((ak) => {
           if (!elementKeysOrdered.includes(ak) && !globalKeysOrdered.includes(ak)) {
-            // If this key matches a known global spec, treat it as global; otherwise element-scoped
             const normKey = normalizeAttrName(ak);
             const isGlobal = globalSpecs.some((g) => normalizeAttrName(g.name) === normKey);
             (isGlobal ? globalKeysOrdered : elementKeysOrdered).push(ak);
           }
         });
 
-        const renderGroup = (groupKeys: string[], labelText: string) => {
-          if (!groupKeys.length) return;
-          const attrsTitle = document.createElement('div');
-          attrsTitle.className = 'meta-subtitle meta-leaf-attrs-title';
-          attrsTitle.textContent = labelText;
-          container.appendChild(attrsTitle);
-
-          const table = document.createElement('div');
-          table.className = 'form-grid meta-leaf-attrs-grid';
-
-          groupKeys.forEach((ak) => {
-            const av = attrs[ak];
-            const lab = document.createElement('div');
-            lab.textContent = displayAttr(String(ak));
-            lab.className = 'form-label';
-            const spec = attrSpecMap.get(normalizeAttrName(String(ak)));
-            const values = spec?.values ? Array.from(new Set(spec.values.map((val) => String(val).trim()).filter(Boolean))) : [];
-            if (values.length) {
+        const buildGroup = (groupKeys: string[], title: string): MetaLeafAttributeGroup | null => {
+          if (!groupKeys.length) return null;
+          return {
+            title,
+            fields: groupKeys.map((ak) => {
+              const av = attrs[ak];
+              const spec = attrSpecMap.get(normalizeAttrName(String(ak)));
+              const values = spec?.values ? Array.from(new Set(spec.values.map((val) => String(val).trim()).filter(Boolean))) : [];
               const currentValue = av === null || av === undefined ? '' : String(av);
-              let selectedValue = currentValue || resolveAttributeDefault(spec);
-              if (!selectedValue) selectedValue = values[0] || '';
-              if (selectedValue && !values.includes(selectedValue)) values.unshift(selectedValue);
-              if (!currentValue.trim()) {
+              let selectedValue = currentValue;
+              if (values.length) {
+                selectedValue = currentValue || resolveAttributeDefault(spec);
+                if (!selectedValue) selectedValue = values[0] || '';
+                if (selectedValue && !values.includes(selectedValue)) values.unshift(selectedValue);
+                if (!currentValue.trim()) attrMissing[String(ak)] = true;
+                if (selectedValue && selectedValue !== currentValue) {
+                  (target.attributes as any)[ak] = selectedValue;
+                }
+              } else if (!currentValue.trim()) {
                 attrMissing[String(ak)] = true;
               }
-              if (selectedValue && selectedValue !== currentValue) {
-                (target.attributes as any)[ak] = selectedValue;
-              }
-              const select = document.createElement('select');
-              select.className = 'form-control';
-              values.forEach((val) => {
-                const option = document.createElement('option');
-                option.value = val;
-                option.textContent = val;
-                if (val === selectedValue) option.selected = true;
-                select.appendChild(option);
-              });
-              select.addEventListener('change', async () => {
-                const newVal = String(select.value || '').trim();
-                const wasMissing = !!attrMissing[String(ak)];
-                const prevAttrs = { ...(target.attributes as any) };
-                const prevMissing = { ...attrMissing };
-                (target.attributes as any)[ak] = newVal;
-                if (!ddiPath) {
-                  target.attributes = prevAttrs;
-                  (target as any)._mp_attrWasMissing = prevMissing;
-                  renderTopAttributesGrid(target, container);
-                  reportOutOfSync('missing xpath for attribute update');
-                  return;
-                }
-                setUiBusy(true);
-                try {
-                  let res: { ok: boolean; reason?: string; error?: string } | null = null;
-                  if (!newVal) {
-                    if (!wasMissing) {
-                      res = await applyCodebookCommand({ op: 'removeAttributes', xpath: ddiPath, attrs: [String(ak)] });
-                    }
-                    attrMissing[String(ak)] = true;
-                  } else if (wasMissing) {
-                    res = await applyCodebookCommand({ op: 'addAttributes', xpath: ddiPath, attrs: { [String(ak)]: newVal } });
-                    attrMissing[String(ak)] = false;
-                  } else {
-                    res = await applyCodebookCommand({ op: 'changeAttributes', xpath: ddiPath, attrs: { [String(ak)]: newVal } });
-                  }
-                  if (res && !res.ok) {
-                    target.attributes = prevAttrs;
-                    (target as any)._mp_attrWasMissing = prevMissing;
-                    renderTopAttributesGrid(target, container);
-                    try { showMessage('error', 'Apply Failed', res.error || res.reason || 'apply failed'); } catch {}
-                  }
-                } catch {
-                  target.attributes = prevAttrs;
-                  (target as any)._mp_attrWasMissing = prevMissing;
-                  renderTopAttributesGrid(target, container);
-                  try { showMessage('error', 'Apply Failed', 'apply failed'); } catch {}
-                } finally {
-                  setUiBusy(false);
-                }
-              });
-              table.appendChild(lab);
-              table.appendChild(select);
-              return;
-            }
-            const inp = document.createElement('textarea') as HTMLTextAreaElement;
-            inp.rows = 1;
-            inp.className = 'form-control';
-            inp.value = av === null || av === undefined ? '' : String(av);
-            if (!String(inp.value || '').trim()) {
-              attrMissing[String(ak)] = true;
-            }
-            const fieldKey = String(ak);
-            const fieldState = uiState.attrs[fieldKey] || {};
-            if (fieldState.height && fieldState.height > 0) {
-              inp.style.height = `${fieldState.height}px`;
-            }
-            inp.addEventListener('change', async () => {
-              const newVal = String(inp.value || '').trim();
-              const wasMissing = !!attrMissing[String(ak)];
-              const prevAttrs = { ...(target.attributes as any) };
-              const prevMissing = { ...attrMissing };
-              (target.attributes as any)[ak] = newVal;
-              if (!ddiPath) {
-                target.attributes = prevAttrs;
-                (target as any)._mp_attrWasMissing = prevMissing;
-                renderTopAttributesGrid(target, container);
-                reportOutOfSync('missing xpath for attribute update');
-              } else if (!newVal) {
-                setUiBusy(true);
-                try {
-                  let res: { ok: boolean; reason?: string; error?: string } | null = null;
-                  if (!wasMissing) {
-                    res = await applyCodebookCommand({ op: 'removeAttributes', xpath: ddiPath, attrs: [String(ak)] });
-                  }
-                  attrMissing[String(ak)] = true;
-                  if (res && !res.ok) {
-                    target.attributes = prevAttrs;
-                    (target as any)._mp_attrWasMissing = prevMissing;
-                    renderTopAttributesGrid(target, container);
-                    try { showMessage('error', 'Apply Failed', res.error || res.reason || 'apply failed'); } catch {}
-                  }
-                } catch {
-                  target.attributes = prevAttrs;
-                  (target as any)._mp_attrWasMissing = prevMissing;
-                  renderTopAttributesGrid(target, container);
-                  try { showMessage('error', 'Apply Failed', 'apply failed'); } catch {}
-                } finally {
-                  setUiBusy(false);
-                }
-              } else if (wasMissing) {
-                setUiBusy(true);
-                try {
-                  const res = await applyCodebookCommand({ op: 'addAttributes', xpath: ddiPath, attrs: { [String(ak)]: newVal } });
-                  attrMissing[String(ak)] = false;
-                  if (!res.ok) {
-                    target.attributes = prevAttrs;
-                    (target as any)._mp_attrWasMissing = prevMissing;
-                    renderTopAttributesGrid(target, container);
-                    try { showMessage('error', 'Apply Failed', res.error || res.reason || 'apply failed'); } catch {}
-                  }
-                } catch {
-                  target.attributes = prevAttrs;
-                  (target as any)._mp_attrWasMissing = prevMissing;
-                  renderTopAttributesGrid(target, container);
-                  try { showMessage('error', 'Apply Failed', 'apply failed'); } catch {}
-                } finally {
-                  setUiBusy(false);
-                }
-              } else {
-                setUiBusy(true);
-                try {
-                  const res = await applyCodebookCommand({ op: 'changeAttributes', xpath: ddiPath, attrs: { [String(ak)]: newVal } });
-                  if (!res.ok) {
-                    target.attributes = prevAttrs;
-                    (target as any)._mp_attrWasMissing = prevMissing;
-                    renderTopAttributesGrid(target, container);
-                    try { showMessage('error', 'Apply Failed', res.error || res.reason || 'apply failed'); } catch {}
-                  }
-                } catch {
-                  target.attributes = prevAttrs;
-                  (target as any)._mp_attrWasMissing = prevMissing;
-                  renderTopAttributesGrid(target, container);
-                  try { showMessage('error', 'Apply Failed', 'apply failed'); } catch {}
-                } finally {
-                  setUiBusy(false);
-                }
-              }
-              const h = inp.offsetHeight;
-              if (h && Number.isFinite(h)) {
-                uiState.attrs[fieldKey] = { height: h };
-                setMetaUiState(pathKey, uiState);
-              }
-            });
-            inp.addEventListener('mouseup', () => {
-              const h = inp.offsetHeight;
-              if (h && Number.isFinite(h)) {
-                uiState.attrs[fieldKey] = { height: h };
-                setMetaUiState(pathKey, uiState);
-              }
-            });
-            table.appendChild(lab);
-            table.appendChild(inp);
-          });
-
-          container.appendChild(table);
+              const fieldState = uiState.attrs[String(ak)] || {};
+              return {
+                key: String(ak),
+                label: displayAttr(String(ak)),
+                value: selectedValue,
+                values,
+                height: fieldState.height,
+              };
+            }),
+          };
         };
 
-        // Render per-element attributes first
-        renderGroup(
-          elementKeysOrdered,
-          i18n.t('page.metadata.elementAttributes'),
+        const groups = [
+          buildGroup(elementKeysOrdered, i18n.t('page.metadata.elementAttributes')),
+          !isRootCodeBook ? buildGroup(globalKeysOrdered, i18n.t('page.metadata.globalAttributes')) : null,
+        ].filter((group): group is MetaLeafAttributeGroup => !!group);
+        if (!groups.length) return;
+
+        const commitAttr = async (ak: string, value: string) => {
+          const newVal = String(value || '').trim();
+          const wasMissing = !!attrMissing[String(ak)];
+          const prevAttrs = { ...(target.attributes as any) };
+          const prevMissing = { ...attrMissing };
+          (target.attributes as any)[ak] = newVal;
+          if (!ddiPath) {
+            target.attributes = prevAttrs;
+            (target as any)._mp_attrWasMissing = prevMissing;
+            renderTopAttributesGrid(target, container);
+            reportOutOfSync('missing xpath for attribute update');
+            return;
+          }
+          setUiBusy(true);
+          try {
+            let res: { ok: boolean; reason?: string; error?: string } | null = null;
+            if (!newVal) {
+              if (!wasMissing) {
+                res = await applyCodebookCommand({ op: 'removeAttributes', xpath: ddiPath, attrs: [String(ak)] });
+              }
+              attrMissing[String(ak)] = true;
+            } else if (wasMissing) {
+              res = await applyCodebookCommand({ op: 'addAttributes', xpath: ddiPath, attrs: { [String(ak)]: newVal } });
+              attrMissing[String(ak)] = false;
+            } else {
+              res = await applyCodebookCommand({ op: 'changeAttributes', xpath: ddiPath, attrs: { [String(ak)]: newVal } });
+            }
+            if (res && !res.ok) {
+              target.attributes = prevAttrs;
+              (target as any)._mp_attrWasMissing = prevMissing;
+              renderTopAttributesGrid(target, container);
+              try { showMessage('error', 'Apply Failed', res.error || res.reason || 'apply failed'); } catch {}
+            }
+          } catch {
+            target.attributes = prevAttrs;
+            (target as any)._mp_attrWasMissing = prevMissing;
+            renderTopAttributesGrid(target, container);
+            try { showMessage('error', 'Apply Failed', 'apply failed'); } catch {}
+          } finally {
+            setUiBusy(false);
+          }
+        };
+
+        const persistAttrHeight = (ak: string, h?: number) => {
+          if (h && Number.isFinite(h)) {
+            uiState.attrs[String(ak)] = { height: h };
+            setMetaUiState(pathKey, uiState);
+          }
+        };
+
+        const host = document.createElement('div');
+        host.dataset.metaLeafAttrsHost = 'preact';
+        container.appendChild(host);
+        mountMetaLeafView(
+          attrsOwner,
+          host,
+          h(MetaLeafAttributesGrid, {
+            groups,
+            onCommit: (ak: string, value: string, height?: number) => {
+              void commitAttr(ak, value);
+              persistAttrHeight(ak, height);
+            },
+            onResize: persistAttrHeight,
+          }),
         );
-        // Then render global attributes separately (for non-root elements)
-        if (!isRootCodeBook && globalKeysOrdered.length) {
-          renderGroup(
-            globalKeysOrdered,
-            i18n.t('page.metadata.globalAttributes'),
-          );
-        }
       };
 
       // Title
@@ -3138,25 +3042,12 @@ export const initTree: InitTree = () => {
         leafBottomLeft.appendChild(descBody);
 
         // Spec-style controls (right)
-        // Content toggle
-        const contentRow = document.createElement('label');
-        contentRow.className = 'picker__checkbox picker__checkbox--inline';
-        const contentCb = utils.makeCheckbox(hasValue);
-        contentCb.setAttribute('aria-checked', hasValue ? 'true' : 'false');
-        contentRow.appendChild(contentCb);
-        const contentLabel = document.createElement('span');
-        contentLabel.className = 'picker__checkbox-label';
-        contentLabel.textContent = i18n.t('picker.contentToggleLabel', undefined, I18N_BASE);
-        contentRow.appendChild(contentLabel);
-        leafBottomRight.appendChild(contentRow);
-
-        const applyContentToggle = async () => {
+        const specOwner = metaLeafOwners.begin('meta-leaf-spec');
+        const applyContentToggle = async (checked: boolean) => {
           captureMetaLeafScroll();
-          const on = contentCb.getAttribute('aria-checked') === 'true';
-          const prevOn = !on;
           const prevValue = node.value;
           const prevMissing = (node as any)._mp_valueWasMissing === true;
-          if (on) {
+          if (checked) {
             if (node.value === undefined || node.value === null) {
               (node as any)._mp_valueWasMissing = true;
               node.value = '';
@@ -3170,7 +3061,6 @@ export const initTree: InitTree = () => {
                 if (!res.ok) {
                   node.value = prevValue;
                   (node as any)._mp_valueWasMissing = prevMissing;
-                  contentCb.setAttribute('aria-checked', prevOn ? 'true' : 'false');
                   try { showMessage('error', 'Apply Failed', res.error || res.reason || 'apply failed'); } catch {}
                 } else {
                   delete (node as any).value;
@@ -3178,30 +3068,18 @@ export const initTree: InitTree = () => {
               } catch {
                 node.value = prevValue;
                 (node as any)._mp_valueWasMissing = prevMissing;
-                contentCb.setAttribute('aria-checked', prevOn ? 'true' : 'false');
                 try { showMessage('error', 'Apply Failed', 'apply failed'); } catch {}
               } finally {
                 setUiBusy(false);
               }
             } else {
-              contentCb.setAttribute('aria-checked', prevOn ? 'true' : 'false');
               reportOutOfSync('missing xpath for content removal');
             }
           }
           renderTopValueEditor(node, controls);
+          renderSpecPanel();
         };
-        contentCb.addEventListener('click', (ev) => {
-          ev.stopPropagation();
-          const isOn = contentCb.getAttribute('aria-checked') === 'true';
-          contentCb.setAttribute('aria-checked', isOn ? 'false' : 'true');
-          void applyContentToggle();
-        });
-        contentLabel.addEventListener('click', (e) => {
-          e.preventDefault();
-          contentCb.click();
-        });
 
-        const attrsSpecWrap = document.createElement('div');
         const allowedAttrs = allowedAttributesFor(node.name);
         let globalSpecs = (!node.name || normalizeName(node.name).toLowerCase() === 'codebook')
           ? []
@@ -3214,123 +3092,89 @@ export const initTree: InitTree = () => {
             (g) => !perElementNames.has(normalizeAttrName(g.name)),
           );
         }
-        const existingAttrs = (node.attributes && typeof node.attributes === 'object')
-          ? (node.attributes as Record<string, unknown>)
-          : {};
-        const renderAttrSpecGroup = (group: DocMetaTypes.AttributeSpec[], groupLabelKey: string) => {
-          if (!group.length) return;
-          const groupTitle = document.createElement('div');
-          groupTitle.className = 'meta-leaf-section-title';
-          groupTitle.style.marginTop = '10px';
-          groupTitle.textContent = i18n.t(groupLabelKey);
-          attrsSpecWrap.appendChild(groupTitle);
 
-          group.forEach((attr) => {
-            const row = document.createElement('div');
-            row.className = 'meta-leaf-attr-row';
-
-            const label = document.createElement('label');
-            label.className = 'picker__checkbox picker__checkbox--inline';
-            const existingKey = findExistingAttrKey(existingAttrs, attr.name);
-            const hasAttr = !!existingKey;
-            const cb = utils.makeCheckbox(hasAttr);
-            cb.setAttribute('aria-checked', hasAttr ? 'true' : 'false');
-            label.appendChild(cb);
-            const nameSpan = document.createElement('span');
-            nameSpan.className = 'picker__checkbox-label meta-leaf-attr-name';
-            nameSpan.textContent = displayAttr(attr.name);
-            label.appendChild(nameSpan);
-            row.appendChild(label);
-
-            const applyAttrToggle = () => {
-              captureMetaLeafScroll();
-              const on = cb.getAttribute('aria-checked') === 'true';
-              const enablingRootXmlLang =
-                on &&
-                normalizeName(String(node.name || '')).toLowerCase() === 'codebook' &&
-                normalizeAttrName(attr.name) === normalizeAttrName('xml:lang');
-              if (enablingRootXmlLang && docHasXmlLangAttr()) {
-                const msg = i18n.t('messages.monolang.switch') || 'This attribute will change the document to mono language. All elements will lose their language attribute.';
-                const proceed = window.confirm(msg);
-                if (!proceed) {
-                  cb.setAttribute('aria-checked', 'false');
-                  return;
-                }
-                clearDocXmlLangAttrs();
-                try {
-                  if (isDocLayoutInitialized() && isDocTabActive()) {
-                    ensureDocLayout();
-                    renderDocMeta(getDocSelectedElementName() || 'var');
-                  }
-                } catch {}
+        const applyAttrToggle = (attr: DocMetaTypes.AttributeSpec, checked: boolean) => {
+          captureMetaLeafScroll();
+          const enablingRootXmlLang =
+            checked &&
+            normalizeName(String(node.name || '')).toLowerCase() === 'codebook' &&
+            normalizeAttrName(attr.name) === normalizeAttrName('xml:lang');
+          if (enablingRootXmlLang && docHasXmlLangAttr()) {
+            const msg = i18n.t('messages.monolang.switch') || 'This attribute will change the document to mono language. All elements will lose their language attribute.';
+            const proceed = window.confirm(msg);
+            if (!proceed) return;
+            clearDocXmlLangAttrs();
+            try {
+              if (isDocLayoutInitialized() && isDocTabActive()) {
+                ensureDocLayout();
+                renderDocMeta(getDocSelectedElementName() || 'var');
               }
-              if (!node.attributes || typeof node.attributes !== 'object') node.attributes = {};
-              const targetAttrs = node.attributes as Record<string, unknown>;
-              if (on) {
-                // When turning on, normalize to the spec name so future lookups are consistent
-                const key = findExistingAttrKey(targetAttrs, attr.name) ?? attr.name;
-                const defaultValue = resolveAttributeDefault(attr);
-                if (!(key in targetAttrs)) {
-                  targetAttrs[key] = defaultValue;
-                } else if (!String(targetAttrs[key] ?? '').trim() && defaultValue) {
-                  targetAttrs[key] = defaultValue;
-                }
-              } else {
-                const key = findExistingAttrKey(targetAttrs, attr.name);
-                if (key && key in targetAttrs) delete targetAttrs[key];
-              }
-              renderTopAttributesGrid(node, controls);
-            };
-            cb.addEventListener('click', (ev) => {
-              ev.stopPropagation();
-              const isOn = cb.getAttribute('aria-checked') === 'true';
-              cb.setAttribute('aria-checked', isOn ? 'false' : 'true');
-              applyAttrToggle();
-            });
-            label.addEventListener('click', (e) => {
-              e.preventDefault();
-              cb.click();
-            });
-
-            if (attr.description) {
-              const desc = document.createElement('div');
-              desc.className = 'meta-leaf-attr-desc';
-              desc.textContent = attr.description;
-              row.appendChild(desc);
+            } catch {}
+          }
+          if (!node.attributes || typeof node.attributes !== 'object') node.attributes = {};
+          const targetAttrs = node.attributes as Record<string, unknown>;
+          if (checked) {
+            const key = findExistingAttrKey(targetAttrs, attr.name) ?? attr.name;
+            const defaultValue = resolveAttributeDefault(attr);
+            if (!(key in targetAttrs)) {
+              targetAttrs[key] = defaultValue;
+            } else if (!String(targetAttrs[key] ?? '').trim() && defaultValue) {
+              targetAttrs[key] = defaultValue;
             }
-            attrsSpecWrap.appendChild(row);
-          });
+          } else {
+            const key = findExistingAttrKey(targetAttrs, attr.name);
+            if (key && key in targetAttrs) delete targetAttrs[key];
+          }
+          renderTopAttributesGrid(node, controls);
+          renderSpecPanel();
         };
 
-        // Element attributes first, then global attributes (for non-root elements)
-        renderAttrSpecGroup(allowedAttrs, 'page.metadata.elementAttributes');
-        if (globalSpecs.length) {
-          renderAttrSpecGroup(globalSpecs, 'page.metadata.globalAttributes');
-        }
-        leafBottomRight.appendChild(attrsSpecWrap);
-
-        // Examples
-        const examplesTitle = document.createElement('div');
-        examplesTitle.className = 'meta-leaf-section-title';
-        examplesTitle.style.marginTop = '10px';
-        examplesTitle.textContent = i18n.t('picker.scope.examples', undefined, I18N_BASE);
-        leafBottomRight.appendChild(examplesTitle);
         const examples = elementMeta && Array.isArray((elementMeta as any).examples)
-          ? (elementMeta as any).examples as string[]
+          ? ((elementMeta as any).examples as string[]).map((example) => prettyXmlExample(example))
           : [];
-        if (!examples.length) {
-          const none = document.createElement('div');
-          none.className = 'meta-leaf-description';
-          none.textContent = i18n.t('picker.noExamples', undefined, I18N_BASE);
-          leafBottomRight.appendChild(none);
-        } else {
-          examples.forEach((ex) => {
-            const pre = document.createElement('pre');
-            pre.className = 'meta-leaf-spec-example';
-            pre.textContent = prettyXmlExample(ex);
-            leafBottomRight.appendChild(pre);
-          });
-        }
+
+        const specHost = document.createElement('div');
+        leafBottomRight.appendChild(specHost);
+        const renderSpecPanel = () => {
+          const existingAttrs = (node.attributes && typeof node.attributes === 'object')
+            ? (node.attributes as Record<string, unknown>)
+            : {};
+          const buildSpecGroup = (group: DocMetaTypes.AttributeSpec[], titleKey: string): MetaLeafSpecGroup | null => {
+            if (!group.length) return null;
+            return {
+              title: i18n.t(titleKey),
+              attributes: group.map((attr) => ({
+                name: displayAttr(attr.name),
+                description: attr.description,
+                checked: !!findExistingAttrKey(existingAttrs, attr.name),
+              })),
+            };
+          };
+          const specGroups = [
+            buildSpecGroup(allowedAttrs, 'page.metadata.elementAttributes'),
+            buildSpecGroup(globalSpecs, 'page.metadata.globalAttributes'),
+          ].filter((group): group is MetaLeafSpecGroup => !!group);
+          const attrByDisplay = new Map<string, DocMetaTypes.AttributeSpec>();
+          [...allowedAttrs, ...globalSpecs].forEach((attr) => attrByDisplay.set(displayAttr(attr.name), attr));
+          mountMetaLeafView(
+            specOwner,
+            specHost,
+            h(MetaLeafSpecPanel, {
+              contentChecked: node.value !== undefined && node.value !== null,
+              contentLabel: i18n.t('picker.contentToggleLabel', undefined, I18N_BASE),
+              attributeGroups: specGroups,
+              examplesTitle: i18n.t('picker.scope.examples', undefined, I18N_BASE),
+              examples,
+              noExamplesText: i18n.t('picker.noExamples', undefined, I18N_BASE),
+              onToggleContent: (checked: boolean) => { void applyContentToggle(checked); },
+              onToggleAttribute: (displayName: string, checked: boolean) => {
+                const attr = attrByDisplay.get(displayName);
+                if (attr) applyAttrToggle(attr, checked);
+              },
+            }),
+          );
+        };
+        renderSpecPanel();
       }
 
       const baseName = normalizeName(String(node.name || ''));
