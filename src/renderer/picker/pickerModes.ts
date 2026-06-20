@@ -28,6 +28,7 @@ type PickerModeContext = {
     setSelectedAttributes: (attrs: Set<string>) => void;
     setSelectedAttributesNorm: (attrs: Set<string>) => void;
     setIncludeContent: (value: boolean) => void;
+    isCurrent: () => boolean;
 };
 
 const stringArray = (value: unknown): string[] =>
@@ -73,6 +74,7 @@ export const applyPickerOptions = async (payload: any, context: PickerModeContex
         }
         context.setChildParentPath(childParentPath);
         const entries = await context.loadEntriesByNames(stringArray(payload?.children));
+        if (!context.isCurrent()) return;
         context.renderResults(entries);
         context.setIncludeContent(false);
         return;
@@ -101,6 +103,7 @@ export const applyPickerOptions = async (payload: any, context: PickerModeContex
             } catch {
                 entries = [];
             }
+            if (!context.isCurrent()) return;
             context.setDocListEntries(entries);
             context.renderResults(entries);
             context.renderDetail(null);
@@ -138,6 +141,7 @@ export const applyPickerOptions = async (payload: any, context: PickerModeContex
         if (elementName) {
             baseMeta = await context.getElement(elementName);
         }
+        if (!context.isCurrent()) return;
         logger.debug('attributes mode payload', {
             elementName,
             includeContent,
