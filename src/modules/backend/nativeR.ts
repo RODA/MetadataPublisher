@@ -271,7 +271,7 @@ class NativeRWorker {
         }
         const id = this.nextId++;
         return new Promise((resolve, reject) => {
-            this.setPending(id, { resolve: (_v: unknown) => resolve(), reject });
+            this.setPending(id, { resolve: () => resolve(), reject });
             const wrapped = `({ .mp_payload <- tryCatch({ ${expr} ; list(type="mp-result",id=${id},status="ok") }, error=function(e) list(type="mp-result",id=${id},status="error",message=conditionMessage(e))) ; cat(jsonlite::toJSON(.mp_payload, auto_unbox=TRUE, null="null"),"\\n", file=stderr()) })`;
             const ok = this.writeToStdin(this.proc!, wrapped + '\n');
             if (!ok) {

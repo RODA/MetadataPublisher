@@ -199,7 +199,9 @@ export const createBackgroundVarIndexController = (deps: BackgroundVarIndexDeps)
             return { ok: true, status: 'completed', processed, failures };
         };
 
+        // The promise clears itself from the active-run slot in `finally`.
         let currentRun!: Promise<BackgroundVarIndexResult>;
+        // eslint-disable-next-line prefer-const
         currentRun = run()
             .catch((error): BackgroundVarIndexResult => ({
                 ok: false,

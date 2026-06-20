@@ -5,7 +5,6 @@ import { showDataEditorView, showDatasetView } from '../dataset';
 import { ensureDocLayout } from '../docLayout';
 import { getDocSelectedElementName, isDocTabActive } from '../docTree';
 import { renderDocMeta } from '../docMeta';
-import { renderLabelsArea } from '../labels';
 import { getCurrentStatsVariable, loadVariableDetails } from '../stats';
 import {
   getLastRendererDatasetSelectedVariable,
@@ -131,7 +130,7 @@ export function mountAriaTree(
   let cachedVariableMetadata: VariableMeta[] | null = prevDataset?.variableMetadata
     ? [...prevDataset.variableMetadata]
     : getRendererVariableMetadataCache<VariableMeta>();
-  let bottomTab: 'stats' | 'doc' = prevDataset?.bottomTab ?? 'stats';
+  const bottomTab: 'stats' | 'doc' = prevDataset?.bottomTab ?? 'stats';
 
   const snapshotDatasetState = (): DatasetTreeUiState => ({
     indicatorExpanded: dsChildrenExpanded,
@@ -160,7 +159,7 @@ export function mountAriaTree(
 
   const variableAreaEl = document.getElementById('variableArea') as HTMLElement | null;
   const variableColumns = buildVariableColumns((key) => i18n.t(key));
-  let variableColumnWidths = loadVariableColumnWidths(variableColumns);
+  const variableColumnWidths = loadVariableColumnWidths(variableColumns);
   const persistColumnWidths = () => {
     persistVariableColumnWidths(variableColumnWidths);
   };
@@ -316,7 +315,7 @@ export function mountAriaTree(
         selectedId = node.id;
         if (toggleIfParent) toggle(node.id);
         rerender(true);
-        try { onSelect && onSelect(node.id, node.pathIdx); } catch {}
+        try { onSelect?.(node.id, node.pathIdx); } catch {}
       },
     },
     dataset: {

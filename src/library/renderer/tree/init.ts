@@ -7,7 +7,6 @@ import { cover } from '../../../modules/cover';
 import type * as DocMetaTypes from '../docMeta.types';
 import type * as DocTreeTypes from '../docTree.types';
 import { createLogger } from '../../logger';
-import * as utils from '../../utils';
 import { I18N_BASE } from '../constants';
 import { applyDatasetToolbarState, hideDatasetView } from '../dataset';
 import { setDatasetLoadingHandler } from '../datasetLoading';
@@ -103,7 +102,7 @@ import { shouldAvoidDataDscr, shouldRenderFullPath } from '../renderOptions';
 import { extractVariableCategoriesFromVarXml } from '../varXml';
 import { applyCodebookCommand, applyVariableDocCommand } from '../codebookCommands';
 import { disposeMetaLeafSplitters, initLeafBottomSplitter, initLeafSplitter } from '../splitters';
-import { adjustExpandedAfterDeletion, mountAriaTree, treeUiState } from './ariaTree';
+import { mountAriaTree, treeUiState } from './ariaTree';
 import {
   MetaLeafAttributeGroup,
   MetaLeafAttributesGrid,
@@ -227,7 +226,6 @@ export const initTree: InitTree = () => {
     }, true);
   }
 
-  const contentArea = document.querySelector('.content') as HTMLElement | null;
   setRendererPanelRefs({
     metaArea: document.querySelector('.metadata-area') as HTMLElement | null,
     metaContent: document.querySelector('.meta-content') as HTMLElement | null,
@@ -317,7 +315,6 @@ export const initTree: InitTree = () => {
     preserveDocScroll();
 
     // Persist to backend first if this node exists in XML (materialized).
-    let appliedXml: string | null = null;
     if (node?.mp?.materialized) {
       const relXpath = docIdxPathToRelXpath(rootNode, selectedPath);
       if (relXpath) {
@@ -329,7 +326,6 @@ export const initTree: InitTree = () => {
             try { showMessage('error', 'Move Failed', (res as any)?.error || (res as any)?.reason || 'apply failed'); } catch {}
             return;
           }
-          if (typeof (res as any).xml === 'string') appliedXml = String((res as any).xml);
         } finally {
           setUiBusy(false);
         }
@@ -912,8 +908,6 @@ export const initTree: InitTree = () => {
     return out;
   };
 
-  const buildIdFromPath = (path: number[]): string => (path.length ? `root.${path.join('.')}` : 'root');
-
   const idxPathToDdiPath = (root: NormNode | null, idxPath: number[]): string | null => {
     if (!root) return null;
     const parts: string[] = [root.name || 'codeBook'];
@@ -997,19 +991,6 @@ export const initTree: InitTree = () => {
   function swapChildren(parent: any, a: number, b: number) {
     if (!parent || !parent.children) return;
     const tmp = parent.children[a]; parent.children[a] = parent.children[b]; parent.children[b] = tmp;
-  }
-
-  function createNormElement(base: string): any {
-    const elMeta = (state.rawElements as any)?.[base] ?? (state.rawElements as any)?.[normalizeName(base)];
-    const hasChildren = (() => {
-      if (!elMeta || typeof elMeta !== 'object') return false;
-      const c = (elMeta as any).children ?? (elMeta as any).subelements ?? (elMeta as any).elements;
-      if (!c) return false;
-      if (Array.isArray(c)) return c.length > 0;
-      if (typeof c === 'object') return Object.keys(c).length > 0;
-      return Boolean(c);
-    })();
-    return hasChildren ? { name: base, children: [] } : { name: base, value: '' };
   }
 
   const state = {
@@ -1177,12 +1158,6 @@ export const initTree: InitTree = () => {
     // so xml:lang is only available when the document is truly
     // multi-language (root codeBook has no xml:lang).
     return getGlobalAttributeSpecs();
-  };
-
-  const getElementLabel = (name?: string | null): string => {
-    if (!name) return '';
-    const norm = normalizeName(name);
-    return state.elements?.[norm] || name;
   };
 
   const flushActiveInput = () => {
@@ -1872,7 +1847,6 @@ export const initTree: InitTree = () => {
       const statsAreaEl = document.getElementById('statsArea') as HTMLElement | null;
       if (statsAreaEl) statsAreaEl.innerHTML = '';
       setMetadataPanelVisible(false);
-      const contentArea = document.querySelector('.content') as HTMLElement | null;
       hideDatasetView();
       renderLabelsArea(null, undefined);
       renderStatsArea(null, undefined);
@@ -2981,9 +2955,6 @@ export const initTree: InitTree = () => {
       title.style.margin = '12px';
       // Title will be appended into the top pane so that value editor and attributes share the same scrollable area.
 
-      const isLeaf = !node.children || node.children.length === 0;
-      const hasValue = node.value !== undefined && node.value !== null;
-
       // Layout containers for element metadata (used for all nodes)
       let leafTop: HTMLElement | null = null;
       let leafBottomLeft: HTMLElement | null = null;
@@ -3364,7 +3335,7 @@ export const initTree: InitTree = () => {
 
   // Legacy key-path resolver removed; normalized model uses resolveNormPath
 
-  // Legacy sibling helpers removed; normalized model uses siblingOrder/swapChildren + createNormElement
+  // Legacy sibling helpers removed; normalized model uses siblingOrder/swapChildren.
 
   // Legacy sibling helpers removed; normalized model uses siblingOrder/swapChildren
   setRefreshTreeLabelsForLocaleHandler(() => {

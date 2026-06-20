@@ -116,6 +116,6 @@ main()
     })
     .finally(() => {
         setTimeout(() => {
-            app.quit();
+            app.exit(process.exitCode || 0);
         }, 100);
     });

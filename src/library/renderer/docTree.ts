@@ -227,14 +227,6 @@ const snapshotAttrs = (el: Element): Record<string, string> => {
   return out;
 };
 
-const snapshotText = (el: Element): string => {
-  try {
-    return String(el.textContent ?? '');
-  } catch {
-    return '';
-  }
-};
-
 const snapshotDirectText = (el: Element): string => {
   // Only text nodes directly under this element (exclude descendant element text).
   // This prevents container nodes (e.g. catgry) from showing aggregated child content.
@@ -492,9 +484,6 @@ export const formatDocTreeNodeLabel = (
 ): string => {
   const base = formatElementLabel(node.name);
   const nm = normalizeName(String(node.name || '')).toLowerCase();
-  const attrs = (node.mp?.attrValues && typeof node.mp.attrValues === 'object')
-    ? (node.mp.attrValues as Record<string, string>)
-    : {};
   const text = node.mp?.text !== undefined ? String(node.mp.text).trim() : '';
   let suffix = '';
   if (nm === 'catgry') {

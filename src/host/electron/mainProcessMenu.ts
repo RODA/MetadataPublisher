@@ -1,5 +1,5 @@
 import { BrowserWindow } from 'electron';
-import type { Dialog, MenuItemConstructorOptions, MessageBoxSyncOptions } from 'electron';
+import type { Dialog, MenuItemConstructorOptions } from 'electron';
 import { IpcEvent } from '../../transport/ipcRoutes';
 import * as cdb from '../../modules/metadata/codebook';
 import type { AuxiliaryWindowManager } from './mainProcessAuxiliaryWindows';
@@ -17,7 +17,7 @@ type BackendBootGate = {
 };
 
 type CodebookActions = {
-    newCodebook?: () => Promise<unknown> | unknown;
+    newCodebook?: () => Promise<boolean> | boolean;
     promptLoadCodebook: () => Promise<unknown> | unknown;
     promptSaveDDIXml?: () => Promise<unknown> | unknown;
     promptSaveAsDDIXml?: () => Promise<unknown> | unknown;
@@ -29,12 +29,12 @@ type BuildMainMenuTemplateOptions = {
     codebookActions: CodebookActions;
     dialog: Dialog;
     getLocale: () => string;
-    getMainWindow: () => BrowserWindow | null;
     getLocales: () => string[];
     rebuildApplicationMenu: () => void;
     setLocale: (lang: string) => void;
     settings: SettingsStore;
     t: (key: string) => string;
+    confirmDiscardUnsavedChanges: () => Promise<boolean>;
 };
 
 const broadcastNewDocument = (): void => {
@@ -72,12 +72,12 @@ export const buildMainMenuTemplate = (options: BuildMainMenuTemplateOptions): Me
         codebookActions,
         dialog,
         getLocale,
-        getMainWindow,
         getLocales,
         rebuildApplicationMenu,
         setLocale,
         settings,
         t,
+        confirmDiscardUnsavedChanges,
     } = options;
 
     const reportMenuError = (action: string, error: unknown): void => {
@@ -94,7 +94,8 @@ export const buildMainMenuTemplate = (options: BuildMainMenuTemplateOptions): Me
             accelerator: 'CommandOrControl+N',
             click: async () => {
                 try {
-                    await codebookActions.newCodebook?.();
+                    const created = await codebookActions.newCodebook?.();
+                    if (created === false) return;
                     broadcastNewDocument();
                 } catch (error) {
                     reportMenuError('new', error);
@@ -106,31 +107,7 @@ export const buildMainMenuTemplate = (options: BuildMainMenuTemplateOptions): Me
             accelerator: 'CommandOrControl+W',
             click: async () => {
                 try {
-                    const loaded = cdb.getLoadedCodebook();
-                    if (loaded && cdb.isCodebookDirty()) {
-                        const closeOptions: MessageBoxSyncOptions = {
-                            type: 'warning',
-                            buttons: [
-                                t('messages.close.save'),
-                                t('messages.close.discard'),
-                                t('messages.close.cancel'),
-                            ],
-                            defaultId: 0,
-                            cancelId: 2,
-                            message: t('messages.close.unsaved.title'),
-                            detail: t('messages.close.unsaved.detail'),
-                            normalizeAccessKeys: true,
-                        };
-                        const win = getMainWindow();
-                        const res = win
-                            ? dialog.showMessageBoxSync(win, closeOptions)
-                            : dialog.showMessageBoxSync(closeOptions);
-                        if (res === 2) return;
-                        if (res === 0) {
-                            await codebookActions.promptSaveDDIXml?.();
-                            if (cdb.isCodebookDirty()) return;
-                        }
-                    }
+                    if (!await confirmDiscardUnsavedChanges()) return;
 
                     cdb.setLoadedCodebook(null);
                     cdb.setLoadedCodebookSourcePath(null);

@@ -3,7 +3,7 @@ import * as path from 'path';
 import type { I18N, Dictionary } from './i18n.types';
 
 let currentLocale = 'en';
-let dictionaries: Record<string, Dictionary> = {};
+const dictionaries: Record<string, Dictionary> = {};
 
 function localesDir(fromDir: string) {
   // dist/main.js lives in dist; preload lives in dist/preload.

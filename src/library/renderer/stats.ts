@@ -11,7 +11,6 @@ import {
   RerenderStatsAreaContent,
   RenderStatsArea,
   VariableStatsDetails,
-  SummaryFieldDef,
   LoadVariableDetails,
   StatsOptions,
 } from './stats.types';
@@ -263,10 +262,9 @@ const normalizeStatsPayload = (payload: unknown): {
 } => {
   let categories: VariableCategories | null = null;
   let stats: VariableStatsDetails | null = null;
-  let possibleWeight: boolean | undefined;
-  if (!payload || typeof payload !== 'object') return { categories, stats, possibleWeight };
+  if (!payload || typeof payload !== 'object') return { categories, stats, possibleWeight: undefined };
   const source = payload as Record<string, unknown>;
-  possibleWeight = normalizeOptionalBoolean((source as any).possible_weight ?? (source as any).possible_numeric);
+  const possibleWeight = normalizeOptionalBoolean((source as any).possible_weight ?? (source as any).possible_numeric);
   const rawCategories = source.categories && typeof source.categories === 'object'
     ? source.categories as Record<string, unknown>
     : null;

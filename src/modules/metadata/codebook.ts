@@ -219,7 +219,7 @@ export const findChildWithIndex: Types.FindChildWithIndex = (parent, childName) 
 export const ensureChild: Types.EnsureChild = (parent, childName, init?) => {
     if (!parent || typeof parent !== 'object') return null;
     if (!Array.isArray(parent.children)) parent.children = [];
-    let child = parent.children.find((c: any) => c && c.name === childName);
+    const child = parent.children.find((c: any) => c && c.name === childName);
     if (child) return { child, index: parent.children.indexOf(child) };
 
     const order = codebookStore.getState().ddiChildOrder.get(parent.name || '');

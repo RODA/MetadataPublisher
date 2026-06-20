@@ -147,5 +147,5 @@ main()
         for (const filePath of cleanupPaths) {
             try { await fs.promises.unlink(filePath); } catch {}
         }
-        setTimeout(() => app.quit(), 100);
+        setTimeout(() => app.exit(process.exitCode || 0), 100);
     });
