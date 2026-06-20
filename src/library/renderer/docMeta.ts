@@ -32,7 +32,11 @@ import {
   setRendererVariableMetadataCache,
 } from './variableCacheState';
 import { createLifecycleOwnerRegistry } from './lifecycleOwners';
-import { DocMetaDescription, mountDocMetaRegion } from './docMetaView';
+import {
+  DocMetaContentEditor,
+  DocMetaDescription,
+  mountDocMetaRegion,
+} from './docMetaView';
 import { h } from 'preact';
 
 const docMetaOwners = createLifecycleOwnerRegistry();
@@ -356,41 +360,21 @@ export const renderDocMeta: RenderDocMeta = (elementName) => {
 
   let hasContent = docState.hasContent;
   const renderTopContent = () => {
-    valueHost.innerHTML = '';
-    if (!hasContent) return;
-
-    const grid = document.createElement('div');
-    grid.className = 'form-grid meta-leaf-value-grid';
-
-    const label = document.createElement('div');
-    label.className = 'form-label';
-    label.setAttribute('data-i18n', 'page.metadata.content');
-    label.textContent = i18n.t('page.metadata.content');
-    grid.appendChild(label);
-
-    const input = document.createElement('textarea');
-    input.rows = 1;
-    input.className = 'form-control';
-    input.style.marginBottom = '10px';
-    input.value = docState.content || '';
-    if (isComputedContentReadOnly) {
-      input.disabled = true;
-      input.title = 'Read-only (computed from the dataset).';
+    if (!hasContent) {
+      mountDocMetaRegion(owner, valueHost, null);
+      return;
     }
-    if (docState.contentHeight && docState.contentHeight > 0) {
-      input.style.height = `${docState.contentHeight}px`;
-    }
+
     // Capture the editor target at render time. This prevents blur/change handlers
     // from writing to a newly selected node when selection changes on mousedown.
     const selectedPathForEditor = getDocSelectedPath();
     const editorIdxPath = Array.isArray(selectedPathForEditor) ? [...selectedPathForEditor] : [];
     const editorXpath = docIdxPathToRelXpath(getCurrentDocTreeRoot(), editorIdxPath);
-    const persistContent = () => {
-      docState.content = input.value;
+    const persistContent = (value: string) => {
+      docState.content = value;
       varBucket[metaKey] = docState;
     };
-    const persistHeight = () => {
-      const h = input.offsetHeight;
+    const persistHeight = (h: number) => {
       if (h && Number.isFinite(h)) {
         docState.contentHeight = h;
         varBucket[metaKey] = docState;
@@ -401,8 +385,10 @@ export const renderDocMeta: RenderDocMeta = (elementName) => {
     // - Documentation tree row label (in-place, no rerender)
     // - Labels area row (value labels) or Variables area label (var/labl)
     let patchTimer: any = null;
+    let pendingPatchText = docState.content || '';
     owner.onDispose(() => { if (patchTimer) clearTimeout(patchTimer); });
-    const scheduleUiPatch = (delayMs = 40) => {
+    const scheduleUiPatch = (value: string, delayMs = 40) => {
+      pendingPatchText = value;
       if (patchTimer) clearTimeout(patchTimer);
       patchTimer = setTimeout(() => {
         if (owner.signal.aborted) return;
@@ -424,7 +410,7 @@ export const renderDocMeta: RenderDocMeta = (elementName) => {
           ) {
             return;
           }
-          const nextText = String(input.value ?? '');
+          const nextText = String(pendingPatchText ?? '');
           if (!node.mp) node.mp = {};
           // Important: do not mark placeholder nodes as materialized during UI-only typing.
           // Materialization must happen only after a successful backend addChildren/addContent.
@@ -505,6 +491,7 @@ export const renderDocMeta: RenderDocMeta = (elementName) => {
         const preferAdd = node.mp?.hasTextNode === false || !node.mp?.content;
         if (preferAdd) {
           const r = await applyCmd({ op: 'addContent', xpath, value: v });
+          if (owner.signal.aborted) return;
           if (r && typeof r === 'object' && (r as any).ok === true) {
             node.mp.content = true;
             node.mp.hasTextNode = true;
@@ -514,6 +501,7 @@ export const renderDocMeta: RenderDocMeta = (elementName) => {
         }
 
         const r1 = await applyCmd({ op: 'changeContent', xpath, value: v });
+        if (owner.signal.aborted) return;
         if (r1 && typeof r1 === 'object' && (r1 as any).ok === true) {
           node.mp.content = true;
           node.mp.hasTextNode = true;
@@ -523,6 +511,7 @@ export const renderDocMeta: RenderDocMeta = (elementName) => {
         const msg = String((r1 as any)?.error || (r1 as any)?.reason || '');
         if (/does not have a content to change/i.test(msg)) {
           const r2 = await applyCmd({ op: 'addContent', xpath, value: v });
+          if (owner.signal.aborted) return;
           if (r2 && typeof r2 === 'object' && (r2 as any).ok === true) {
             node.mp.content = true;
             node.mp.hasTextNode = true;
@@ -532,17 +521,11 @@ export const renderDocMeta: RenderDocMeta = (elementName) => {
       } catch {}
     };
 
-    if (!isComputedContentReadOnly) {
-      input.addEventListener('input', () => {
-        // Keep docState in sync so blur/change can apply correctly.
-        persistContent();
-        scheduleUiPatch(40);
-      });
-    }
-    if (!isComputedContentReadOnly) input.addEventListener('change', async () => {
+    const commitContent = async (value: string, height: number) => {
+      if (isComputedContentReadOnly) return;
       if (shouldSuppressCommit()) return;
-      persistContent();
-      persistHeight();
+      persistContent(value);
+      persistHeight(height);
       const xp = editorXpath;
       if (!xp) return;
       const loc = getDocLocationByPath(getCurrentDocTreeRoot(), editorIdxPath);
@@ -561,6 +544,7 @@ export const renderDocMeta: RenderDocMeta = (elementName) => {
 
       if (!node?.mp?.materialized) {
         const ok = await ensureNodeMaterialized({ value: v }, editorIdxPath);
+        if (owner.signal.aborted) return;
         if (ok && node) {
           if (!node.mp) node.mp = { attrs: {} };
           node.mp.materialized = true;
@@ -579,54 +563,26 @@ export const renderDocMeta: RenderDocMeta = (elementName) => {
         void applyContentSafely(xp, v, node, editorIdxPath);
       }
       persistUiState();
-    });
-    if (!isComputedContentReadOnly) input.addEventListener('blur', async () => {
-      if (shouldSuppressCommit()) return;
-      persistContent();
-      persistHeight();
-      const xp = editorXpath;
-      if (!xp) return;
-      const loc = getDocLocationByPath(getCurrentDocTreeRoot(), editorIdxPath);
-      const node: any = loc?.node;
-      const v = String(docState.content || '').trim();
+    };
 
-      if (!docState.hasContent || !v) {
-        if (node?.mp?.content) {
-          void applyCmd({ op: 'removeContent', xpath: xp });
-          node.mp.content = false;
-          node.mp.hasTextNode = false;
-        }
-        persistUiState();
-        return;
-      }
-
-      if (!node?.mp?.materialized) {
-        const ok = await ensureNodeMaterialized({ value: v }, editorIdxPath);
-        if (ok && node) {
-          if (!node.mp) node.mp = { attrs: {} };
-          node.mp.materialized = true;
-          node.mp.content = true;
-          node.mp.hasTextNode = true;
-          node.mp.text = v;
-          refreshSelectedTreeLabel(node, editorIdxPath);
-        }
-      } else if (!node.mp?.content) {
-        void applyCmd({ op: 'addContent', xpath: xp, value: v });
-        node.mp.content = true;
-        node.mp.hasTextNode = true;
-        node.mp.text = v;
-        refreshSelectedTreeLabel(node, editorIdxPath);
-      } else {
-        void applyContentSafely(xp, v, node, editorIdxPath);
-      }
-      persistUiState();
-    });
-    input.addEventListener('mouseup', () => {
-      // user may have resized the textarea
-      persistHeight();
-    });
-    grid.appendChild(input);
-    valueHost.appendChild(grid);
+    mountDocMetaRegion(
+      owner,
+      valueHost,
+      h(DocMetaContentEditor, {
+        label: i18n.t('page.metadata.content'),
+        value: docState.content || '',
+        height: docState.contentHeight,
+        disabled: isComputedContentReadOnly,
+        disabledTitle: 'Read-only (computed from the dataset).',
+        onInput: (value) => {
+          if (isComputedContentReadOnly) return;
+          persistContent(value);
+          scheduleUiPatch(value, 40);
+        },
+        onCommit: (value, height) => { void commitContent(value, height); },
+        onResize: persistHeight,
+      }),
+    );
   };
 
   // Bottom-left: description (like meta-leaf-bottom-left)

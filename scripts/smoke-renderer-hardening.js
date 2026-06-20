@@ -26,6 +26,7 @@ let variableNamesRaceCall = 0;
 let metadataFailureMode = false;
 const fragmentCompletions = [];
 const statsRequests = [];
+const docCommands = [];
 
 const waitFor = async (win, expression, description, timeoutMs = 8000) => {
     const started = Date.now();
@@ -93,6 +94,11 @@ const main = async () => {
         };
     });
     ipcMain.handle('update-variable-doc-state', () => ({ ok: true }));
+    ipcMain.handle('apply-variable-doc-command', (_event, variableName, payload) => {
+        const command = JSON.parse(String(payload || '{}'));
+        docCommands.push({ variableName: String(variableName || ''), command });
+        return { ok: true };
+    });
 
     const win = new BrowserWindow({
         width: 1400,
@@ -193,6 +199,27 @@ const main = async () => {
         `document.querySelector('#docMetaDesc [data-doc-meta-view="preact"]') !== null`,
         'Preact documentation metadata mount'
     );
+    await win.webContents.executeJavaScript(`(() => {
+        const input = document.querySelector('#docMetaTop [data-doc-meta-content-view="preact"] textarea');
+        if (!input) return false;
+        input.value = 'Updated documentation label';
+        input.dispatchEvent(new Event('input', { bubbles: true }));
+        input.dispatchEvent(new Event('change', { bubbles: true }));
+        return true;
+    })()`, true);
+    const contentEditStarted = Date.now();
+    while (!docCommands.some(({ variableName, command }) => (
+        variableName === 'B9_trstplt' &&
+        command.op === 'changeContent' &&
+        command.value === 'Updated documentation label'
+    )) && Date.now() - contentEditStarted < 2000) await wait(20);
+    if (!docCommands.some(({ variableName, command }) => (
+        variableName === 'B9_trstplt' &&
+        command.op === 'changeContent' &&
+        command.value === 'Updated documentation label'
+    ))) {
+        throw new Error(`Preact content edit did not reach the backend: ${JSON.stringify(docCommands)}`);
+    }
 
     // An older dataset's delayed name request must not overwrite the replacement dataset.
     await win.webContents.executeJavaScript(`(() => {
@@ -265,6 +292,7 @@ const main = async () => {
     console.log('[smoke-renderer-hardening] Failed-edit rollback passed.');
     console.log('[smoke-renderer-hardening] Rapid documentation selection passed.');
     console.log('[smoke-renderer-hardening] Preact documentation mount passed.');
+    console.log('[smoke-renderer-hardening] Preact documentation content edit passed.');
     console.log('[smoke-renderer-hardening] Dataset replacement race passed.');
     console.log('[smoke-renderer-hardening] IPC metadata failure state passed.');
     win.close();
