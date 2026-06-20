@@ -1453,40 +1453,40 @@ export const initTree: InitTree = () => {
     if (pulse) {
       pulse.tabIndex = 0;
       const triggerLoadDialog = () => { coms.sendTo('main', 'openLoadDialog'); };
-      pulse.addEventListener('click', (e) => { e.preventDefault(); e.stopPropagation(); triggerLoadDialog(); });
+      pulse.addEventListener('click', (e) => { e.preventDefault(); e.stopPropagation(); triggerLoadDialog(); }, { signal: owner.signal });
       pulse.addEventListener('keydown', (e) => {
         if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); e.stopPropagation(); triggerLoadDialog(); }
-      });
+      }, { signal: owner.signal });
     }
 
       dropTarget.addEventListener('dragover', (event) => {
         event.preventDefault();
         if (event.dataTransfer) event.dataTransfer.dropEffect = 'copy';
-      });
+      }, { signal: owner.signal });
 
       dropTarget.addEventListener('dragenter', (event) => {
         dragDepth += 1;
         setDragHighlight(true);
         event.preventDefault();
-      });
+      }, { signal: owner.signal });
 
       dropTarget.addEventListener('dragleave', (event) => {
         dragDepth = Math.max(0, dragDepth - 1);
         if (dragDepth === 0) setDragHighlight(false);
         event.preventDefault();
-      });
+      }, { signal: owner.signal });
       dropTarget.addEventListener('drop', (event) => {
         event.preventDefault();
         event.stopPropagation();
         dragDepth = 0;
         setDragHighlight(false);
         void dispatchFileLoad(event.dataTransfer?.files ?? null, event);
-      });
+      }, { signal: owner.signal });
   }
 
   window.addEventListener('dragover', (event) => {
     event.preventDefault();
-  });
+  }, { signal: owner.signal });
 
   window.addEventListener('drop', (event) => {
     event.preventDefault();
@@ -1497,7 +1497,7 @@ export const initTree: InitTree = () => {
       types: event.dataTransfer ? Array.from(event.dataTransfer.types ?? []) : [],
     });
     void dispatchFileLoad(event.dataTransfer?.files ?? null, event);
-  });
+  }, { signal: owner.signal });
 
   const render = (rootJson: unknown) => {
     if (!rootJson) return;
