@@ -44,6 +44,14 @@ import {
   VariablePatch,
   VariableTableView,
 } from './variableTableView';
+import {
+  buildVariableColumns,
+  buildVariableMeasureOptions,
+  buildVariableTypeOptions,
+  loadVariableColumnWidths,
+  normalizeVariableMetadata,
+  persistVariableColumnWidths,
+} from './datasetVariablesController';
 
 // Preserve expand/selection state across remounts
 export const treeUiState = new WeakMap<HTMLElement, TreeUiSnapshot>();
@@ -172,125 +180,10 @@ export function mountAriaTree(
   let clearTreeSelectionDom: (() => void) | null = null;
 
   const variableAreaEl = document.getElementById('variableArea') as HTMLElement | null;
-  const variableColumns = [
-    { key: 'rownum', label: '#', min: 25, default: 25 },
-    { key: 'name', label: i18n.t('page.variables.name'), min: 90, default: 160 },
-    { key: 'label', label: i18n.t('page.variables.label'), min: 120, default: 200 },
-    { key: 'type', label: i18n.t('page.variables.type'), min: 70, default: 100 },
-    { key: 'width', label: i18n.t('page.variables.width'), min: 60, default: 60 },
-    { key: 'decimals', label: i18n.t('page.variables.decimals'), min: 60, default: 90 },
-    { key: 'measure', label: i18n.t('page.variables.measure'), min: 90, default: 120 },
-    { key: 'weight', label: i18n.t('page.variables.weight'), min: 60, default: 60 },
-  ] as const;
-
-  const columnWidthStorageKey = 'variableTableWidths';
-  const loadColumnWidths = (): number[] => {
-    try {
-      const raw = localStorage.getItem(columnWidthStorageKey);
-      if (!raw) throw new Error('no widths');
-      const parsed = JSON.parse(raw);
-      if (!Array.isArray(parsed)) throw new Error('invalid widths');
-      const numeric = parsed.map((v) => (typeof v === 'number' && Number.isFinite(v) ? v : null));
-      if (numeric.some((n) => n === null)) throw new Error('invalid width entry');
-      if (numeric.length !== variableColumns.length) throw new Error('width length mismatch');
-      return numeric as number[];
-    } catch {
-      return variableColumns.map((col) => col.default);
-    }
-  };
-  let variableColumnWidths = loadColumnWidths();
+  const variableColumns = buildVariableColumns((key) => i18n.t(key));
+  let variableColumnWidths = loadVariableColumnWidths(variableColumns);
   const persistColumnWidths = () => {
-    try {
-      localStorage.setItem(columnWidthStorageKey, JSON.stringify(variableColumnWidths));
-    } catch {}
-  };
-
-  const normalizeVariableMetadata = (payload: unknown): VariableMeta[] => {
-    const normalizeMissing = (val: unknown): string | number | null => {
-      if (val === null || val === undefined) return null;
-      if (typeof val === 'string') {
-        const t = val.trim();
-        if (!t) return null;
-        const u = t.toUpperCase();
-        if (u === 'NA' || u === 'NAN' || u === 'NULL' || u === 'UNDEFINED') return null;
-        return t;
-      }
-      if (typeof val === 'number') return Number.isFinite(val) ? val : null;
-      if (typeof val === 'boolean') return val ? 1 : 0;
-      return String(val);
-    };
-    const asBool = (val: unknown): boolean | undefined => {
-      if (typeof val === 'boolean') return val;
-      if (typeof val === 'number') return !Number.isNaN(val) && val !== 0;
-      if (typeof val === 'string') {
-        const t = val.trim().toLowerCase();
-        if (t === 'true' || t === '1' || t === 'yes') return true;
-        if (t === 'false' || t === '0' || t === 'no') return false;
-      }
-      return undefined;
-    };
-    const normalizeMeasure = (val: unknown): string => {
-      if (val === null || val === undefined) return '';
-      const s = String(val).trim().toLowerCase();
-      if (!s || s === 'na' || s === 'null' || s === 'undefined' || s === 'unspecified') return '';
-      if (s === 'nominal' || s === 'ordinal' || s === 'interval' || s === 'ratio' || s === 'percent' || s === 'other') return s;
-      return '';
-    };
-
-    if (Array.isArray(payload)) {
-      return payload
-        .map((entry) => {
-          if (!entry || typeof entry !== 'object') return null;
-
-          const obj = entry as Record<string, unknown>;
-          const name = obj.name ?? (obj.Name as unknown);
-          if (typeof name !== 'string') return null;
-
-          const possibleWeight = asBool(obj.possible_weight ?? (obj as any).Possible_weight ?? (obj as any).possible_weight);
-          const hasExtraDoc = asBool((obj as any).has_more_doc ?? (obj as any).Has_more_doc ?? (obj as any).hasExtraDoc);
-          return {
-            name,
-            label: typeof obj.label === 'string' ? obj.label : (typeof obj.Label === 'string' ? obj.Label : ''),
-            type: typeof obj.type === 'string' ? obj.type : (typeof obj.Type === 'string' ? obj.Type : ''),
-            width: normalizeMissing(obj.width ?? (obj.Width as unknown ?? null)),
-            decimals: normalizeMissing(obj.decimals ?? (obj.Decimals as unknown ?? null)),
-            measure: normalizeMeasure(obj.measure ?? (obj.Measure as unknown ?? '')),
-            possible_weight: possibleWeight,
-            has_more_doc: hasExtraDoc ?? null,
-          } as VariableMeta;
-        })
-        .filter((v): v is VariableMeta => !!v && !!v.name);
-    }
-    if (payload && typeof payload === 'object') {
-      const obj = payload as Record<string, unknown>;
-      const names = Array.isArray(obj.name) ? obj.name : (Array.isArray((obj as any).Name) ? (obj as any).Name : []);
-      if (Array.isArray(names) && names.length) {
-        const getField = (key: string) => (Array.isArray((obj as any)[key]) ? (obj as any)[key] : []);
-        const labels = getField('label').length ? getField('label') : getField('Label');
-        const types = getField('type').length ? getField('type') : getField('Type');
-        const widths = getField('width').length ? getField('width') : getField('Width');
-        const decimals = getField('decimals').length ? getField('decimals') : getField('Decimals');
-        const measures = getField('measure').length ? getField('measure') : getField('Measure');
-        const possibleWeights = getField('possible_weight').length ? getField('possible_weight') : getField('Possible_weight');
-        const hasMoreDocs = getField('has_more_doc').length ? getField('has_more_doc') : getField('Has_more_doc');
-        const len = names.length;
-        const rows: VariableMeta[] = [];
-        for (let i = 0; i < len; i += 1) {
-          rows.push({
-            name: String(names[i] ?? ''),
-            label: labels[i] !== undefined ? String(labels[i]) : '',
-            type: types[i] !== undefined ? String(types[i]) : '',
-            width: widths[i] !== undefined ? normalizeMissing(widths[i]) : null,
-            decimals: decimals[i] !== undefined ? normalizeMissing(decimals[i]) : null,
-            measure: normalizeMeasure(measures[i]),
-            possible_weight: possibleWeights[i] !== undefined ? asBool(possibleWeights[i]) : undefined,
-            has_more_doc: hasMoreDocs[i] !== undefined ? (asBool(hasMoreDocs[i]) ?? null) : null,
-          });
-        }
-        return rows.filter((r) => !!r.name);
-      }
-    }
-    return [];
+    persistVariableColumnWidths(variableColumnWidths);
   };
 
   const updateVariableCache = (variables: VariableMeta[]) => {
@@ -330,19 +223,8 @@ export function mountAriaTree(
     variableAreaEl.innerHTML = '';
     variableAreaEl.classList.add('variables-table-area');
 
-    const typeOptions: Array<{ value: string; label: string }> = [
-      { value: 'string', label: i18n.t('page.variables.type.string') },
-      { value: 'numeric', label: i18n.t('page.variables.type.numeric') },
-      { value: 'date', label: i18n.t('page.variables.type.date') },
-    ];
-    const measureOptions: Array<{ value: string; label: string }> = [
-      { value: 'nominal', label: i18n.t('page.variables.measure.nominal') },
-      { value: 'ordinal', label: i18n.t('page.variables.measure.ordinal') },
-      { value: 'interval', label: i18n.t('page.variables.measure.interval') },
-      { value: 'ratio', label: i18n.t('page.variables.measure.ratio') },
-      { value: 'percent', label: i18n.t('page.variables.measure.percent') },
-      { value: 'other', label: i18n.t('page.variables.measure.other') },
-    ];
+    const typeOptions = buildVariableTypeOptions((key) => i18n.t(key));
+    const measureOptions = buildVariableMeasureOptions((key) => i18n.t(key));
 
     const refreshVariableList = async (selectedName?: string) => {
       const bodyElBefore = document.querySelector('.vars-table__body') as HTMLElement | null;
