@@ -23,7 +23,7 @@ export type DocMetaDescriptionProps = {
 };
 
 export const DocMetaDescription = ({ text }: DocMetaDescriptionProps) => (
-  <div class="meta-leaf-description">{text}</div>
+  <div class="meta-leaf-description" data-doc-meta-view="preact">{text}</div>
 );
 
 export const mountDocMetaRegion = (
