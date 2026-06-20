@@ -9,6 +9,9 @@ const {
 const {
     mountDocMetaRegion,
 } = require('../dist/library/renderer/docMetaView');
+const {
+    mountStatsView,
+} = require('../dist/library/renderer/statsView');
 
 test('renderer lifecycle owners dispose replaced and matching components exactly once', () => {
     const registry = createLifecycleOwnerRegistry();
@@ -71,6 +74,23 @@ test('documentation metadata regions unmount with their renderer owner', () => {
     assert.deepEqual(calls, [
         { view: 'description', id: 'docMetaDesc' },
         { view: null, id: 'docMetaDesc' },
+    ]);
+});
+
+test('statistics view replacement and disposal unmount the Preact root', () => {
+    const registry = createLifecycleOwnerRegistry();
+    const container = { id: 'statsArea' };
+    const calls = [];
+    const renderView = (view, root) => calls.push({ view, id: root.id });
+    mountStatsView(registry.begin('stats-render'), container, 'first', renderView);
+    mountStatsView(registry.begin('stats-render'), container, 'second', renderView);
+    registry.disposeAll();
+
+    assert.deepEqual(calls, [
+        { view: 'first', id: 'statsArea' },
+        { view: null, id: 'statsArea' },
+        { view: 'second', id: 'statsArea' },
+        { view: null, id: 'statsArea' },
     ]);
 });
 

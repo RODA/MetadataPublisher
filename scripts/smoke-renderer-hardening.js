@@ -87,7 +87,29 @@ const main = async () => {
     ipcMain.handle('get-variable-categories-from-fragment', () => null);
     ipcMain.handle('describe-variable-stats', (_event, variableName, weightVariableName) => {
         statsRequests.push({ variableName: String(variableName || ''), weightVariableName: weightVariableName ?? null });
-        return { possible_weight: false };
+        return {
+            possible_weight: false,
+            categories: {
+                values: ['1', '2'],
+                labels: ['One', 'Two'],
+                type: 'numeric',
+            },
+            unweighted_summary: {
+                names: ['Min.', 'Median', 'Mean'],
+                values: ['1', '2', '1.5'],
+            },
+            unweighted_table: {
+                output: 'Synthetic R output',
+                output_nolabels: 'Synthetic R output without labels',
+                values: ['1', '2'],
+                names: ['One', 'Two'],
+                fre: ['10', '5'],
+                rel: ['0.6667', '0.3333'],
+                per: ['66.67', '33.33'],
+                vld: ['1', '1'],
+                cpd: ['66.67', '100'],
+            },
+        };
     });
     ipcMain.handle('get-variable-xml-fragment', async (_event, variableName) => {
         const name = String(variableName || '');
@@ -158,6 +180,22 @@ const main = async () => {
             return row?.dataset.possibleWeightHydrated === 'true' && checkbox?.getAttribute('aria-disabled') === 'true';
         })()`,
         'B9 weight metadata convergence'
+    );
+    await waitFor(
+        win,
+        `document.querySelector('#statsArea [data-stats-view="preact"] .ds-stats-table') !== null`,
+        'Preact statistics table'
+    );
+    await win.webContents.executeJavaScript(`(() => {
+        const option = Array.from(document.querySelectorAll('#statsArea .ds-stats-checkbox'))
+            .find((candidate) => candidate.querySelector('.ds-stats-checkbox__text')?.textContent === 'Labels');
+        option?.dispatchEvent(new MouseEvent('click', { bubbles: true }));
+        return true;
+    })()`, true);
+    await waitFor(
+        win,
+        `document.querySelector('#statsArea .ds-stats-table__label') === null`,
+        'Preact statistics option rerender'
     );
 
     await win.webContents.executeJavaScript(`(() => {
@@ -508,6 +546,7 @@ const main = async () => {
     console.log('[smoke-renderer-hardening] Preact documentation rename routing passed.');
     console.log('[smoke-renderer-hardening] Preact documentation locale and focus passed.');
     console.log('[smoke-renderer-hardening] Preact documentation stale work cancellation passed.');
+    console.log('[smoke-renderer-hardening] Preact statistics render and options passed.');
     console.log('[smoke-renderer-hardening] Dataset replacement race passed.');
     console.log('[smoke-renderer-hardening] IPC metadata failure state passed.');
     win.close();
