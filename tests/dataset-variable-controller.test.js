@@ -5,6 +5,7 @@ const {
     buildVariableColumns,
     buildVariableMeasureOptions,
     buildVariableTypeOptions,
+    createVariableLoadingController,
     loadVariableColumnWidths,
     normalizeVariableMetadata,
     persistVariableColumnWidths,
@@ -126,4 +127,56 @@ test('dataset variable metadata normalization preserves columnar payload semanti
             has_more_doc: false,
         },
     ]);
+});
+
+test('variable loading controller projects expansion through a typed callback', async () => {
+    const abortController = new AbortController();
+    let expanded = true;
+    let persisted = 0;
+    const expansionChanges = [];
+    const controller = createVariableLoadingController({
+        ownerSignal: abortController.signal,
+        variableAreaEl: null,
+        getVarsLoaded: () => true,
+        setVarsLoaded: () => {},
+        getVarsExpanded: () => expanded,
+        setVarsExpandedState: (next) => { expanded = next; },
+        onExpansionChange: (next) => expansionChanges.push(next),
+        renderVariableTable: () => {},
+        updateVariableCache: () => {},
+        persistTreeState: () => { persisted += 1; },
+        scheduleFrame: () => {},
+    });
+
+    controller.applyVarsExpandedState();
+    await controller.setVarsExpanded(false);
+
+    assert.deepEqual(expansionChanges, [true, false]);
+    assert.equal(expanded, false);
+    assert.equal(persisted, 1);
+});
+
+test('variable loading controller ignores expansion after owner replacement', async () => {
+    const abortController = new AbortController();
+    let expanded = false;
+    const expansionChanges = [];
+    const controller = createVariableLoadingController({
+        ownerSignal: abortController.signal,
+        variableAreaEl: null,
+        getVarsLoaded: () => true,
+        setVarsLoaded: () => {},
+        getVarsExpanded: () => expanded,
+        setVarsExpandedState: (next) => { expanded = next; },
+        onExpansionChange: (next) => expansionChanges.push(next),
+        renderVariableTable: () => {},
+        updateVariableCache: () => {},
+        persistTreeState: () => {},
+        scheduleFrame: () => {},
+    });
+
+    abortController.abort();
+    await controller.setVarsExpanded(true);
+
+    assert.equal(expanded, false);
+    assert.deepEqual(expansionChanges, []);
 });
