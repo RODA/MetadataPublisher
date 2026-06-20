@@ -421,3 +421,27 @@ test('atomic path writer preserves the existing target when stream export fails'
         await fs.promises.rm(tmp, { recursive: true, force: true });
     }
 });
+
+test('atomic path writer cancels the source stream when output fails', async () => {
+    const tmp = await fs.promises.mkdtemp(path.join(os.tmpdir(), 'mp-atomic-export-cancel-'));
+    const missingDirTarget = path.join(tmp, 'missing', 'study.xml');
+    let canceled = false;
+
+    try {
+        await assert.rejects(
+            writeReadableStreamToPathAtomic(new ReadableStream({
+                start(controller) {
+                    controller.enqueue('<codeBook/>');
+                },
+                cancel() {
+                    canceled = true;
+                },
+            }), missingDirTarget),
+            /ENOENT/
+        );
+
+        assert.equal(canceled, true);
+    } finally {
+        await fs.promises.rm(tmp, { recursive: true, force: true });
+    }
+});
