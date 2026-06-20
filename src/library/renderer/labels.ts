@@ -15,6 +15,10 @@ import { shouldSuppressCommit } from './commitControlState';
 import { createLifecycleOwnerRegistry } from './lifecycleOwners';
 import { runOwnedMutation } from './ownedAsync';
 import {
+  LabelsMessage,
+  mountLabelsView,
+} from './labelsView';
+import {
   isValueWithinRange,
   normalizeNumericRange,
   normalizeStringList,
@@ -57,27 +61,18 @@ export const renderLabelsArea: RenderLabelsArea = (
   labelsState.lastOptions = opts ? { ...opts } : undefined;
 
   if (!varName) {
-    const prompt = document.createElement('p');
-    prompt.className = 'labels-area__message';
     const key = opts?.error ? 'page.labels.loadError' : 'page.labels.selectVariable';
-    prompt.textContent = i18n.t(key, undefined, I18N_BASE);
-    labelsArea.appendChild(prompt);
+    mountLabelsView(owner, labelsArea, LabelsMessage({ text: i18n.t(key, undefined, I18N_BASE) }));
     return;
   }
 
   if (opts?.loading) {
-    const loading = document.createElement('p');
-    loading.className = 'labels-area__message';
-    loading.textContent = i18n.t('page.labels.loading');
-    labelsArea.appendChild(loading);
+    mountLabelsView(owner, labelsArea, LabelsMessage({ text: i18n.t('page.labels.loading') }));
     return;
   }
 
   if (opts?.error) {
-    const msg = document.createElement('p');
-    msg.className = 'labels-area__message';
-    msg.textContent = i18n.t('page.labels.loadError');
-    labelsArea.appendChild(msg);
+    mountLabelsView(owner, labelsArea, LabelsMessage({ text: i18n.t('page.labels.loadError') }));
     return;
   }
 
