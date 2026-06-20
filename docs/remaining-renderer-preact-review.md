@@ -29,7 +29,7 @@ a full renderer rewrite plan.
 - `ariaTree.ts` controller extraction assessment: done
 - `ariaTree.ts` controller extraction: done
 - Main codebook/dataset tree Preact assessment: done
-- Main codebook ARIA tree view migration: not started
+- Main codebook ARIA tree view migration: done
 - Dataset indicator and child-row view migration: not started
 - Layout, splitters, toolbar, renderer startup, IPC bridge: deferred by design
 

@@ -1,4 +1,5 @@
 import { i18n } from '../../../i18n';
+import { h } from 'preact';
 import { I18N_BASE } from '../constants';
 import { showDataEditorView, showDatasetView } from '../dataset';
 import { ensureDocLayout } from '../docLayout';
@@ -29,6 +30,7 @@ import {
   loadVariableColumnWidths,
   persistVariableColumnWidths,
 } from './datasetVariablesController';
+import { MainCodebookTreeView, mountMainTreeView } from './mainTreeView';
 
 // Preserve expand/selection state across remounts
 export const treeUiState = new WeakMap<HTMLElement, TreeUiSnapshot>();
@@ -193,10 +195,9 @@ export function mountAriaTree(
   });
   const { renderVariableTable } = variableTableController;
 
-  const root = document.createElement('ul');
-  root.className = 'tree';
-  root.setAttribute('role', 'tree');
-  container.appendChild(root);
+  const codebookTreeHost = document.createElement('div');
+  codebookTreeHost.className = 'main-tree-view-host';
+  container.appendChild(codebookTreeHost);
   clearTreeSelectionDom = () => {
     selectedId = null;
     if (opts?.onTreeSelectionCleared) opts.onTreeSelectionCleared();
@@ -420,123 +421,8 @@ export function mountAriaTree(
     variableLoadingController.startBackgroundLoadIfIdle();
   } catch {}
 
-  const renderNode = (node: TreeNode): HTMLElement => {
-    const li = document.createElement('li');
-    li.className = 'tree__item';
-    li.setAttribute('role', 'treeitem');
-    li.id = `tree-${node.id}`;
-    const hasChildren = !!(node.children && node.children.length);
-    if (hasChildren) {
-      li.setAttribute('aria-expanded', expanded.has(node.id) ? 'true' : 'false');
-    }
-
-    // Roving tabindex
-    li.tabIndex = (focusedId === node.id) ? 0 : -1;
-    if (selectedId === node.id) li.classList.add('is-selected');
-
-    const row = document.createElement('div');
-    row.className = 'tree__row';
-    const disclosure = document.createElement('span');
-    disclosure.className = 'tree__disclosure' + (hasChildren ? '' : ' is-leaf');
-    const label = document.createElement('span');
-    label.className = 'tree__label';
-    const labelText = document.createElement('span');
-    labelText.className = 'tree__label-text';
-    labelText.textContent = node.label;
-    label.appendChild(labelText);
-    if (node.repeatable) label.dataset.repeatable = 'true';
-    row.appendChild(disclosure);
-    row.appendChild(label);
-    li.appendChild(row);
-
-    // Mouse interactions
-    // 1) Clicking the disclosure arrow only expands/collapses, no metadata change
-    disclosure.addEventListener('click', (e) => {
-      e.stopPropagation();
-      if (hasChildren) { toggle(node.id); rerender(); }
-    });
-
-    // 2) Clicking the label selects the node and updates metadata, without toggling
-    label.addEventListener('click', (e) => {
-      e.stopPropagation();
-      if (clearDatasetSelectionDom) clearDatasetSelectionDom();
-      focusedId = node.id;
-      selectedId = node.id;
-      rerender();
-      try { onSelect && onSelect(node.id, node.pathIdx); } catch {}
-    });
-
-    // Keyboard interactions
-    li.addEventListener('keydown', (e) => {
-      const visible = visibleNodes();
-      const idx = visible.findIndex(n => n.id === node.id);
-      if (e.key === 'ArrowDown') {
-        e.preventDefault();
-        const next = visible[idx + 1];
-        if (next) { focusedId = next.id; focusRow(next.id); }
-      } else if (e.key === 'ArrowUp') {
-        e.preventDefault();
-        const prev = visible[idx - 1];
-        if (prev) { focusedId = prev.id; focusRow(prev.id); }
-      } else if (e.key === 'ArrowRight') {
-        if (hasChildren) {
-          if (!expanded.has(node.id)) { toggle(node.id); rerender(); }
-          else { // move to first child
-            const first = node.children![0];
-            focusedId = first.id; rerender();
-          }
-        }
-      } else if (e.key === 'ArrowLeft') {
-        if (hasChildren && expanded.has(node.id)) { toggle(node.id); rerender(); }
-        else { // move to parent
-          const parentId = parentOf(node.id);
-          if (parentId) { focusedId = parentId; rerender(); }
-        }
-      } else if (e.key === 'Home') {
-        e.preventDefault();
-        const first = visible[0];
-        if (first) { focusedId = first.id; rerender(); }
-      } else if (e.key === 'End') {
-        e.preventDefault();
-        const last = visible[visible.length - 1];
-        if (last) { focusedId = last.id; rerender(); }
-      } else if (e.key === 'Enter' || e.key === ' ') {
-        e.preventDefault();
-        if (clearDatasetSelectionDom) clearDatasetSelectionDom();
-        selectedId = node.id;
-        if (hasChildren) toggle(node.id);
-        rerender();
-        try { onSelect && onSelect(node.id, node.pathIdx); } catch {}
-      }
-    });
-
-    if (hasChildren && expanded.has(node.id)) {
-      const group = document.createElement('ul');
-      group.className = 'tree__group';
-      group.setAttribute('role', 'group');
-      for (const child of node.children!) group.appendChild(renderNode(child));
-      li.appendChild(group);
-    }
-    return li;
-  };
-
-  const parentOf = (id: string): string | null => {
-    const idx = id.lastIndexOf('.');
-    return idx > 0 ? id.slice(0, idx) : null;
-  };
-
   const toggle = (id: string) => {
     if (expanded.has(id)) expanded.delete(id); else expanded.add(id);
-  };
-
-  const visibleNodes = (): TreeNode[] => {
-    const out: TreeNode[] = [];
-    const walk = (n: TreeNode) => {
-      out.push(n);
-      if (n.children && expanded.has(n.id)) n.children.forEach(walk);
-    };
-    walk(data);
-    return out;
   };
 
   const focusRow = (id: string) => {
@@ -545,9 +431,28 @@ export function mountAriaTree(
     el.focus();
   };
 
+  const codebookTreeView = () => h(MainCodebookTreeView, {
+    root: data,
+    expandedIds: expanded,
+    focusedId,
+    selectedId,
+    onToggle: (id) => { toggle(id); rerender(); },
+    onFocusChange: (id) => { focusedId = id; rerender(); },
+    onSelect: (node, toggleIfParent) => {
+      if (clearDatasetSelectionDom) clearDatasetSelectionDom();
+      focusedId = node.id;
+      selectedId = node.id;
+      if (toggleIfParent) toggle(node.id);
+      rerender();
+      try { onSelect && onSelect(node.id, node.pathIdx); } catch {}
+    },
+  });
+  let updateCodebookTree: ((view: ReturnType<typeof codebookTreeView>) => void) | null = null;
+
   const rerender = () => {
-    root.innerHTML = '';
-    root.appendChild(renderNode(data));
+    const view = codebookTreeView();
+    if (updateCodebookTree) updateCodebookTree(view);
+    else updateCodebookTree = mountMainTreeView(owner, codebookTreeHost, view);
     // Save UI state for this container so remounts can restore it
     persistTreeState();
     // Avoid initial focus ring, but keep focus on subsequent rerenders

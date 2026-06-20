@@ -155,6 +155,7 @@ const main = async () => {
     await wait(500);
     win.webContents.send('xmlcodebook', { name: 'codeBook', children: [], dataset_missing: false });
     await waitFor(win, 'document.querySelector(".tree-indicator .tree__disclosure") !== null', 'dataset tree');
+    await waitFor(win, 'document.querySelector("[data-main-tree-view=\\"preact\\"] #tree-root") !== null', 'Preact main tree');
     await win.webContents.executeJavaScript(`(() => {
         document.querySelector('#tree-root > .tree__row .tree__label')
             ?.dispatchEvent(new MouseEvent('click', { bubbles: true }));
@@ -165,6 +166,7 @@ const main = async () => {
         `document.querySelector('[data-meta-leaf-content-view="preact"]') !== null && document.querySelector('[data-meta-leaf-spec-view="preact"]') !== null`,
         'Preact metadata leaf editor'
     );
+    console.log('[smoke-renderer-hardening] Preact main tree mount passed.');
 
     await win.webContents.executeJavaScript(`(() => {
         document.querySelector('.tree-indicator .tree__disclosure')?.dispatchEvent(new MouseEvent('click', { bubbles: true }));
