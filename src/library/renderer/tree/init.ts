@@ -594,7 +594,13 @@ export const initTree: InitTree = () => {
       });
     }
 
-    const fontControls = document.createElement('div');
+    let fontControls = topToolbar.querySelector('.font-zoom') as HTMLDivElement | null;
+    if (!fontControls) {
+      fontControls = document.createElement('div');
+      fontControls.className = 'font-zoom';
+      topToolbar.appendChild(fontControls);
+    }
+    fontControls.innerHTML = '';
     const makeFontButton = (text: string, title: string, delta: number) => {
       const btn = document.createElement('button');
       btn.type = 'button';
@@ -606,13 +612,11 @@ export const initTree: InitTree = () => {
     };
     fontControls.appendChild(makeFontButton('A-', 'Decrease font size', -FONT_SCALE_STEP));
 
-    fontControls.className = 'font-zoom';
     const fontScaleLabel = document.createElement('span');
     fontScaleLabel.className = 'font-zoom__label';
     fontControls.appendChild(fontScaleLabel);
 
     fontControls.appendChild(makeFontButton('A+', 'Increase font size', FONT_SCALE_STEP));
-    topToolbar.appendChild(fontControls);
     applyFontScale(getFontScale(), { persist: false });
 
     // Ensure core tree control buttons exist (+, -, up, down)
@@ -764,7 +768,8 @@ export const initTree: InitTree = () => {
     }
     // Wire Add sibling button to duplicate selected node as sibling (handled in main)
     const addSiblingBtn = topToolbar.querySelector('#btnAddSibling') as HTMLButtonElement | null;
-    if (addSiblingBtn) {
+    if (addSiblingBtn && !addSiblingBtn.dataset.wired) {
+      addSiblingBtn.dataset.wired = 'true';
       addSiblingBtn.addEventListener('click', async () => {
         const inVariables = getRendererDatasetSelectionKind() === 'variable' && !!getRendererDatasetSelectedVariable();
         if (inVariables && isDocTabActive()) {
