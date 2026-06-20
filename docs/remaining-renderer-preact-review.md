@@ -25,7 +25,7 @@ a full renderer rewrite plan.
 - Variable table: done
 - Metadata leaf editor: done
 - Remaining renderer surface review: done
-- Documentation tree Preact migration: not started
+- Documentation tree Preact migration: done
 - Main codebook/dataset tree Preact migration: deferred until controller
   extraction
 - Layout, splitters, toolbar, renderer startup, IPC bridge: deferred by design
@@ -51,12 +51,12 @@ Responsibilities:
 
 Assessment:
 
-This is the strongest next migration candidate. The surface has a clear
-container, a clear render model, simple event callbacks, and no direct backend
-IPC. Most of its non-view code is already pure tree/domain logic and should stay
-outside the component. The Preact boundary can be limited to the `renderDocTree`
-view layer while leaving parsing, tree mutation helpers, selection getters, and
-metadata routing in the controller.
+This was the strongest next migration candidate and is now migrated. The
+surface had a clear container, a clear render model, simple event callbacks, and
+no direct backend IPC. Its non-view code remains pure tree/domain logic outside
+the component. The Preact boundary is limited to the `renderDocTree` view layer
+while parsing, tree mutation helpers, selection getters, and metadata routing
+remain in the controller.
 
 Recommended boundary:
 
@@ -81,7 +81,7 @@ Coverage needed:
 
 Recommendation:
 
-Migrate next.
+Done.
 
 ### 2. Main codebook and dataset tree
 
@@ -243,8 +243,9 @@ Keep vanilla unless the toolbar itself is redesigned.
 
 ## Priority Recommendation
 
-1. Migrate the documentation tree next.
-2. Then pause and reassess whether `ariaTree.ts` needs controller extraction.
+1. Pause and reassess whether `ariaTree.ts` needs controller extraction.
+2. If it does, split dataset/variable controller behavior before any further
+   Preact view migration.
 3. Do not migrate splitters, layout scaffolding, toolbar state, renderer
    startup, IPC, or shell wiring as part of the Preact pilot.
 

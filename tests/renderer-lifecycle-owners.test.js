@@ -21,6 +21,9 @@ const {
 const {
     mountMetaLeafView,
 } = require('../dist/library/renderer/tree/metaLeafView');
+const {
+    mountDocTreeView,
+} = require('../dist/library/renderer/docTreeView');
 
 test('renderer lifecycle owners dispose replaced and matching components exactly once', () => {
     const registry = createLifecycleOwnerRegistry();
@@ -154,6 +157,23 @@ test('metadata leaf view replacement and disposal unmount the Preact root', () =
     ]);
 });
 
+test('documentation tree view replacement and disposal unmount the Preact root', () => {
+    const registry = createLifecycleOwnerRegistry();
+    const container = { id: 'docTreeArea' };
+    const calls = [];
+    const renderView = (view, root) => calls.push({ view, id: root.id });
+    mountDocTreeView(registry.begin('doc-tree'), container, 'first', renderView);
+    mountDocTreeView(registry.begin('doc-tree'), container, 'second', renderView);
+    registry.disposeAll();
+
+    assert.deepEqual(calls, [
+        { view: 'first', id: 'docTreeArea' },
+        { view: null, id: 'docTreeArea' },
+        { view: 'second', id: 'docTreeArea' },
+        { view: null, id: 'docTreeArea' },
+    ]);
+});
+
 test('rerendered renderer components register long-lived resources with lifecycle owners', () => {
     const root = path.resolve(__dirname, '..');
     const mainApp = fs.readFileSync(path.join(root, 'src/renderer/main/mainApp.ts'), 'utf8');
@@ -165,6 +185,8 @@ test('rerendered renderer components register long-lived resources with lifecycl
     const stats = fs.readFileSync(path.join(root, 'src/library/renderer/stats.ts'), 'utf8');
     const ariaTree = fs.readFileSync(path.join(root, 'src/library/renderer/tree/ariaTree.ts'), 'utf8');
     const docMeta = fs.readFileSync(path.join(root, 'src/library/renderer/docMeta.ts'), 'utf8');
+    const docTree = fs.readFileSync(path.join(root, 'src/library/renderer/docTree.ts'), 'utf8');
+    const docTreeView = fs.readFileSync(path.join(root, 'src/library/renderer/docTreeView.tsx'), 'utf8');
     const aboutApp = fs.readFileSync(path.join(root, 'src/renderer/about/aboutApp.ts'), 'utf8');
     const pickerView = fs.readFileSync(path.join(root, 'src/renderer/picker/pickerView.ts'), 'utf8');
     const pickerData = fs.readFileSync(path.join(root, 'src/renderer/picker/pickerData.ts'), 'utf8');
@@ -182,6 +204,8 @@ test('rerendered renderer components register long-lived resources with lifecycl
     assert.match(ariaTree, /getRendererVariablePrefetchPromise\(\) === runner/);
     assert.match(docMeta, /docMetaOwners\.begin\('doc-meta-render'\)/);
     assert.match(docMeta, /owner\.onDispose\(\(\) => \{ if \(uiTimer\) clearTimeout\(uiTimer\); \}\)/);
+    assert.match(docTree, /docTreeOwners\.begin\('doc-tree'\)/);
+    assert.match(docTreeView, /owner\.onDispose\(\(\) => renderView\(null, container\)\)/);
     assert.match(metaLeafView, /owner\.onDispose\(\(\) => renderView\(null, container\)\)/);
     assert.match(aboutApp, /owner\.onDispose\(onMain\(IpcEvent\.i18nLanguageChanged/);
     assert.match(pickerView, /owner\.onDispose\(pickerBridge\.onPickerOptions/);

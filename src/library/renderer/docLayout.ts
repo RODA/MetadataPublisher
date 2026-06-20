@@ -79,6 +79,7 @@ export const ensureDocLayout: DL.EnsureDocLayout = () => {
 export const isDocLayoutInitialized: DL.IsDocLayoutInitialized = () => docLayoutInitialized;
 
 export const resetDocLayout: DL.ResetDocLayout = () => {
+  renderDocTree(null);
   disposeDocSplitter();
   docLayoutInitialized = false;
   const docAreaEl = document.getElementById('docArea') as HTMLElement | null;

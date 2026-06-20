@@ -1,8 +1,11 @@
 import type * as DT from './docTree.types';
 import type * as DocMetaTypes from './docMeta.types';
+import { h } from 'preact';
 import { getPendingDocScrollRestore } from './docRenderState';
+import { createLifecycleOwnerRegistry } from './lifecycleOwners';
 import { normalizeName } from './shared';
 import { renderDocMeta } from './docMeta';
+import { DocTreeView, mountDocTreeView } from './docTreeView';
 
 const docTreeState = {
   docMetaContext: null as DocMetaTypes.DocMetaContext | null,
@@ -12,6 +15,8 @@ const docTreeState = {
   repeatableElements: undefined as Record<string, unknown> | undefined,
   treesByVariable: {} as Record<string, DT.DocTreeNode>,
 };
+const docTreeOwners = createLifecycleOwnerRegistry();
+let docTreeRenderSequence = 0;
 
 const createDefaultDocTree = (): DT.DocTreeNode => ({
   name: 'var',
@@ -503,17 +508,16 @@ export const formatDocTreeNodeLabel = (
 };
 
 export const renderDocTree: DT.RenderDocTree = (root) => {
-  if (!docTreeState.docTreeContext || !root) return;
+  if (!root) {
+    docTreeOwners.dispose('doc-tree');
+    return;
+  }
+  if (!docTreeState.docTreeContext) return;
   const {
     updateDocAddButtons,
     formatElementLabel,
   } = docTreeState.docTreeContext;
 
-  root.innerHTML = '';
-  const tree = document.createElement('ul');
-  tree.className = 'tree';
-
-  let selectedItem: HTMLLIElement | null = null;
   let selectedName = getDocSelectedElementName();
   const initialPath = getDocSelectedPath();
   let selectedPath = initialPath ? [...initialPath] : null;
@@ -529,10 +533,7 @@ export const renderDocTree: DT.RenderDocTree = (root) => {
     } catch {}
   };
 
-  const selectItem = (li: HTMLLIElement, name: string, path: number[]) => {
-    if (selectedItem) selectedItem.classList.remove('is-selected');
-    selectedItem = li;
-    selectedItem.classList.add('is-selected');
+  const selectItem = (name: string, path: number[]) => {
     selectedName = name;
     selectedPath = [...path];
     setDocSelectedElementName(name);
@@ -542,68 +543,40 @@ export const renderDocTree: DT.RenderDocTree = (root) => {
     resetDocScroll();
   };
 
-  const renderNode = (node: DT.DocTreeNode, path: number[]): HTMLLIElement => {
-    const hasChildren = Array.isArray(node.children) && node.children.length > 0;
-    const li = document.createElement('li');
-    li.className = 'tree__item';
-    // Stable identity for incremental label updates without full rerenders.
-    // Path is the index path within the local <var> subtree (root var has empty path).
-    li.dataset.docPath = path.join('.');
-    if (hasChildren) li.setAttribute('aria-expanded', 'true');
-
-    const row = document.createElement('div');
-    row.className = 'tree__row';
-    const disclosure = document.createElement('span');
-    disclosure.className = 'tree__disclosure' + (hasChildren ? '' : ' is-leaf');
-    const text = document.createElement('span');
-    text.className = 'tree__label';
-    const textInner = document.createElement('span');
-    textInner.className = 'tree__label-text';
-    textInner.textContent = formatDocTreeNodeLabel(node, formatElementLabel);
-    text.appendChild(textInner);
-    if (isRepeatable(normalizeName(node.name))) {
-      text.dataset.repeatable = 'true';
-    }
-    row.appendChild(disclosure);
-    row.appendChild(text);
-    // Use mousedown so selection wins over textarea blur/commit rerenders in docMeta.
-    // Without this, first click can be consumed by blur-triggered refresh, requiring a second click.
-    row.addEventListener('mousedown', (ev) => {
-      if ((ev as MouseEvent).button !== 0) return;
-      selectItem(li, node.name, path);
-    });
-    row.addEventListener('click', () => selectItem(li, node.name, path));
-    li.appendChild(row);
-
-    if (hasChildren) {
-      const group = document.createElement('ul');
-      group.className = 'tree__group';
-      node.children!.forEach((child, idx) => {
-        group.appendChild(renderNode(child, path.concat(idx)));
-      });
-      li.appendChild(group);
-      disclosure.addEventListener('click', (e) => {
-        e.stopPropagation();
-        const expanded = li.getAttribute('aria-expanded') !== 'true';
-        li.setAttribute('aria-expanded', expanded ? 'true' : 'false');
-        group.style.display = expanded ? '' : 'none';
-      });
-    }
-    // Auto-select node if it matches current docSelectedPath/docSelectedElementName
+  const findSelectedNode = (node: DT.DocTreeNode, path: number[]): DT.DocTreeNode | null => {
     if (
       selectedName
       && selectedPath
       && selectedPath.length === path.length
       && selectedPath.every((v, i) => v === path[i])
       && normalizeName(node.name).toLowerCase() === normalizeName(selectedName).toLowerCase()
-      && !selectedItem
     ) {
-      selectItem(li, node.name, path);
+      return node;
     }
-    return li;
+    const children = Array.isArray(node.children) ? node.children : [];
+    for (let index = 0; index < children.length; index += 1) {
+      const found = findSelectedNode(children[index], path.concat(index));
+      if (found) return found;
+    }
+    return null;
   };
 
   const rootNode = getCurrentDocTreeRoot();
-  tree.appendChild(renderNode(rootNode, []));
-  root.appendChild(tree);
+  const autoSelected = selectedPath ? findSelectedNode(rootNode, []) : null;
+  if (autoSelected && selectedPath) {
+    selectItem(autoSelected.name, selectedPath);
+  }
+  const owner = docTreeOwners.begin('doc-tree');
+  mountDocTreeView(
+    owner,
+    root,
+    h(DocTreeView, {
+      key: ++docTreeRenderSequence,
+      rootNode,
+      selectedPath,
+      formatLabel: (node: DT.DocTreeNode) => formatDocTreeNodeLabel(node, formatElementLabel),
+      isRepeatable: (name: string) => isRepeatable(normalizeName(name)),
+      onSelect: selectItem,
+    }),
+  );
 };
