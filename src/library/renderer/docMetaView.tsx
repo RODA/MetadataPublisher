@@ -18,6 +18,24 @@ export type DocMetaRender = (
   container: HTMLElement,
 ) => void;
 
+export type DocMetaDescriptionProps = {
+  text: string;
+};
+
+export const DocMetaDescription = ({ text }: DocMetaDescriptionProps) => (
+  <div class="meta-leaf-description">{text}</div>
+);
+
+export const mountDocMetaRegion = (
+  owner: LifecycleOwner,
+  container: HTMLElement,
+  view: ComponentChildren,
+  renderView: DocMetaRender = render,
+): void => {
+  renderView(view, container);
+  owner.onDispose(() => renderView(null, container));
+};
+
 export const mountDocMetaView = (
   owner: LifecycleOwner,
   containers: DocMetaViewContainers,

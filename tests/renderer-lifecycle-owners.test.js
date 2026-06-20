@@ -8,6 +8,7 @@ const {
 } = require('../dist/library/renderer/lifecycleOwners');
 const {
     mountDocMetaView,
+    mountDocMetaRegion,
 } = require('../dist/library/renderer/docMetaView');
 
 test('renderer lifecycle owners dispose replaced and matching components exactly once', () => {
@@ -74,6 +75,23 @@ test('documentation metadata mount replacement unmounts all Preact roots', () =>
         'unmount:docMetaTop',
         'unmount:docMetaDesc',
         'unmount:docMetaBottomRight',
+    ]);
+});
+
+test('documentation metadata regions unmount with their renderer owner', () => {
+    const registry = createLifecycleOwnerRegistry();
+    const container = { id: 'docMetaDesc' };
+    const calls = [];
+    mountDocMetaRegion(
+        registry.begin('doc-meta-render'),
+        container,
+        'description',
+        (view, root) => calls.push({ view, id: root.id }),
+    );
+    registry.dispose('doc-meta-render');
+    assert.deepEqual(calls, [
+        { view: 'description', id: 'docMetaDesc' },
+        { view: null, id: 'docMetaDesc' },
     ]);
 });
 
