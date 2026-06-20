@@ -83,6 +83,22 @@ const main = async () => {
             () => picker.webContents.executeJavaScript(`window.metadataPublisherRendererReady === 'picker'`),
             'picker renderer',
         );
+        await waitFor(
+            () => picker.webContents.executeJavaScript(`document.querySelectorAll('#results .tree__item > .tree__row .tree__label').length >= 3`),
+            'picker tree labels',
+        );
+        const pickerSelection = await picker.webContents.executeJavaScript(`(() => {
+            const labels = Array.from(document.querySelectorAll('#results .tree__item > .tree__row .tree__label'));
+            labels.slice(0, 3).forEach((label) => label.dispatchEvent(new MouseEvent('click', { bubbles: true })));
+            const selected = Array.from(document.querySelectorAll('#results .tree__item.is-selected'));
+            return {
+                count: selected.length,
+                selectedText: selected.map((item) => item.querySelector('.tree__label')?.textContent?.trim() || ''),
+            };
+        })()`);
+        if (pickerSelection.count !== 1) {
+            throw new Error(`Picker tree retained ${pickerSelection.count} selected items: ${JSON.stringify(pickerSelection.selectedText)}`);
+        }
         applicationMenuSetCount = 0;
         applicationMenuSetStacks.length = 0;
         await wait(500);

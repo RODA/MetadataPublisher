@@ -12,6 +12,7 @@ type PickerTreeViewOptions = {
     selectedTreeItem: HTMLElement | null;
     localizedTitle: (name: string) => string;
     getElement: (name: string) => Promise<PickerElement | null>;
+    getSelectedTreeItem: () => HTMLElement | null;
     setSelectedTreeItem: (item: HTMLElement | null) => void;
     clearSelectedRow: () => void;
     renderDetail: (entry: PickerElement | null, path?: string[] | null) => void;
@@ -27,6 +28,13 @@ const findNodeByName = (node: any, targetName: string): any | null => {
         if (found) return found;
     }
     return null;
+};
+
+export const clearPickerTreeSelection = (root: ParentNode) => {
+    root.querySelectorAll<HTMLElement>('.tree__item.is-selected').forEach((item) => {
+        item.classList.remove('is-selected');
+        item.removeAttribute('aria-selected');
+    });
 };
 
 export const renderPickerTreeView = (options: PickerTreeViewOptions): HTMLUListElement => {
@@ -129,16 +137,14 @@ export const renderPickerTreeView = (options: PickerTreeViewOptions): HTMLUListE
             if (shouldFilterTree && options.allowedNames && options.allowedNames.size && !isNameAllowed(name)) {
                 return;
             }
-            if (options.selectedTreeItem) {
-                options.selectedTreeItem.classList.remove('is-selected');
-                options.selectedTreeItem.removeAttribute('aria-selected');
-            }
+            clearPickerTreeSelection(rootUl);
+            options.clearSelectedRow();
             options.setSelectedTreeItem(li);
             li.classList.add('is-selected');
             li.setAttribute('aria-selected', 'true');
 
             const entry = await options.getElement(name);
-            options.clearSelectedRow();
+            if (options.getSelectedTreeItem() !== li) return;
             options.renderDetail(entry || { name }, currentPath);
         });
 
