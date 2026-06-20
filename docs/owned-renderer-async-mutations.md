@@ -20,12 +20,12 @@ mutation must be used for any follow-up request.
 
 ## Audit Backlog
 
-- `docMeta.ts`: variable document commands, placeholder materialization,
+- [x] `docMeta.ts`: variable document commands, placeholder materialization,
   content and attribute changes, variable rename, category-fragment fallback.
-- `labels.ts`: debounced category persistence and rollback messaging.
-- `tree/ariaTree.ts`: variable metadata edits, optimistic sibling-panel
+- [ ] `labels.ts`: debounced category persistence and rollback messaging.
+- [ ] `tree/ariaTree.ts`: variable metadata edits, optimistic sibling-panel
   patches, reorder persistence, hydration and one-shot metadata reads.
-- `stats.ts`: category fast path and statistics loads use nonce checks and are
+- [ ] `stats.ts`: category fast path and statistics loads use nonce checks and are
   read/load tasks rather than mutations.
 
 The Preact view layer does not own these contracts. Components emit typed
