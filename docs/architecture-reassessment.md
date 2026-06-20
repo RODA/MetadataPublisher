@@ -205,6 +205,23 @@ paths are touched, also run:
 
 ## Final Assessment
 
-The refactor is complete for the requested maintainability pass. Further work
-should be tracked as new phases: renderer componentization, Vitest migration, or
-real web portal adapter design.
+The reassessment is closed. Every criticism in the requested maintainability
+and robustness pass is addressed, including renderer ownership, typed failure
+contracts, atomic persistence, native R envelopes and priority-aware
+serialization, host observability, and regression coverage.
+
+Final verification on 2026-06-20 passed:
+
+- 139 Node unit and contract tests
+- architecture boundary audit
+- locale synchronization check
+- `git diff --check`
+- XML load smoke with 385 variables
+- mutation/export/reload roundtrip smoke
+- real SAV import smoke, including durable staging and B8/B9 weight convergence
+- renderer hydration, rollback, selection-race, dataset-race, and IPC-failure smoke
+- About and Picker auxiliary-window smoke
+
+The full web portal adapter is explicitly deferred. Vitest, further file
+splitting, or adoption of a component framework are optional future product
+work, not unfinished reassessment items.
