@@ -667,6 +667,11 @@
   padding-left: calc(var(--tree-group-indent, 16px) + var(--tree-dataset-icon-width, 27px) + var(--tree-indicator-gap, 8px));
 }
 
+.tree__group.tree-ds-children > .tree__item > .tree__row::before {
+  top: -2px;
+  bottom: -2px;
+}
+
 /*
 No extra indent for the variable names
 Now their labels begin exactly where the label "Variables" begins
