@@ -523,6 +523,17 @@ export function mountAriaTree(
       const viewportBottom = viewportTop + body.clientHeight;
       const viewportGeometryAvailable = body.clientHeight > 0;
       const rows = Array.from(body.querySelectorAll<HTMLElement>('.vars-table__row'));
+      const setRowMetadataState = (row: HTMLElement, name: string, state?: string, title?: string) => {
+        if (state) row.dataset.metadataState = state;
+        else delete row.dataset.metadataState;
+        if (title) row.title = title;
+        else row.removeAttribute('title');
+        try {
+          body.dispatchEvent(new CustomEvent('variable-metadata-state', {
+            detail: { name, state, title },
+          }));
+        } catch {}
+      };
       const targets: Array<{ row: HTMLElement; name: string }> = [];
       for (const row of rows) {
         const top = row.offsetTop;
@@ -557,15 +568,13 @@ export function mountAriaTree(
               visibleProbeRetries.set(name, retries);
               shouldRetry = shouldRetry || retries < maxVisibleProbeRetries;
               if (retries >= maxVisibleProbeRetries) {
-                row.dataset.metadataState = 'error';
-                row.title = 'Variable metadata could not be loaded.';
+                setRowMetadataState(row, name, 'error', 'Variable metadata could not be loaded.');
               }
               continue;
             }
             patchRowFromMeta(row, meta);
             visibleProbeRetries.delete(name);
-            delete row.dataset.metadataState;
-            row.removeAttribute('title');
+            setRowMetadataState(row, name);
             if (cachedVariableMetadata) {
               const idx = cachedVariableMetadata.findIndex((x) => x.name === name);
               if (idx >= 0) cachedVariableMetadata[idx] = { ...cachedVariableMetadata[idx], ...meta };
@@ -577,8 +586,7 @@ export function mountAriaTree(
         } catch {
           for (const { row, name } of batch) {
             visibleProbeRetries.set(name, maxVisibleProbeRetries);
-            row.dataset.metadataState = 'error';
-            row.title = 'Variable metadata could not be loaded.';
+            setRowMetadataState(row, name, 'error', 'Variable metadata could not be loaded.');
           }
         } finally {
           for (const { name } of batch) inFlightOneShot.delete(name);

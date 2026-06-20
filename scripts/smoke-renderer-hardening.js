@@ -287,6 +287,11 @@ const main = async () => {
     );
     await waitFor(
         win,
+        `document.querySelector('#docTreeArea [data-doc-tree-view="preact"] .tree__item[data-doc-path="0"]') !== null`,
+        'Preact documentation tree mount'
+    );
+    await waitFor(
+        win,
         `document.querySelector('#docMetaDesc [data-doc-meta-view="preact"]') !== null`,
         'Preact documentation metadata mount'
     );
@@ -581,6 +586,7 @@ const main = async () => {
     console.log('[smoke-renderer-hardening] Hydration convergence passed.');
     console.log('[smoke-renderer-hardening] Preact variable table mount passed.');
     console.log('[smoke-renderer-hardening] Preact metadata leaf editor mount passed.');
+    console.log('[smoke-renderer-hardening] Preact documentation tree mount passed.');
     console.log('[smoke-renderer-hardening] Failed-edit rollback passed.');
     console.log('[smoke-renderer-hardening] Rapid documentation selection passed.');
     console.log('[smoke-renderer-hardening] Preact documentation mount passed.');

@@ -52,6 +52,11 @@ export type VariableTableRender = (
   container: HTMLElement,
 ) => void;
 
+type RowMetadataState = {
+  state?: string;
+  title?: string;
+};
+
 const numberValue = (value: unknown): string => (
   value === undefined || value === null ? '' : String(value)
 );
@@ -131,6 +136,7 @@ export const VariableTableView = ({
   const [widths, setWidths] = useState(columnWidths);
   const [currentSelected, setCurrentSelected] = useState(selectedVariable);
   const [currentWeight, setCurrentWeight] = useState(weightVariable);
+  const [metadataStates, setMetadataStates] = useState<Record<string, RowMetadataState>>({});
   const bodyRef = useRef<HTMLDivElement | null>(null);
   const rowsRef = useRef(rows);
   rowsRef.current = rows;
@@ -176,6 +182,25 @@ export const VariableTableView = ({
       },
     });
     return () => sortable.destroy();
+  }, []);
+
+  useEffect(() => {
+    const body = bodyRef.current;
+    if (!body) return undefined;
+    const onMetadataState = (event: Event) => {
+      const detail = (event as CustomEvent<RowMetadataState & { name?: string }>).detail;
+      const name = String(detail?.name ?? '').trim();
+      if (!name) return;
+      setMetadataStates((current) => ({
+        ...current,
+        [name]: {
+          state: detail?.state ? String(detail.state) : undefined,
+          title: detail?.title ? String(detail.title) : undefined,
+        },
+      }));
+    };
+    body.addEventListener('variable-metadata-state', onMetadataState);
+    return () => body.removeEventListener('variable-metadata-state', onMetadataState);
   }, []);
 
   useEffect(() => {
@@ -254,6 +279,7 @@ export const VariableTableView = ({
           const width = numberValue(variable.width);
           const decimals = numberValue(variable.decimals);
           const measure = selectValue(variable.measure, measureOptions);
+          const metadataState = metadataStates[variable.name];
           const isString = type.toLowerCase() === 'string';
           const weightAllowed = variable.possible_weight === true;
           const selected = currentSelected === variable.name;
@@ -264,6 +290,8 @@ export const VariableTableView = ({
               tabIndex={0}
               data-var-name={variable.name}
               data-possible-weight-hydrated={typeof variable.possible_weight === 'boolean' ? 'true' : 'false'}
+              data-metadata-state={metadataState?.state || undefined}
+              title={metadataState?.title || undefined}
               key={variable.name}
               onClick={(event) => {
                 const target = event.target as HTMLElement | null;
