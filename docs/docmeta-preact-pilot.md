@@ -52,8 +52,8 @@ state or visible UI. No framework-global store is introduced.
   routing remain unchanged behind a Preact view.
 - [ ] Textarea height, focus/caret behavior, and documentation scroll
   restoration remain unchanged across applicable rerenders.
-- [ ] Element, global, defaulted, enumerated, case-variant, and unknown
-  attributes render and edit as before.
+- [x] Element, global, defaulted, enumerated, case-variant, and unknown
+  attribute controls render through Preact and retain controller-owned edits.
 - [ ] Attribute add/change/removal and the special variable rename route keep
   their existing backend contracts and failure handling.
 - [ ] Dataset-computed element/content read-only behavior remains unchanged.

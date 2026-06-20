@@ -6,7 +6,6 @@ import {
 import { I18N_BASE } from './constants';
 import { refreshVariableList } from './variableListRefresh';
 import { normalizeName, prettyXmlExample } from './shared';
-import * as utils from '../utils';
 import { invokeTypedMain } from '../../transport/appClient';
 import { IpcInvoke } from '../../transport/ipcRoutes';
 import { applyVariableDocCommand } from './codebookCommands';
@@ -33,6 +32,9 @@ import {
 } from './variableCacheState';
 import { createLifecycleOwnerRegistry } from './lifecycleOwners';
 import {
+  DocMetaAttributeSelect,
+  DocMetaAttributeText,
+  DocMetaAttributeToggle,
   DocMetaContentEditor,
   DocMetaContentToggle,
   DocMetaDescription,
@@ -713,31 +715,18 @@ export const renderDocMeta: RenderDocMeta = (elementName) => {
         }
       }
       if (currentValue && !values.includes(currentValue)) values.unshift(currentValue);
-      const select = document.createElement('select');
-      select.className = 'form-control';
-      select.style.marginBottom = '10px';
-      select.dataset.attrName = attrName;
-      if (isElementFullyReadOnly) {
-        select.disabled = true;
-        select.title = 'Read-only (derived from the dataset).';
-      }
-      values.forEach((val) => {
-        const option = document.createElement('option');
-        option.value = val;
-        option.textContent = val;
-        if (val === currentValue) option.selected = true;
-        select.appendChild(option);
-      });
-      select.addEventListener('change', async () => {
+      const controlHost = document.createElement('div');
+      controlHost.style.display = 'contents';
+      const changeSelect = async (value: string) => {
         docState.attrs[attrName] = {
           enabled: true,
-          value: select.value,
+          value,
         };
         varBucket[metaKey] = docState;
         // Instant UI sync: var@nature <-> Variables measure select.
         try {
           if (isVarRoot && normalizeAttrName(attrName) === normalizeAttrName('nature') && datasetSelectionKind === 'variable' && datasetSelectedVariable) {
-            const nextNature = String(select.value ?? '').trim().toLowerCase();
+            const nextNature = String(value ?? '').trim().toLowerCase();
             const row = document.querySelector(`.vars-table__row[data-var-name="${CSS.escape(String(datasetSelectedVariable))}"]`) as HTMLElement | null;
             const measureSelect = row?.querySelector('.vars-table__cell[data-column="measure"] select') as HTMLSelectElement | null;
             if (measureSelect) measureSelect.value = nextNature;
@@ -747,7 +736,7 @@ export const renderDocMeta: RenderDocMeta = (elementName) => {
             if (xpNow === 'var/varformat') {
               const row = document.querySelector(`.vars-table__row[data-var-name="${CSS.escape(String(datasetSelectedVariable))}"]`) as HTMLElement | null;
               const typeSelect = row?.querySelector('.vars-table__cell[data-column="type"] select') as HTMLSelectElement | null;
-              const vfType = String(select.value ?? '').trim().toLowerCase();
+              const vfType = String(value ?? '').trim().toLowerCase();
               const nodeLoc = getDocLocationByPath(getCurrentDocTreeRoot(), getDocSelectedPath());
               const n: any = nodeLoc?.node;
               const schema = String(n?.mp?.attrValues?.schema ?? '').trim().toLowerCase();
@@ -761,7 +750,7 @@ export const renderDocMeta: RenderDocMeta = (elementName) => {
         if (!xp) return;
         const loc = getDocLocationByPath(getCurrentDocTreeRoot(), getDocSelectedPath());
         const node: any = loc?.node;
-        const v = String(select.value || '').trim();
+        const v = String(value || '').trim();
         if (!v) {
           persistUiState();
           return;
@@ -785,29 +774,36 @@ export const renderDocMeta: RenderDocMeta = (elementName) => {
           }
         }
         persistUiState();
-      });
+      };
       group.grid.appendChild(label);
-      group.grid.appendChild(select);
-      attrFields.set(attrName, { label, input: select });
+      group.grid.appendChild(controlHost);
+      mountDocMetaRegion(
+        owner,
+        controlHost,
+        h(DocMetaAttributeSelect, {
+          attrName,
+          value: currentValue,
+          values,
+          disabled: isElementFullyReadOnly,
+          disabledTitle: 'Read-only (derived from the dataset).',
+          onChange: (value) => { void changeSelect(value); },
+        }),
+      );
+      attrFields.set(attrName, { label, input: controlHost });
       refreshAttrGroupsVisibility();
       return;
     }
-    const input = document.createElement('textarea') as HTMLTextAreaElement;
-    input.rows = 1;
-    input.className = 'form-control';
-    input.style.marginBottom = '10px';
-    input.dataset.attrName = attrName;
-    if (saved && saved.value) input.value = saved.value;
-    if (isElementFullyReadOnly) {
-      input.disabled = true;
-      input.title = 'Read-only (derived from the dataset).';
-    }
+    const controlHost = document.createElement('div');
+    controlHost.style.display = 'contents';
+    const initialValue = saved?.value || '';
 
     // As-you-type mirror for var@name and var@dcml <-> Variables-area inputs.
     // Backend commit still happens on change/blur via update-variable-meta.
     let attrPatchTimer: any = null;
+    let pendingAttrPatchValue = initialValue;
     owner.onDispose(() => { if (attrPatchTimer) clearTimeout(attrPatchTimer); });
-    const scheduleAttrUiPatch = (delayMs = 40) => {
+    const scheduleAttrUiPatch = (value: string, delayMs = 40) => {
+      pendingAttrPatchValue = value;
       if (attrPatchTimer) clearTimeout(attrPatchTimer);
       attrPatchTimer = setTimeout(() => {
         if (owner.signal.aborted) return;
@@ -818,7 +814,7 @@ export const renderDocMeta: RenderDocMeta = (elementName) => {
           if (!isVarRoot && !isVarFormatType) return;
           if (datasetSelectionKind !== 'variable' || !datasetSelectedVariable) return;
           const varName = String(datasetSelectedVariable);
-          const nextVal = String(input.value ?? '');
+          const nextVal = String(pendingAttrPatchValue ?? '');
 
           if (n === normalizeAttrName('name')) {
             // Patch docTree root attrs so other UI reads show the typed value.
@@ -895,20 +891,18 @@ export const renderDocMeta: RenderDocMeta = (elementName) => {
         } catch {}
       }, delayMs);
     };
-    input.addEventListener('input', () => scheduleAttrUiPatch(40));
-
-    input.addEventListener('change', () => {
+    const changeText = (value: string) => {
       void (async () => {
         docState.attrs[attrName] = {
           enabled: true,
-          value: input.value,
+          value,
         };
         varBucket[metaKey] = docState;
         const xp = selectedRelXpath();
         if (!xp) return;
         const loc = getDocLocationByPath(getCurrentDocTreeRoot(), getDocSelectedPath());
         const node: any = loc?.node;
-        const v = String(input.value || '').trim();
+        const v = String(value || '').trim();
         if (!v) {
           persistUiState();
           return;
@@ -921,6 +915,7 @@ export const renderDocMeta: RenderDocMeta = (elementName) => {
           const current = String(datasetSelectedVariable);
           try {
             const res = await invokeTypedMain(IpcInvoke.updateVariableMeta, current, { name: v });
+            if (owner.signal.aborted) return;
             if (!res || typeof res !== 'object' || (res as any).ok !== true) {
               const msg = (res as any)?.error || (res as any)?.reason || 'apply failed';
               try { coms.sendTo('main', 'showMessageBox', 'error', 'Update Failed', String(msg)); } catch {}
@@ -929,6 +924,7 @@ export const renderDocMeta: RenderDocMeta = (elementName) => {
             const nextName = typeof (res as any).name === 'string' ? String((res as any).name) : v;
             // Refresh variables list + selection and rebuild Documentation from the new name.
             try { await refreshVariableList(nextName); } catch {}
+            if (owner.signal.aborted) return;
             try { coms.send('docVarChanged'); } catch {}
           } catch {
             try { coms.sendTo('main', 'showMessageBox', 'error', 'Update Failed', 'apply failed'); } catch {}
@@ -939,6 +935,7 @@ export const renderDocMeta: RenderDocMeta = (elementName) => {
 
         if (!node?.mp?.materialized) {
           const ok = await ensureNodeMaterialized({ attrs: { [attrName]: v } });
+          if (owner.signal.aborted) return;
           if (ok && node) {
             if (!node.mp) node.mp = { attrs: {} };
             node.mp.materialized = true;
@@ -957,10 +954,22 @@ export const renderDocMeta: RenderDocMeta = (elementName) => {
         }
         persistUiState();
       })();
-    });
+    };
     group.grid.appendChild(label);
-    group.grid.appendChild(input);
-    attrFields.set(attrName, { label, input });
+    group.grid.appendChild(controlHost);
+    mountDocMetaRegion(
+      owner,
+      controlHost,
+      h(DocMetaAttributeText, {
+        attrName,
+        value: initialValue,
+        disabled: isElementFullyReadOnly,
+        disabledTitle: 'Read-only (derived from the dataset).',
+        onInput: (value) => scheduleAttrUiPatch(value, 40),
+        onChange: changeText,
+      }),
+    );
+    attrFields.set(attrName, { label, input: controlHost });
     refreshAttrGroupsVisibility();
   };
 
@@ -981,23 +990,14 @@ export const renderDocMeta: RenderDocMeta = (elementName) => {
       const savedEntry = findSavedAttr(attr.name);
       const saved = savedEntry?.state;
       const initiallyOn = !!saved?.enabled;
-      const cb = utils.makeCheckbox(initiallyOn);
-      cb.classList.add('meta-leaf-attr-check');
-      cb.setAttribute('aria-checked', initiallyOn ? 'true' : 'false');
-      if (isElementFullyReadOnly) cb.setAttribute('aria-disabled', 'true');
-      const nameEl = document.createElement('span');
-      nameEl.className = 'meta-leaf-attr-name';
-      nameEl.textContent = attr.name;
-      label.appendChild(cb);
-      label.appendChild(nameEl);
+      let attrOn = initiallyOn;
       const descElRow = document.createElement('div');
       descElRow.className = 'meta-leaf-attr-desc';
       descElRow.textContent = attr.description || '';
 
       const toggleAttr = () => {
-        const isOn = cb.getAttribute('aria-checked') === 'true';
-        const next = !isOn;
-        cb.setAttribute('aria-checked', next ? 'true' : 'false');
+        const next = !attrOn;
+        attrOn = next;
         if (next) {
           const saved = docState.attrs[attr.name];
           const defaultValue = resolveAttributeDefault(attr);
@@ -1027,17 +1027,21 @@ export const renderDocMeta: RenderDocMeta = (elementName) => {
         }
         varBucket[metaKey] = docState;
         persistUiState();
+        renderAttrToggle();
       };
-      if (!isElementFullyReadOnly) {
-        cb.addEventListener('click', (ev) => {
-          ev.stopPropagation();
-          toggleAttr();
-        });
-        label.addEventListener('click', (ev) => {
-          ev.preventDefault();
-          toggleAttr();
-        });
-      }
+      const renderAttrToggle = () => {
+        mountDocMetaRegion(
+          owner,
+          label,
+          h(DocMetaAttributeToggle, {
+            checked: attrOn,
+            name: attr.name,
+            disabled: isElementFullyReadOnly,
+            onToggle: toggleAttr,
+          }),
+        );
+      };
+      renderAttrToggle();
 
       row.appendChild(label);
       row.appendChild(descElRow);

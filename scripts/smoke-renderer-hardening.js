@@ -24,6 +24,7 @@ const wait = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
 let variableNamesMode = 'normal';
 let variableNamesRaceCall = 0;
 let metadataFailureMode = false;
+let docCommandFailureMode = false;
 const fragmentCompletions = [];
 const statsRequests = [];
 const docCommands = [];
@@ -97,7 +98,9 @@ const main = async () => {
     ipcMain.handle('apply-variable-doc-command', (_event, variableName, payload) => {
         const command = JSON.parse(String(payload || '{}'));
         docCommands.push({ variableName: String(variableName || ''), command });
-        return { ok: true };
+        return docCommandFailureMode
+            ? { ok: false, reason: 'synthetic documentation command failure' }
+            : { ok: true };
     });
 
     const win = new BrowserWindow({
@@ -240,6 +243,67 @@ const main = async () => {
         `document.querySelector('#docMetaTop [data-doc-meta-content-view="preact"] textarea')?.value === 'Updated documentation label'`,
         'Preact documentation content restoration'
     );
+    const varFormatSelection = await win.webContents.executeJavaScript(`(() => {
+        const items = Array.from(document.querySelectorAll('#docTreeArea .tree__item[data-doc-path]'));
+        const item = items.find((candidate) => (
+            candidate.getAttribute('data-doc-path') &&
+            /varformat|F2\.0/i.test(candidate.textContent || '')
+        ));
+        const row = item?.querySelector(':scope > .tree__row');
+        row?.dispatchEvent(new MouseEvent('click', { bubbles: true }));
+        return {
+            path: item?.getAttribute('data-doc-path') || '',
+            items: items.map((candidate) => ({
+                path: candidate.getAttribute('data-doc-path') || '',
+                text: candidate.textContent || '',
+            })),
+        };
+    })()`, true);
+    const varFormatPath = varFormatSelection.path;
+    if (!varFormatPath) throw new Error(`Could not locate the varFormat documentation node: ${JSON.stringify(varFormatSelection.items)}`);
+    await waitFor(
+        win,
+        `document.querySelector('#docMetaTop [data-doc-meta-attribute-view="preact"][data-attr-name="type"]') !== null`,
+        'Preact documentation attribute editor'
+    );
+    await win.webContents.executeJavaScript(`(() => {
+        const select = document.querySelector('#docMetaTop [data-doc-meta-attribute-view="preact"][data-attr-name="type"]');
+        if (!select) return false;
+        select.value = 'character';
+        select.dispatchEvent(new Event('change', { bubbles: true }));
+        return true;
+    })()`, true);
+    const attributeEditStarted = Date.now();
+    while (!docCommands.some(({ command }) => (
+        command.op === 'changeAttributes' && command.attrs?.type === 'character'
+    )) && Date.now() - attributeEditStarted < 2000) await wait(20);
+    if (!docCommands.some(({ command }) => (
+        command.op === 'changeAttributes' && command.attrs?.type === 'character'
+    ))) {
+        throw new Error(`Preact attribute edit did not reach the backend: ${JSON.stringify(docCommands)}`);
+    }
+    docCommandFailureMode = true;
+    await win.webContents.executeJavaScript(`(() => {
+        const select = document.querySelector('#docMetaTop [data-doc-meta-attribute-view="preact"][data-attr-name="type"]');
+        if (!select) return false;
+        select.value = 'numeric';
+        select.dispatchEvent(new Event('change', { bubbles: true }));
+        return true;
+    })()`, true);
+    await wait(50);
+    await win.webContents.executeJavaScript(`(() => {
+        document.querySelector('#docTreeArea .tree__item[data-doc-path="0"] > .tree__row')
+            ?.dispatchEvent(new MouseEvent('click', { bubbles: true }));
+        document.querySelector('#docTreeArea .tree__item[data-doc-path="${varFormatPath}"] > .tree__row')
+            ?.dispatchEvent(new MouseEvent('click', { bubbles: true }));
+        return true;
+    })()`, true);
+    await waitFor(
+        win,
+        `document.querySelector('#docMetaTop [data-doc-meta-attribute-view="preact"][data-attr-name="type"]')?.value === 'numeric'`,
+        'failed Preact documentation attribute rollback'
+    );
+    docCommandFailureMode = false;
 
     // An older dataset's delayed name request must not overwrite the replacement dataset.
     await win.webContents.executeJavaScript(`(() => {
@@ -314,6 +378,7 @@ const main = async () => {
     console.log('[smoke-renderer-hardening] Preact documentation mount passed.');
     console.log('[smoke-renderer-hardening] Preact documentation content edit passed.');
     console.log('[smoke-renderer-hardening] Preact documentation content toggle passed.');
+    console.log('[smoke-renderer-hardening] Preact documentation attribute edit and rollback passed.');
     console.log('[smoke-renderer-hardening] Dataset replacement race passed.');
     console.log('[smoke-renderer-hardening] IPC metadata failure state passed.');
     win.close();
