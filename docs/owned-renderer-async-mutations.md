@@ -31,3 +31,11 @@ mutation must be used for any follow-up request.
 The Preact view layer does not own these contracts. Components emit typed
 callbacks; controller/domain code executes owned work and publishes accepted
 results.
+
+## Regression Coverage
+
+- Accepted delayed results commit while the owner remains current.
+- Delayed backend rejections invoke rollback while current.
+- Thrown failures use a separate failure path.
+- Owner replacement suppresses delayed success, rejection, and failure
+  callbacks.

@@ -40,6 +40,44 @@ test('owned mutation commits only accepted backend results', async () => {
     assert.deepEqual(calls, [['commit', 4], ['reject', 'synthetic']]);
 });
 
+test('owned mutation commits a delayed accepted result while the owner is current', async () => {
+    const owner = createLifecycleOwnerRegistry().begin('editor');
+    const pending = deferred();
+    const calls = [];
+    const mutation = runOwnedMutation(owner, {
+        execute: () => pending.promise,
+        isSuccess: (result) => result.ok,
+        commit: (result) => calls.push(['commit', result.value]),
+        reject: () => calls.push(['rollback']),
+    });
+    pending.resolve({ ok: true, value: 'accepted' });
+
+    assert.deepEqual(await mutation, {
+        status: 'committed',
+        value: { ok: true, value: 'accepted' },
+    });
+    assert.deepEqual(calls, [['commit', 'accepted']]);
+});
+
+test('owned mutation rolls back a delayed backend rejection while current', async () => {
+    const owner = createLifecycleOwnerRegistry().begin('editor');
+    const pending = deferred();
+    const calls = [];
+    const mutation = runOwnedMutation(owner, {
+        execute: () => pending.promise,
+        isSuccess: (result) => result.ok,
+        commit: () => calls.push(['commit']),
+        reject: (result) => calls.push(['rollback', result.reason]),
+    });
+    pending.resolve({ ok: false, reason: 'synthetic rejection' });
+
+    assert.deepEqual(await mutation, {
+        status: 'rejected',
+        value: { ok: false, reason: 'synthetic rejection' },
+    });
+    assert.deepEqual(calls, [['rollback', 'synthetic rejection']]);
+});
+
 test('owned mutation routes active failures without committing', async () => {
     const owner = createLifecycleOwnerRegistry().begin('editor');
     const calls = [];
@@ -92,6 +130,23 @@ test('owned mutations suppress delayed failures after owner replacement', async 
     });
     registry.begin('editor');
     pending.reject(new Error('late failure'));
+
+    assert.deepEqual(await mutation, { status: 'stale' });
+    assert.deepEqual(calls, []);
+});
+
+test('owned mutations suppress delayed backend rollback after owner replacement', async () => {
+    const registry = createLifecycleOwnerRegistry();
+    const pending = deferred();
+    const calls = [];
+    const mutation = runOwnedMutation(registry.begin('editor'), {
+        execute: () => pending.promise,
+        isSuccess: (result) => result.ok,
+        commit: () => calls.push('commit'),
+        reject: () => calls.push('rollback'),
+    });
+    registry.begin('editor');
+    pending.resolve({ ok: false, reason: 'late rejection' });
 
     assert.deepEqual(await mutation, { status: 'stale' });
     assert.deepEqual(calls, []);
