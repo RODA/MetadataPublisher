@@ -24,6 +24,8 @@ const pathsEqual = (a: number[] | null, b: number[]): boolean => (
   !!a && a.length === b.length && a.every((value, index) => value === b[index])
 );
 
+export const shouldSelectDocTreeOnClick = (detail: number): boolean => detail === 0;
+
 const collectExpandablePaths = (node: DocTreeNode, path: number[] = [], out: string[] = []): string[] => {
   if (Array.isArray(node.children) && node.children.length) {
     out.push(pathKeyOf(path));
@@ -63,7 +65,11 @@ const DocTreeNodeView = ({
           if (event.button !== 0) return;
           handleSelect();
         }}
-        onClick={handleSelect}
+        onClick={(event) => {
+          // Primary pointer selection already ran on mousedown, before a focused
+          // editor can blur and replace this tree. Keep click for synthetic activation.
+          if (shouldSelectDocTreeOnClick(event.detail)) handleSelect();
+        }}
       >
         <span
           class={`tree__disclosure${hasChildren ? '' : ' is-leaf'}`}

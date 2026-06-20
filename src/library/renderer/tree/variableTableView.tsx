@@ -138,6 +138,7 @@ export const VariableTableView = ({
   const [currentWeight, setCurrentWeight] = useState(weightVariable);
   const [metadataStates, setMetadataStates] = useState<Record<string, RowMetadataState>>({});
   const bodyRef = useRef<HTMLDivElement | null>(null);
+  const resizeCleanupRef = useRef<(() => void) | null>(null);
   const rowsRef = useRef(rows);
   rowsRef.current = rows;
 
@@ -215,6 +216,11 @@ export const VariableTableView = ({
     };
   }, [onVisibleProbe]);
 
+  useEffect(() => () => {
+    resizeCleanupRef.current?.();
+    resizeCleanupRef.current = null;
+  }, []);
+
   const gridTemplate = widths.map((width) => `${width}px`).join(' ');
 
   const commit = (
@@ -249,6 +255,7 @@ export const VariableTableView = ({
               class="vars-table__resizer"
               onMouseDown={(event) => {
                 event.preventDefault();
+                resizeCleanupRef.current?.();
                 const startX = event.clientX;
                 const startWidth = widths[index] ?? column.default;
                 const onMouseMove = (moveEvent: MouseEvent) => {
@@ -259,11 +266,16 @@ export const VariableTableView = ({
                   )));
                   onColumnResize(index, next);
                 };
-                const onMouseUp = () => {
+                const cleanup = () => {
                   window.removeEventListener('mousemove', onMouseMove);
                   window.removeEventListener('mouseup', onMouseUp);
+                  if (resizeCleanupRef.current === cleanup) resizeCleanupRef.current = null;
+                };
+                const onMouseUp = () => {
+                  cleanup();
                   onColumnResizeEnd();
                 };
+                resizeCleanupRef.current = cleanup;
                 window.addEventListener('mousemove', onMouseMove);
                 window.addEventListener('mouseup', onMouseUp);
               }}

@@ -225,6 +225,7 @@ test('rerendered renderer components register long-lived resources with lifecycl
     assert.match(ariaTree, /beginOwner: \(key\) => ariaTreeOwners\.begin\(key\)/);
     assert.match(datasetVariablesController, /beginOwner\(`\$\{ownerKey\}:variable-table`\)/);
     assert.match(variableTableView, /return \(\) => sortable\.destroy\(\)/);
+    assert.match(variableTableView, /resizeCleanupRef\.current\?\.\(\)/);
     assert.match(datasetVariablesController, /getRendererVariablePrefetchPromise\(\) === runner/);
     assert.match(docMeta, /docMetaOwners\.begin\('doc-meta-render'\)/);
     assert.match(docMeta, /owner\.onDispose\(\(\) => \{ if \(uiTimer\) clearTimeout\(uiTimer\); \}\)/);
