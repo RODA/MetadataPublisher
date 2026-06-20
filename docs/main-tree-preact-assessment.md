@@ -38,6 +38,7 @@ defect in the current renderer.
   done
 - Main codebook/dataset tree Preact assessment: done
 - Main codebook ARIA tree view migration: done
+- Loading-controller view callback adaptation: done
 - Dataset indicator and child-row view migration: not started
 - Layout, splitters, toolbar, renderer startup, and IPC bridge migration:
   deferred by design
@@ -167,7 +168,7 @@ through both slices.
 - [x] Preserve the exported `treeUiState` shape and
   `adjustExpandedAfterDeletion(...)` behavior.
 - [x] Replacement unmounts the previous Preact root exactly once.
-- [ ] Replacement cancels owned timers, frames, and stale variable loads.
+- [x] Replacement cancels owned timers, frames, and stale variable loads.
 - [ ] Expanded, focused, selected, dataset, variable-cache, and bottom-tab
   state restore from the existing snapshot.
 
@@ -205,8 +206,8 @@ through both slices.
 
 ### Loading, localization, and sibling panels
 
-- [ ] Preserve cached and prefetched variable metadata paths.
-- [ ] Preserve the loading cover, direct-load fallback, failure message, and
+- [x] Preserve cached and prefetched variable metadata paths.
+- [x] Preserve the loading cover, direct-load fallback, failure message, and
   prefetch cleanup barrier.
 - [ ] Preserve variable table mounting and selection-row synchronization.
 - [ ] Preserve `data-i18n` attributes and translated Dataset, Data Editor, and
@@ -246,6 +247,8 @@ Status: done.
 - Add view unit tests and a replacement/unmount test.
 
 ### Slice 2: Loading-controller view contract
+
+Status: done.
 
 - Replace the loading controller's `varsItem`/`varsHost` writes with typed
   expansion and accepted-load callbacks.

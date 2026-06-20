@@ -238,13 +238,12 @@ export type CreateVariableTableControllerOptions = {
 
 export type CreateVariableLoadingControllerOptions = {
   ownerSignal: AbortSignal;
-  varsItem: HTMLElement;
-  varsHost: HTMLElement;
   variableAreaEl: HTMLElement | null;
   getVarsLoaded: () => boolean;
   setVarsLoaded: (loaded: boolean) => void;
   getVarsExpanded: () => boolean;
   setVarsExpandedState: (expanded: boolean) => void;
+  onExpansionChange: (expanded: boolean) => void;
   renderVariableTable: (variables: VariableMeta[]) => void;
   updateVariableCache: (variables: VariableMeta[]) => void;
   persistTreeState: () => void;
@@ -625,26 +624,22 @@ export const createVariableTableController = ({
 
 export const createVariableLoadingController = ({
   ownerSignal,
-  varsItem,
-  varsHost,
   variableAreaEl,
   getVarsLoaded,
   setVarsLoaded,
   getVarsExpanded,
   setVarsExpandedState,
+  onExpansionChange,
   renderVariableTable,
   updateVariableCache,
   persistTreeState,
   scheduleFrame,
 }: CreateVariableLoadingControllerOptions): VariableLoadingController => {
   const applyVarsExpandedState = () => {
-    const expanded = getVarsExpanded();
-    varsItem.setAttribute('aria-expanded', expanded ? 'true' : 'false');
-    varsHost.style.display = expanded ? 'block' : 'none';
+    onExpansionChange(getVarsExpanded());
   };
 
   const populateVarsHost = (variables: VariableMeta[]) => {
-    varsHost.innerHTML = '';
     updateVariableCache(variables);
     renderVariableTable(variables);
   };
@@ -699,7 +694,6 @@ export const createVariableLoadingController = ({
       } catch (error) {
         if (ownerSignal.aborted) return;
         setVarsLoaded(false);
-        varsHost.textContent = '';
         if (variableAreaEl) {
           variableAreaEl.innerHTML = '';
           const errorEl = document.createElement('p');

@@ -329,13 +329,15 @@ export function mountAriaTree(
 
     const variableLoadingController = createVariableLoadingController({
       ownerSignal: owner.signal,
-      varsItem,
-      varsHost,
       variableAreaEl,
       getVarsLoaded: () => varsLoaded,
       setVarsLoaded: (loaded) => { varsLoaded = loaded; },
       getVarsExpanded: () => varsExpanded,
       setVarsExpandedState: (expandedState) => { varsExpanded = expandedState; },
+      onExpansionChange: (expandedState) => {
+        varsItem.setAttribute('aria-expanded', expandedState ? 'true' : 'false');
+        varsHost.style.display = expandedState ? 'block' : 'none';
+      },
       renderVariableTable,
       updateVariableCache,
       persistTreeState,
