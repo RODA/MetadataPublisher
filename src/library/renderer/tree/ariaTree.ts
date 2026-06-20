@@ -30,7 +30,7 @@ import {
   loadVariableColumnWidths,
   persistVariableColumnWidths,
 } from './datasetVariablesController';
-import { MainCodebookTreeView, mountMainTreeView } from './mainTreeView';
+import { MainTreeView, mountMainTreeView } from './mainTreeView';
 
 // Preserve expand/selection state across remounts
 export const treeUiState = new WeakMap<HTMLElement, TreeUiSnapshot>();
@@ -201,132 +201,38 @@ export function mountAriaTree(
   clearTreeSelectionDom = () => {
     selectedId = null;
     if (opts?.onTreeSelectionCleared) opts.onTreeSelectionCleared();
-    try { container.querySelectorAll('.tree__item.is-selected').forEach((el) => el.classList.remove('is-selected')); } catch {}
-    };
-  let indicator: HTMLDivElement | null = null;
+  };
   const datasetMissing = !!opts?.datasetMissing;
+  const clearDatasetSelection = () => {
+    datasetSelectionKind = null;
+    datasetSelectedVariable = null;
+    setRendererDatasetSelectionKind(null);
+    setRendererDatasetSelectedVariable(null);
+    updateDocAddButtons();
+  };
+  clearDatasetSelectionDom = clearDatasetSelection;
+
+  const setChildrenExpanded = (next: boolean, skipPersist = false) => {
+    dsChildrenExpanded = next;
+    if (!skipPersist) persistTreeState();
+    rerender();
+  };
+
+  const selectDataEditor = () => {
+    clearDatasetSelection();
+    if (clearTreeSelectionDom) clearTreeSelectionDom();
+    datasetSelectionKind = 'editor';
+    datasetSelectedVariable = null;
+    setRendererDatasetSelectionKind(datasetSelectionKind);
+    setRendererDatasetSelectedVariable(datasetSelectedVariable);
+    rerender();
+    showDataEditorView();
+    persistTreeState();
+  };
+
+  let selectVariables = async () => {};
   if (!datasetMissing) {
-    indicator = document.createElement('div');
-    indicator.className = 'tree-indicator';
-    indicator.setAttribute('aria-label', 'Dataset indicator');
-    const icon = document.createElement('img');
-    icon.className = 'tree-indicator__icon';
-    icon.src = '../assets/database.svg';
-    icon.alt = '';
-    icon.setAttribute('aria-hidden', 'true');
-    const label = document.createElement('span');
-    label.className = 'tree-indicator__label tree__label';
-    label.setAttribute('data-i18n', 'page.main.dataset');
-    label.textContent = i18n.t('page.main.dataset');
-    indicator.appendChild(icon);
-    indicator.appendChild(label);
-    container.appendChild(indicator);
-  }
-  i18n.translateDocument(document, I18N_BASE);
-
-  // Add extra bottom spacing so the tree and inline variables
-  // don't feel cramped against the scroll edge
-  try {
-    const spacer = document.createElement('div');
-    spacer.className = 'tree-bottom-spacer';
-    container.appendChild(spacer);
-  } catch {}
-
-  // Allow switching to dataset view when indicator is clicked or activated via keyboard
-  if (indicator) try {
-    indicator.classList.add('is-clickable');
-    indicator.tabIndex = 0;
-    // Insert a disclosure arrow before the label for collapsible behavior
-    const arrow = document.createElement('span');
-    arrow.className = 'tree__disclosure';
-    indicator.insertBefore(arrow, indicator.querySelector('.tree-indicator__label'));
-    const childrenHost = document.createElement('ul');
-    childrenHost.className = 'tree__group tree-ds-children';
-    childrenHost.setAttribute('role', 'group');
-    childrenHost.style.display = 'none';
-    indicator.setAttribute('aria-expanded', 'false');
-    indicator.insertAdjacentElement('afterend', childrenHost);
-
-    const clearDatasetSelection = () => {
-      datasetSelectionKind = null;
-      datasetSelectedVariable = null;
-      setRendererDatasetSelectionKind(null);
-      setRendererDatasetSelectedVariable(null);
-      try { childrenHost.querySelectorAll('.tree__item.is-selected').forEach((el) => el.classList.remove('is-selected')); } catch {}
-      updateDocAddButtons();
-    };
-    clearDatasetSelectionDom = clearDatasetSelection;
-
-    const applyChildrenExpandedState = () => {
-      indicator?.classList.toggle('is-open', dsChildrenExpanded);
-      indicator?.setAttribute('aria-expanded', dsChildrenExpanded ? 'true' : 'false');
-      childrenHost.style.display = dsChildrenExpanded ? 'block' : 'none';
-    };
-
-    const setChildrenExpanded = (next: boolean, skipPersist = false) => {
-      dsChildrenExpanded = next;
-      applyChildrenExpandedState();
-      if (!skipPersist) persistTreeState();
-    };
-
-    const toggleChildren = () => {
-      setChildrenExpanded(!dsChildrenExpanded);
-    };
-
-    const editorItem = document.createElement('li');
-    editorItem.className = 'tree__item';
-    editorItem.setAttribute('role', 'treeitem');
-    const editorRow = document.createElement('div'); editorRow.className = 'tree__row';
-    const editorDisc = document.createElement('span'); editorDisc.className = 'tree__disclosure is-leaf';
-    const editorLabel = document.createElement('span');
-    editorLabel.className = 'tree__label';
-    editorLabel.setAttribute('data-i18n', 'page.main.dataEditor');
-    const editorLabelText = document.createElement('span');
-    editorLabelText.className = 'tree__label-text';
-    editorLabelText.textContent = i18n.t('page.main.dataEditor');
-    editorLabel.appendChild(editorLabelText);
-    editorRow.appendChild(editorDisc); editorRow.appendChild(editorLabel);
-    editorItem.appendChild(editorRow);
-    editorRow.addEventListener('click', (e) => {
-      e.preventDefault(); e.stopPropagation();
-      clearDatasetSelection();
-      if (clearTreeSelectionDom) clearTreeSelectionDom();
-      datasetSelectionKind = 'editor';
-      datasetSelectedVariable = null;
-      setRendererDatasetSelectionKind(datasetSelectionKind);
-      setRendererDatasetSelectedVariable(datasetSelectedVariable);
-      editorItem.classList.add('is-selected');
-      showDataEditorView();
-      persistTreeState();
-    });
-    if (datasetSelectionKind === 'editor') editorItem.classList.add('is-selected');
-    childrenHost.appendChild(editorItem);
-
-    const varsItem = document.createElement('li');
-    varsItem.className = 'tree__item';
-    varsItem.setAttribute('role', 'treeitem');
-    const varsRow = document.createElement('div'); varsRow.className = 'tree__row';
-    const varsDisc = document.createElement('span'); varsDisc.className = 'tree__disclosure is-leaf';
-    varsDisc.style.visibility = 'hidden';
-    const varsLabel = document.createElement('span');
-    varsLabel.className = 'tree__label';
-    varsLabel.setAttribute('data-i18n', 'page.main.variables');
-    const varsLabelText = document.createElement('span');
-    varsLabelText.className = 'tree__label-text';
-    varsLabelText.textContent = i18n.t('page.main.variables');
-    varsLabel.appendChild(varsLabelText);
-    varsRow.appendChild(varsDisc); varsRow.appendChild(varsLabel);
-    varsItem.appendChild(varsRow);
-    varsItem.setAttribute('aria-expanded', 'false');
-    const varsHost = document.createElement('ul');
-    varsHost.className = 'tree__group tree-ds-vars';
-    varsHost.setAttribute('role', 'group');
-    varsHost.style.display = 'none';
-    varsItem.appendChild(varsHost);
-    childrenHost.appendChild(varsItem);
-
     let varsLoaded = Array.isArray(cachedVariableMetadata);
-
     const variableLoadingController = createVariableLoadingController({
       ownerSignal: owner.signal,
       variableAreaEl,
@@ -334,57 +240,25 @@ export function mountAriaTree(
       setVarsLoaded: (loaded) => { varsLoaded = loaded; },
       getVarsExpanded: () => varsExpanded,
       setVarsExpandedState: (expandedState) => { varsExpanded = expandedState; },
-      onExpansionChange: (expandedState) => {
-        varsItem.setAttribute('aria-expanded', expandedState ? 'true' : 'false');
-        varsHost.style.display = expandedState ? 'block' : 'none';
-      },
+      onExpansionChange: () => { rerender(); },
       renderVariableTable,
       updateVariableCache,
       persistTreeState,
       scheduleFrame: scheduleMountFrame,
     });
     if (cachedVariableMetadata) variableLoadingController.populateVarsHost(cachedVariableMetadata);
-
     const setVarsExpanded = variableLoadingController.setVarsExpanded;
-
-    const toggleVars = async () => {
-      await setVarsExpanded(!varsExpanded);
-    };
-
-    indicator.addEventListener('click', (e) => {
-      e.preventDefault();
-      showDatasetView();
-    });
-    indicator.addEventListener('keydown', (e: KeyboardEvent) => {
-      if (e.key === 'Enter' || e.key === ' ') {
-        e.preventDefault();
-        showDatasetView();
-      }
-    });
-
-    arrow.addEventListener('click', (e) => { e.preventDefault(); e.stopPropagation(); toggleChildren(); });
-    arrow.addEventListener('keydown', (e: KeyboardEvent) => {
-      if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); e.stopPropagation(); toggleChildren(); }
-      if (e.key === 'ArrowRight' && !dsChildrenExpanded) { e.preventDefault(); e.stopPropagation(); toggleChildren(); }
-      if (e.key === 'ArrowLeft' && dsChildrenExpanded) { e.preventDefault(); e.stopPropagation(); toggleChildren(); }
-    });
-
-    varsRow.addEventListener('click', async (e) => {
-      e.preventDefault(); e.stopPropagation();
+    selectVariables = async () => {
       clearDatasetSelection();
       if (clearTreeSelectionDom) clearTreeSelectionDom();
       datasetSelectionKind = 'variable';
-      if (getLastRendererDatasetSelectedVariable()) {
-        datasetSelectedVariable = getLastRendererDatasetSelectedVariable();
-        setRendererDatasetSelectedVariable(getLastRendererDatasetSelectedVariable());
-      } else {
-        datasetSelectedVariable = null;
-        setRendererDatasetSelectedVariable(null);
-      }
+      datasetSelectedVariable = getLastRendererDatasetSelectedVariable();
+      setRendererDatasetSelectedVariable(datasetSelectedVariable);
       setRendererDatasetSelectionKind(datasetSelectionKind);
-      varsItem.classList.add('is-selected');
+      rerender();
       showDatasetView();
       await setVarsExpanded(true);
+      if (owner.signal.aborted) return;
       if (datasetSelectionKind === 'variable' && datasetSelectedVariable) {
         const bodyEl = document.querySelector('.vars-table__body') as HTMLElement | null;
         if (bodyEl) {
@@ -406,22 +280,17 @@ export function mountAriaTree(
         ensureDocLayout();
         renderDocMeta(getDocSelectedElementName() || 'var');
       }
-    });
+    };
 
-    // No disclosure arrow handling for Variables; expansion managed via row click.
-    applyChildrenExpandedState();
-    variableLoadingController.applyVarsExpandedState();
     if (varsExpanded) void setVarsExpanded(true, true);
     if (datasetSelectionKind === 'variable') {
-      varsItem.classList.add('is-selected');
       const statsBtn = document.getElementById('btnBottomStats') as HTMLButtonElement | null;
       const docBtn = document.getElementById('btnBottomDoc') as HTMLButtonElement | null;
       if (statsBtn) statsBtn.disabled = false;
       if (docBtn) docBtn.disabled = false;
     }
-    // Kick off background variable metadata load to avoid later cover flashes
     variableLoadingController.startBackgroundLoadIfIdle();
-  } catch {}
+  }
 
   const toggle = (id: string) => {
     if (expanded.has(id)) expanded.delete(id); else expanded.add(id);
@@ -433,32 +302,49 @@ export function mountAriaTree(
     el.focus();
   };
 
-  const codebookTreeView = () => h(MainCodebookTreeView, {
-    root: data,
-    expandedIds: expanded,
-    focusedId,
-    selectedId,
-    onToggle: (id) => { toggle(id); rerender(); },
-    onFocusChange: (id) => { focusedId = id; rerender(); },
-    onSelect: (node, toggleIfParent) => {
-      if (clearDatasetSelectionDom) clearDatasetSelectionDom();
-      focusedId = node.id;
-      selectedId = node.id;
-      if (toggleIfParent) toggle(node.id);
-      rerender();
-      try { onSelect && onSelect(node.id, node.pathIdx); } catch {}
+  const mainTreeView = () => h(MainTreeView, {
+    codebook: {
+      root: data,
+      expandedIds: expanded,
+      focusedId,
+      selectedId,
+      onToggle: (id) => { toggle(id); rerender(true); },
+      onFocusChange: (id) => { focusedId = id; rerender(true); },
+      onSelect: (node, toggleIfParent) => {
+        if (clearDatasetSelectionDom) clearDatasetSelectionDom();
+        focusedId = node.id;
+        selectedId = node.id;
+        if (toggleIfParent) toggle(node.id);
+        rerender(true);
+        try { onSelect && onSelect(node.id, node.pathIdx); } catch {}
+      },
+    },
+    dataset: {
+      visible: !datasetMissing,
+      childrenExpanded: dsChildrenExpanded,
+      variablesExpanded: varsExpanded,
+      selectionKind: datasetSelectionKind,
+      text: {
+        dataset: i18n.t('page.main.dataset'),
+        dataEditor: i18n.t('page.main.dataEditor'),
+        variables: i18n.t('page.main.variables'),
+      },
+      onOpenDataset: showDatasetView,
+      onToggleChildren: () => { setChildrenExpanded(!dsChildrenExpanded); },
+      onSelectEditor: selectDataEditor,
+      onSelectVariables: () => { void selectVariables(); },
     },
   });
-  let updateCodebookTree: ((view: ReturnType<typeof codebookTreeView>) => void) | null = null;
+  let updateMainTree: ((view: ReturnType<typeof mainTreeView>) => void) | null = null;
 
-  const rerender = () => {
-    const view = codebookTreeView();
-    if (updateCodebookTree) updateCodebookTree(view);
-    else updateCodebookTree = mountMainTreeView(owner, codebookTreeHost, view);
+  const rerender = (restoreCodebookFocus = false) => {
+    const view = mainTreeView();
+    if (updateMainTree) updateMainTree(view);
+    else updateMainTree = mountMainTreeView(owner, codebookTreeHost, view);
     // Save UI state for this container so remounts can restore it
     persistTreeState();
     // Avoid initial focus ring, but keep focus on subsequent rerenders
-    if (!firstRender) {
+    if (!firstRender && restoreCodebookFocus) {
       // Restore focus to the newly rendered focused node
       scheduleMountTimeout(() => focusRow(focusedId || data.id), 0);
     }
@@ -466,5 +352,6 @@ export function mountAriaTree(
   };
 
   rerender();
+  i18n.translateDocument(document, I18N_BASE);
 
 }

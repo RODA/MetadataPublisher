@@ -5,6 +5,7 @@ const {
     getTreeKeyboardIntent,
     getTreeParentId,
     getVisibleTreeNodes,
+    shouldToggleDatasetChildren,
 } = require('../dist/library/renderer/tree/mainTreeView');
 
 const tree = {
@@ -36,6 +37,16 @@ test('main tree visible-node projection follows expanded ancestors', () => {
     );
     assert.equal(getTreeParentId('root.0.0'), 'root.0');
     assert.equal(getTreeParentId('root'), null);
+});
+
+test('dataset disclosure keyboard intent preserves directional expansion behavior', () => {
+    assert.equal(shouldToggleDatasetChildren('Enter', false), true);
+    assert.equal(shouldToggleDatasetChildren(' ', true), true);
+    assert.equal(shouldToggleDatasetChildren('ArrowRight', false), true);
+    assert.equal(shouldToggleDatasetChildren('ArrowRight', true), false);
+    assert.equal(shouldToggleDatasetChildren('ArrowLeft', true), true);
+    assert.equal(shouldToggleDatasetChildren('ArrowLeft', false), false);
+    assert.equal(shouldToggleDatasetChildren('ArrowDown', false), false);
 });
 
 test('main tree keyboard intents preserve navigation, toggle, and selection semantics', () => {

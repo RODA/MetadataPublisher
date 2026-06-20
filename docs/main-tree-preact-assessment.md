@@ -39,7 +39,8 @@ defect in the current renderer.
 - Main codebook/dataset tree Preact assessment: done
 - Main codebook ARIA tree view migration: done
 - Loading-controller view callback adaptation: done
-- Dataset indicator and child-row view migration: not started
+- Dataset indicator and child-row view migration: done
+- Full migration verification: not started
 - Layout, splitters, toolbar, renderer startup, and IPC bridge migration:
   deferred by design
 
@@ -169,7 +170,7 @@ through both slices.
   `adjustExpandedAfterDeletion(...)` behavior.
 - [x] Replacement unmounts the previous Preact root exactly once.
 - [x] Replacement cancels owned timers, frames, and stale variable loads.
-- [ ] Expanded, focused, selected, dataset, variable-cache, and bottom-tab
+- [x] Expanded, focused, selected, dataset, variable-cache, and bottom-tab
   state restore from the existing snapshot.
 
 ### Codebook ARIA tree
@@ -191,28 +192,28 @@ through both slices.
 
 ### Dataset navigation
 
-- [ ] Preserve `.tree-indicator`, `.tree-indicator__icon`,
+- [x] Preserve `.tree-indicator`, `.tree-indicator__icon`,
   `.tree-indicator__label`, `.tree-ds-children`, `.tree-ds-vars`, and
   `.tree-bottom-spacer` structure and ordering.
-- [ ] Preserve the database icon path, empty alt text, and `aria-hidden`.
-- [ ] Preserve indicator click, Enter, and Space behavior.
-- [ ] Preserve disclosure click and Arrow Left/Right expansion behavior.
-- [ ] Preserve Data Editor selection and cross-clearing of codebook selection.
-- [ ] Preserve Variables selection, last-variable restoration, expansion, and
+- [x] Preserve the database icon path, empty alt text, and `aria-hidden`.
+- [x] Preserve indicator click, Enter, and Space behavior.
+- [x] Preserve disclosure click and Arrow Left/Right expansion behavior.
+- [x] Preserve Data Editor selection and cross-clearing of codebook selection.
+- [x] Preserve Variables selection, last-variable restoration, expansion, and
   cross-clearing of codebook selection.
-- [ ] Preserve bottom Stats/Documentation button enablement and documentation
+- [x] Preserve bottom Stats/Documentation button enablement and documentation
   refresh after Variables selection.
-- [ ] Preserve the dataset-missing branch without an indicator or child rows.
+- [x] Preserve the dataset-missing branch without an indicator or child rows.
 
 ### Loading, localization, and sibling panels
 
 - [x] Preserve cached and prefetched variable metadata paths.
 - [x] Preserve the loading cover, direct-load fallback, failure message, and
   prefetch cleanup barrier.
-- [ ] Preserve variable table mounting and selection-row synchronization.
-- [ ] Preserve `data-i18n` attributes and translated Dataset, Data Editor, and
+- [x] Preserve variable table mounting and selection-row synchronization.
+- [x] Preserve `data-i18n` attributes and translated Dataset, Data Editor, and
   Variables labels on locale rerender.
-- [ ] Preserve `showDatasetView`, `showDataEditorView`, `renderDocMeta`, stats,
+- [x] Preserve `showDatasetView`, `showDataEditorView`, `renderDocMeta`, stats,
   toolbar, and cache/store coordination outside Preact.
 
 ## Regression Coverage Required
@@ -257,12 +258,16 @@ Status: done.
 
 ### Slice 3: Dataset navigation view
 
+Status: done.
+
 - Render the indicator, Data Editor row, Variables row, and spacer through
   Preact.
 - Keep controller commands and sibling-panel coordination in `ariaTree.ts`.
 - Add locale, selection, expansion, and failure-path coverage.
 
 ### Slice 4: Full verification
+
+Status: not started.
 
 Run the complete application verification suite required by the renderer
 migration plan, including both Electron renderer smokes and the auxiliary
@@ -278,3 +283,11 @@ export, or persistence behavior changes.
   bridge.
 - Changing existing focus, accessibility, styling, or interaction semantics
   unless a separate demonstrated bug is approved.
+
+## Unplanned But Done
+
+- Dataset-state rerenders initially reused the codebook focus-restoration path
+  and could steal focus from the Documentation Metadata editor during locale
+  refresh. Codebook focus restoration is now requested only by codebook
+  keyboard/mouse navigation; dataset loading and selection rerenders do not
+  move focus. The real renderer locale/focus smoke covers the regression.
