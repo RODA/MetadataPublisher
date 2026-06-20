@@ -31,6 +31,7 @@ import {
   setRendererVariableMetadataCache,
 } from './variableCacheState';
 import { createLifecycleOwnerRegistry } from './lifecycleOwners';
+import { runOwnedMutation, runOwnedTask } from './ownedAsync';
 import {
   DocMetaAttributeSelect,
   DocMetaAttributeText,
@@ -189,23 +190,29 @@ export const renderDocMeta: RenderDocMeta = (elementName) => {
         const selectedPath = currentSelectedPath ? [...currentSelectedPath] : null;
         const selectedName = getDocSelectedElementName() || null;
         // Persist only UI helper state for Documentation.
-        void invokeTypedMain(IpcInvoke.updateVariableDocState, varName, { selectedPath, selectedName });
+        void runOwnedTask(
+          owner,
+          () => invokeTypedMain(IpcInvoke.updateVariableDocState, varName, { selectedPath, selectedName }),
+        );
       } catch {}
     }, delayMs);
   };
 
   const applyCmd = async (cmd: any) => {
     if (owner.signal.aborted || datasetSelectionKind !== 'variable' || !datasetSelectedVariable) return;
-    try {
-      const varName = String(datasetSelectedVariable);
-      const res = await applyVariableDocCommand(varName, cmd);
-      if (owner.signal.aborted) return res;
-      if (!res || typeof res !== 'object' || (res as any).ok !== true) {
+    const varName = String(datasetSelectedVariable);
+    let needsCategoryFragment = false;
+    const outcome = await runOwnedMutation(owner, {
+      execute: () => applyVariableDocCommand(varName, cmd),
+      isSuccess: (res) => !!res && typeof res === 'object' && res.ok === true,
+      reject: (res) => {
         const msg = (res as any)?.error || (res as any)?.reason || 'apply failed';
         try { coms.sendTo('main', 'showMessageBox', 'error', 'Update Failed', String(msg)); } catch {}
-        return res;
-      }
-      if (res?.ok) {
+      },
+      fail: () => {
+        try { coms.sendTo('main', 'showMessageBox', 'error', 'Update Failed', 'apply failed'); } catch {}
+      },
+      commit: (res) => {
         const op = String(cmd?.op ?? cmd?.fn ?? '').trim();
         const xpath = typeof cmd?.xpath === 'string' ? cmd.xpath : (typeof cmd?.path === 'string' ? cmd.path : '');
         const normXpath = String(xpath || '').trim().toLowerCase();
@@ -247,24 +254,17 @@ export const renderDocMeta: RenderDocMeta = (elementName) => {
             }
           } catch {}
         } else if (touchesCategories) {
-          // Avoid a full describe-variable reload (slow). Update labels-area directly from the updated <var> XML.
-          try {
-            const xmlFromApply = typeof (res as any)?.xml === 'string' ? String((res as any).xml) : '';
-            const xml = xmlFromApply || ((): string => '')();
-            let nextXml = xml;
-            if (!nextXml) {
-              const frag = await invokeTypedMain(IpcInvoke.variableXmlFragment, varName);
-              if (frag && typeof frag === 'object' && (frag as any).ok === true && typeof (frag as any).xml === 'string') {
-                nextXml = String((frag as any).xml);
-              }
-            }
-            if (nextXml) {
+          const nextXml = typeof (res as any)?.xml === 'string' ? String((res as any).xml) : '';
+          if (nextXml) {
+            try {
               const cats = extractVariableCategoriesFromVarXml(nextXml);
               if (isLabelsCurrentVariable(varName)) {
                 renderLabelsArea(varName, cats);
               }
-            }
           } catch {}
+          } else {
+            needsCategoryFragment = true;
+          }
         }
 
         // Avoid full doc tree rebuild for simple content edits; it resets scroll position.
@@ -272,9 +272,31 @@ export const renderDocMeta: RenderDocMeta = (elementName) => {
         if (op === 'addChildren' || op === 'removeChildren' || op === 'moveChild' || op === 'replaceChild') {
           try { coms.send('docVarChanged'); } catch {}
         }
+      },
+    });
+
+    if (outcome.status === 'committed' && needsCategoryFragment) {
+      const fragment = await runOwnedTask(
+        owner,
+        () => invokeTypedMain(IpcInvoke.variableXmlFragment, varName),
+      );
+      if (
+        fragment.status === 'completed' &&
+        fragment.value &&
+        typeof fragment.value === 'object' &&
+        (fragment.value as any).ok === true &&
+        typeof (fragment.value as any).xml === 'string'
+      ) {
+        try {
+          const cats = extractVariableCategoriesFromVarXml(String((fragment.value as any).xml));
+          if (isLabelsCurrentVariable(varName)) renderLabelsArea(varName, cats);
+        } catch {}
       }
-      return res;
-    } catch {}
+    }
+
+    return outcome.status === 'committed' || outcome.status === 'rejected'
+      ? outcome.value
+      : undefined;
   };
 
   const refreshSelectedTreeLabel = (node: any, path?: number[] | null) => {
@@ -349,6 +371,37 @@ export const renderDocMeta: RenderDocMeta = (elementName) => {
         n.mp.hasTextNode = false;
       }
     });
+    return true;
+  };
+
+  const applyAttributeValue = async (
+    node: any,
+    xpath: string,
+    attrName: string,
+    value: string,
+  ): Promise<boolean> => {
+    if (!node?.mp?.materialized) {
+      return ensureNodeMaterialized({ attrs: { [attrName]: value } });
+    }
+    if (!node.mp) node.mp = {};
+    const normalizedName = normalizeAttrName(attrName);
+    const flagKey = Object.keys(node.mp.attrs || {}).find(
+      (name) => normalizeAttrName(name) === normalizedName,
+    );
+    const valueKey = Object.keys(node.mp.attrValues || {}).find(
+      (name) => normalizeAttrName(name) === normalizedName,
+    );
+    const exists = Boolean((flagKey && node.mp.attrs[flagKey]) || valueKey);
+    const result = await applyCmd({
+      op: exists ? 'changeAttributes' : 'addAttributes',
+      xpath,
+      attrs: { [attrName]: value },
+    });
+    if (!result || typeof result !== 'object' || (result as any).ok !== true) return false;
+    if (!node.mp.attrs) node.mp.attrs = {};
+    if (!node.mp.attrValues) node.mp.attrValues = {};
+    node.mp.attrs[flagKey || attrName] = true;
+    node.mp.attrValues[valueKey || attrName] = value;
     return true;
   };
 
@@ -765,24 +818,7 @@ export const renderDocMeta: RenderDocMeta = (elementName) => {
           persistUiState();
           return;
         }
-        if (!node?.mp?.materialized) {
-          const ok = await ensureNodeMaterialized({ attrs: { [attrName]: v } });
-          if (ok && node) {
-            if (!node.mp) node.mp = { attrs: {} };
-            node.mp.materialized = true;
-            if (!node.mp.attrs) node.mp.attrs = {};
-            node.mp.attrs[attrName] = true;
-          }
-        } else {
-          if (!node.mp) node.mp = { attrs: {} };
-          if (!node.mp.attrs) node.mp.attrs = {};
-          if (node.mp.attrs[attrName]) {
-            void applyCmd({ op: 'changeAttributes', xpath: xp, attrs: { [attrName]: v } });
-          } else {
-            void applyCmd({ op: 'addAttributes', xpath: xp, attrs: { [attrName]: v } });
-            node.mp.attrs[attrName] = true;
-          }
-        }
+        await applyAttributeValue(node, xp, attrName, v);
         persistUiState();
       };
       group.grid.appendChild(label);
@@ -923,45 +959,31 @@ export const renderDocMeta: RenderDocMeta = (elementName) => {
         if (isVarRoot && normalizeAttrName(attrName) === normalizeAttrName('name') && xp.toLowerCase() === 'var') {
           if (datasetSelectionKind !== 'variable' || !datasetSelectedVariable) return;
           const current = String(datasetSelectedVariable);
-          try {
-            const res = await invokeTypedMain(IpcInvoke.updateVariableMeta, current, { name: v });
-            if (owner.signal.aborted) return;
-            if (!res || typeof res !== 'object' || (res as any).ok !== true) {
+          let nextName = v;
+          const rename = await runOwnedMutation(owner, {
+            execute: () => invokeTypedMain(IpcInvoke.updateVariableMeta, current, { name: v }),
+            isSuccess: (res) => !!res && typeof res === 'object' && (res as any).ok === true,
+            reject: (res) => {
               const msg = (res as any)?.error || (res as any)?.reason || 'apply failed';
               try { coms.sendTo('main', 'showMessageBox', 'error', 'Update Failed', String(msg)); } catch {}
-              return;
-            }
-            const nextName = typeof (res as any).name === 'string' ? String((res as any).name) : v;
-            // Refresh variables list + selection and rebuild Documentation from the new name.
-            try { await refreshVariableList(nextName); } catch {}
-            if (owner.signal.aborted) return;
+            },
+            fail: () => {
+              try { coms.sendTo('main', 'showMessageBox', 'error', 'Update Failed', 'apply failed'); } catch {}
+            },
+            commit: (res) => {
+              nextName = typeof (res as any).name === 'string' ? String((res as any).name) : v;
+            },
+          });
+          if (rename.status === 'committed') {
+            const refresh = await runOwnedTask(owner, () => refreshVariableList(nextName));
+            if (refresh.status !== 'completed') return;
             try { coms.send('docVarChanged'); } catch {}
-          } catch {
-            try { coms.sendTo('main', 'showMessageBox', 'error', 'Update Failed', 'apply failed'); } catch {}
           }
           persistUiState();
           return;
         }
 
-        if (!node?.mp?.materialized) {
-          const ok = await ensureNodeMaterialized({ attrs: { [attrName]: v } });
-          if (owner.signal.aborted) return;
-          if (ok && node) {
-            if (!node.mp) node.mp = { attrs: {} };
-            node.mp.materialized = true;
-            if (!node.mp.attrs) node.mp.attrs = {};
-            node.mp.attrs[attrName] = true;
-          }
-        } else {
-          if (!node.mp) node.mp = { attrs: {} };
-          if (!node.mp.attrs) node.mp.attrs = {};
-          if (node.mp.attrs[attrName]) {
-            void applyCmd({ op: 'changeAttributes', xpath: xp, attrs: { [attrName]: v } });
-          } else {
-            void applyCmd({ op: 'addAttributes', xpath: xp, attrs: { [attrName]: v } });
-            node.mp.attrs[attrName] = true;
-          }
-        }
+        await applyAttributeValue(node, xp, attrName, v);
         persistUiState();
       })();
     };
@@ -1021,6 +1043,9 @@ export const renderDocMeta: RenderDocMeta = (elementName) => {
           }
           setAttrFieldVisible(attr.name, true);
         } else {
+          const previousState = docState.attrs[attr.name]
+            ? { ...docState.attrs[attr.name] }
+            : null;
           setAttrFieldVisible(attr.name, false);
 
           try {
@@ -1038,8 +1063,17 @@ export const renderDocMeta: RenderDocMeta = (elementName) => {
               if (presentInFlags || presentInValues) {
                 void (async () => {
                   const result = await applyCmd({ op: 'removeAttributes', xpath: xp, attrs: [attr.name] });
-                  if (owner.signal.aborted) return;
-                  if (!result || typeof result !== 'object' || (result as any).ok !== true) return;
+                  if (!result || typeof result !== 'object' || (result as any).ok !== true) {
+                    if (owner.signal.aborted) return;
+                    attrOn = true;
+                    docState.attrs[attr.name] = previousState || {
+                      enabled: true,
+                      value: resolveAttributeDefault(attr),
+                    };
+                    setAttrFieldVisible(attr.name, true);
+                    renderAttrToggle();
+                    return;
+                  }
                   for (const name of Object.keys(node?.mp?.attrs || {})) {
                     if (normalizeAttrName(name) === normalizedName) node.mp.attrs[name] = false;
                   }
@@ -1115,8 +1149,20 @@ export const renderDocMeta: RenderDocMeta = (elementName) => {
         const loc = getDocLocationByPath(getCurrentDocTreeRoot(), getDocSelectedPath());
         const node: any = loc?.node;
         if (!next && node?.mp?.content) {
-          void applyCmd({ op: 'removeContent', xpath: xp });
-          node.mp.content = false;
+          void (async () => {
+            const result = await applyCmd({ op: 'removeContent', xpath: xp });
+            if (!result || typeof result !== 'object' || (result as any).ok !== true) {
+              if (owner.signal.aborted) return;
+              hasContent = true;
+              docState.hasContent = true;
+              varBucket[metaKey] = docState;
+              renderTopContent();
+              renderContentToggle();
+              return;
+            }
+            node.mp.content = false;
+            node.mp.hasTextNode = false;
+          })();
         }
       }
     } catch {}

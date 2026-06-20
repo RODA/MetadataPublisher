@@ -313,7 +313,7 @@ const main = async () => {
     })()`, true);
     await waitFor(
         win,
-        `document.querySelector('#docMetaTop [data-doc-meta-attribute-view="preact"][data-attr-name="type"]')?.value === 'numeric'`,
+        `document.querySelector('#docMetaTop [data-doc-meta-attribute-view="preact"][data-attr-name="type"]')?.value === 'character'`,
         'failed Preact documentation attribute rollback'
     );
     docCommandFailureMode = false;
