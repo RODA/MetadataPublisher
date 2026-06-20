@@ -22,11 +22,12 @@ export const createCodebookBackendActions = (deps: CodebookBackendActionsDeps) =
         return metadataRBackend.listVariableMetadata(backend, deps.reloadLoadedDataset);
     };
 
-    const getVariableMetadataBatch: Types.GetVariableMetadataBatch = (backend, names) => {
+    const getVariableMetadataBatch: Types.GetVariableMetadataBatch = (backend, names, opts) => {
         return metadataRBackend.getVariableMetadataBatch(
             backend,
             names,
-            deps.reloadLoadedDataset
+            deps.reloadLoadedDataset,
+            opts
         );
     };
 

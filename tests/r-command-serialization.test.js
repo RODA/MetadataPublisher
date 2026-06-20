@@ -167,31 +167,37 @@ test('metadata runtime falls back to legacy expression for old backends', async 
 });
 
 test('metadata batch normalization preserves an absent possible-weight signal', async () => {
+    const calls = [];
     const backend = {
         mode: 'nativer',
         ensureReady: async () => 'ready',
-        runMetadataCommand: async () => ({
-            ok: true,
-            result: {
-                vars: [
-                    { name: 'unknown' },
-                    { name: 'rejected', possible_weight: false },
-                    { name: 'accepted', possible_weight: true },
-                ],
-            },
-        }),
+        runMetadataCommand: async (request, opts) => {
+            calls.push({ request, opts });
+            return {
+                ok: true,
+                result: {
+                    vars: [
+                        { name: 'unknown' },
+                        { name: 'rejected', possible_weight: false },
+                        { name: 'accepted', possible_weight: true },
+                    ],
+                },
+            };
+        },
         run: async () => assert.fail('typed metadata command should be used'),
     };
 
     const rows = await getVariableMetadataBatch(
         backend,
         ['unknown', 'rejected', 'accepted'],
-        async () => assert.fail('dataset reload should not run')
+        async () => assert.fail('dataset reload should not run'),
+        { priority: 'background' }
     );
 
     assert.equal(rows[0].possible_weight, undefined);
     assert.equal(rows[1].possible_weight, false);
     assert.equal(rows[2].possible_weight, true);
+    assert.deepEqual(calls[0].opts, { returnValue: undefined, priority: 'background' });
 });
 
 test('serializes variable signal batch update as one escaped JSON payload', async () => {

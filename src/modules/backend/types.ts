@@ -15,6 +15,7 @@ export type BackendRunResult = {
 
 export type BackendRunOptions = {
     returnValue?: boolean;
+    priority?: 'foreground' | 'normal' | 'background';
 };
 
 export type BackendBinaryResult =

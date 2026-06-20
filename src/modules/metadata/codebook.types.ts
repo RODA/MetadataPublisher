@@ -1,5 +1,5 @@
 import { DDIBundle, JsonValue } from "./dditree.types";
-import type { Backend } from '../backend';
+import type { Backend, BackendRunOptions } from '../backend';
 
 export type ElementAttribute = {
     name: string;
@@ -113,7 +113,11 @@ export type ReloadLoadedDatasetResult =
     | { ok: false; reason: ReloadLoadedDatasetFailureReason; error: string };
 export type ListVariableNames = (backend: Backend) => Promise<string[]>;
 export type ListVariableMetadata = (backend: Backend) => Promise<unknown[]>;
-export type GetVariableMetadataBatch = (backend: Backend, names: string[]) => Promise<unknown[]>;
+export type GetVariableMetadataBatch = (
+    backend: Backend,
+    names: string[],
+    opts?: Pick<BackendRunOptions, 'priority'>
+) => Promise<unknown[]>;
 export type GetVariableMetadataOne = (backend: Backend, name: string) => Promise<unknown | null>;
 export type DescribeVariable = (backend: Backend, name: string, weightVariableName?: string) => Promise<unknown | null>;
 export type DescribeVariableStats = (backend: Backend, name: string, weightVariableName?: string) => Promise<unknown | null>;
