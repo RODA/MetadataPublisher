@@ -220,6 +220,7 @@ export const createCodebookActions = (deps: CodebookActionsDeps) => {
         reconnectBackend: runtimeActions.reconnectBackend,
         runMetadataCommandOrRecoverLoadedDataset: runtimeActions.runMetadataCommandOrRecoverLoadedDataset,
         runOrRecoverLoadedDataset: runtimeActions.runOrRecoverLoadedDataset,
+        abortBackgroundIndex: backgroundVarIndex.abort,
         scheduleXmlIndex: backgroundVarIndex.schedule,
         broadcastMonolang: sessionActions.broadcastMonolang,
         timingLog,
