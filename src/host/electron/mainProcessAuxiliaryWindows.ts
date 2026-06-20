@@ -31,22 +31,6 @@ export const createAuxiliaryWindowManager = (
     let pickerWindow: BrowserWindow | null = null;
     let aboutWindow: BrowserWindow | null = null;
     let pendingPickerOptions: any = null;
-    let pickerCoversMain = false;
-
-    const coverMainWindow = (): void => {
-        if (pickerCoversMain) return;
-        const mainWindow = options.getMainWindow();
-        if (!mainWindow || mainWindow.isDestroyed()) return;
-        options.safeSend(mainWindow, 'addCover');
-        pickerCoversMain = true;
-    };
-
-    const releaseMainWindow = (): void => {
-        if (!pickerCoversMain) return;
-        const mainWindow = options.getMainWindow();
-        options.safeSend(mainWindow, 'removeCover');
-        pickerCoversMain = false;
-    };
 
     const restoreMainWindowFocus = (): void => {
         const mainWindow = options.getMainWindow();
@@ -60,12 +44,6 @@ export const createAuxiliaryWindowManager = (
     const createPickerWindow = (): void => {
         const mainWindow = options.getMainWindow();
         if (pickerWindow && !pickerWindow.isDestroyed()) {
-            try {
-                coverMainWindow();
-            } catch (error) {
-                log.warn('failed to cover main window while refocusing picker', { error });
-            }
-
             if (pendingPickerOptions) {
                 try { pickerWindow.webContents.send(IpcEvent.pickerOptions, pendingPickerOptions); } catch (error) {
                     log.warn('failed to update existing picker options', { error });
@@ -74,7 +52,6 @@ export const createAuxiliaryWindowManager = (
             }
 
             pickerWindow.show();
-            pickerWindow.focus();
             return;
         }
 
@@ -84,7 +61,7 @@ export const createAuxiliaryWindowManager = (
             minWidth: 720,
             minHeight: 640,
             center: true,
-            parent: mainWindow ?? undefined,
+            parent: process.platform === 'darwin' ? undefined : mainWindow ?? undefined,
             modal: false,
             show: false,
             webPreferences: {
@@ -103,14 +80,10 @@ export const createAuxiliaryWindowManager = (
             }
         }
 
-        pickerWindow.once('close', releaseMainWindow);
         pickerWindow.on('closed', () => {
-            releaseMainWindow();
             pickerWindow = null;
             restoreMainWindowFocus();
         });
-
-        coverMainWindow();
 
         void pickerWindow.loadFile(path.join(options.hostDirname, '../src/pages/picker.html')).catch((error) => {
             log.error('failed to load picker window', { error });
@@ -126,11 +99,10 @@ export const createAuxiliaryWindowManager = (
 
             if (pickerWindow && !pickerWindow.isDestroyed()) {
                 pickerWindow.show();
-                pickerWindow.focus();
             }
         });
 
-        if (options.development) {
+        if (options.development && process.env.MP_PICKER_DEVTOOLS === '1') {
             pickerWindow.webContents.openDevTools({ mode: 'detach', activate: false });
         }
 
