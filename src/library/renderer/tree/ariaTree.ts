@@ -39,6 +39,7 @@ import {
 import { loadVariableDetails } from '../stats';
 import { updateDocAddButtons } from './toolbar';
 import { createLifecycleOwnerRegistry } from '../lifecycleOwners';
+import { runOwnedMutation, runOwnedTask } from '../ownedAsync';
 import type { DatasetTreeUiState, TreeNode, TreeUiSnapshot, VariableMeta } from './tree.types';
 
 // Preserve expand/selection state across remounts
@@ -384,10 +385,12 @@ export function mountAriaTree(
       const refreshVariableList = async (selectedName?: string) => {
         const bodyElBefore = document.querySelector('.vars-table__body') as HTMLElement | null;
         const prevScrollTop = bodyElBefore?.scrollTop ?? 0;
-        try {
-          const metaPayload: unknown = await invokeTypedMain(IpcInvoke.variableMetadata);
-          if (tableOwner.signal.aborted) return;
-          const variables = normalizeVariableMetadata(metaPayload);
+        const metadata = await runOwnedTask(
+          tableOwner,
+          () => invokeTypedMain(IpcInvoke.variableMetadata),
+        );
+        if (metadata.status === 'completed') {
+          const variables = normalizeVariableMetadata(metadata.value);
           if (variables.length) {
             updateVariableCache(variables);
             renderVariableTable(variables);
@@ -403,8 +406,8 @@ export function mountAriaTree(
               void loadVariableDetails(selectedName, { statsOnly: true });
             }
           }
-        } catch (error) {
-          const message = error instanceof Error ? error.message : String(error);
+        } else if (metadata.status === 'failed') {
+          const message = metadata.error instanceof Error ? metadata.error.message : String(metadata.error);
           try { coms.sendTo('main', 'showMessageBox', 'error', 'Variable Metadata Failed', message); } catch {}
         }
       };
@@ -600,19 +603,24 @@ export function mountAriaTree(
         body.appendChild(row);
 
         const applyVarPatch = async (currentName: string, patch: Record<string, unknown>) => {
-          try {
-            const res = await invokeTypedMain(IpcInvoke.updateVariableMeta, currentName, patch);
-            if (!res || typeof res !== 'object' || (res as any).ok !== true) {
+          let nextName = currentName;
+          const outcome = await runOwnedMutation(tableOwner, {
+            execute: () => invokeTypedMain(IpcInvoke.updateVariableMeta, currentName, patch),
+            isSuccess: (res) => !!res && typeof res === 'object' && (res as any).ok === true,
+            reject: (res) => {
               const msg = (res as any)?.error || (res as any)?.reason || 'apply failed';
               try { coms.sendTo('main', 'showMessageBox', 'error', 'Update Failed', String(msg)); } catch {}
-              return { ok: false as const };
-            }
-            const nextName = typeof (res as any).name === 'string' ? String((res as any).name) : currentName;
-            return { ok: true as const, name: nextName };
-          } catch {
-            try { coms.sendTo('main', 'showMessageBox', 'error', 'Update Failed', 'apply failed'); } catch {}
-            return { ok: false as const };
-          }
+            },
+            fail: () => {
+              try { coms.sendTo('main', 'showMessageBox', 'error', 'Update Failed', 'apply failed'); } catch {}
+            },
+            commit: (res) => {
+              nextName = typeof (res as any).name === 'string' ? String((res as any).name) : currentName;
+            },
+          });
+          return outcome.status === 'committed'
+            ? { ok: true as const, name: nextName, stale: false }
+            : { ok: false as const, stale: outcome.status === 'stale' };
         };
 
         // Wire variable metadata edits -> backend updates
@@ -652,6 +660,7 @@ export function mountAriaTree(
               commitInFlight = true;
               try {
                 const r = await applyVarPatch(originalName, { label: next });
+                if (r.stale) return;
                 if (!r.ok) {
                   labelInput.value = prev;
                   labelInput.title = prev || '';
@@ -685,6 +694,7 @@ export function mountAriaTree(
               commitInFlight = true;
               try {
                 const r = await applyVarPatch(originalName, { type: next });
+                if (r.stale) return;
                 if (!r.ok) {
                   typeSelect.value = prev;
                   syncDecimalsDisabled();
@@ -715,6 +725,7 @@ export function mountAriaTree(
               commitInFlight = true;
               try {
                 const r = await applyVarPatch(originalName, { measure: next });
+                if (r.stale) return;
                 if (!r.ok) {
                   measureSelect.value = prev;
                   try { coms.send('docPatchVarNature', { varName: originalName, nature: prev }); } catch {}
@@ -787,6 +798,7 @@ export function mountAriaTree(
               commitInFlight = true;
               try {
                 const r = await applyVarPatch(originalName, patch);
+                if (r.stale) return;
                 if (!r.ok) {
                   input.value = prev;
                   const eventName = key === 'width' ? 'docPatchVarWidth' : 'docPatchVarDcml';
@@ -846,6 +858,7 @@ export function mountAriaTree(
               commitInFlight = true;
               try {
                 const r = await applyVarPatch(originalName, { name: next });
+                if (r.stale) return;
                 if (!r.ok) {
                   nameInput.value = prev;
                   try { coms.send('docPatchVarName', { varName: originalName, name: prev }); } catch {}
@@ -1069,19 +1082,20 @@ export function mountAriaTree(
         .map((name) => metaByName.get(name))
         .filter((meta): meta is VariableMeta => !!meta);
       if (reordered.length === varsOrder.length) {
-        try {
-          const result = await invokeTypedMain(IpcInvoke.variableOrderSet, reordered.map((x) => x.name));
-          if (tableOwner.signal.aborted) return;
-          if (!result?.ok) {
+        const outcome = await runOwnedMutation(tableOwner, {
+          execute: () => invokeTypedMain(IpcInvoke.variableOrderSet, reordered.map((x) => x.name)),
+          isSuccess: (result) => result?.ok === true,
+          reject: (result) => {
             renderVariableTable(previousOrder);
             try { coms.sendTo('main', 'showMessageBox', 'error', 'Reorder Failed', String(result?.error ?? result?.reason ?? 'apply failed')); } catch {}
-            return;
-          }
-        } catch {
-          renderVariableTable(previousOrder);
-          try { coms.sendTo('main', 'showMessageBox', 'error', 'Reorder Failed', 'apply failed'); } catch {}
-          return;
-        }
+          },
+          fail: () => {
+            renderVariableTable(previousOrder);
+            try { coms.sendTo('main', 'showMessageBox', 'error', 'Reorder Failed', 'apply failed'); } catch {}
+          },
+          commit: () => {},
+        });
+        if (outcome.status !== 'committed') return;
         varsOrder = reordered;
         updateVariableCache(reordered);
         persistTreeState();
