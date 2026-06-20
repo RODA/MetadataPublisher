@@ -1,3 +1,28 @@
+import { invokeTypedMain, sendMain } from '../../../transport/appClient';
+import { IpcInvoke, IpcSend } from '../../../transport/ipcRoutes';
+import { h } from 'preact';
+import { i18n } from '../../../i18n';
+import { setRefreshVariableListHandler } from '../variableListRefresh';
+import {
+  getRendererDatasetSelectedVariable,
+  getRendererDatasetSelectionKind,
+  setLastRendererDatasetSelectedVariable,
+  setRendererDatasetSelectedVariable,
+  setRendererDatasetSelectionKind,
+} from '../datasetSelectionState';
+import { shouldSuppressCommit } from '../commitControlState';
+import { setRendererVariableMetadataCache } from '../variableCacheState';
+import {
+  getRendererWeightVariableName,
+  setRendererWeightVariableName,
+} from '../weightVariableState';
+import { runOwnedMutation, runOwnedTask } from '../ownedAsync';
+import type { LifecycleOwner } from '../lifecycleOwners';
+import {
+  mountVariableTableView,
+  VariablePatch,
+  VariableTableView,
+} from './variableTableView';
 import type { VariableColumn, VariableOption } from './variableTableView';
 import type { VariableMeta } from './tree.types';
 
@@ -164,4 +189,404 @@ export const normalizeVariableMetadata = (payload: unknown): VariableMeta[] => {
   }
 
   return [];
+};
+
+type DatasetSelectionKind = 'editor' | 'variable' | null;
+
+export type VariableTableController = {
+  renderVariableTable: (vars: VariableMeta[]) => void;
+};
+
+export type CreateVariableTableControllerOptions = {
+  ownerKey: string;
+  beginOwner: (key: string) => LifecycleOwner;
+  variableAreaEl: HTMLElement | null;
+  columns: readonly VariableColumn[];
+  columnWidths: number[];
+  persistColumnWidths: () => void;
+  getDatasetSelectionKind: () => DatasetSelectionKind;
+  setDatasetSelectionKind: (kind: DatasetSelectionKind) => void;
+  getDatasetSelectedVariable: () => string | null;
+  setDatasetSelectedVariable: (name: string | null) => void;
+  getCachedVariableMetadata: () => VariableMeta[] | null;
+  updateVariableCache: (variables: VariableMeta[]) => void;
+  persistTreeState: () => void;
+  showDatasetView: () => void;
+  ensureDocLayout: () => void;
+  isDocTabActive: () => boolean;
+  updateDocAddButtons: () => void;
+  getCurrentStatsVariable: () => string | null;
+  loadVariableDetails: (name: string, options?: { statsOnly?: boolean }) => unknown;
+};
+
+export const createVariableTableController = ({
+  ownerKey,
+  beginOwner,
+  variableAreaEl,
+  columns,
+  columnWidths,
+  persistColumnWidths,
+  getDatasetSelectionKind,
+  setDatasetSelectionKind,
+  getDatasetSelectedVariable,
+  setDatasetSelectedVariable,
+  getCachedVariableMetadata,
+  updateVariableCache,
+  persistTreeState,
+  showDatasetView,
+  ensureDocLayout,
+  isDocTabActive,
+  updateDocAddButtons,
+  getCurrentStatsVariable,
+  loadVariableDetails,
+}: CreateVariableTableControllerOptions): VariableTableController => {
+  const renderVariableTable = (vars: VariableMeta[]) => {
+    const tableOwner = beginOwner(`${ownerKey}:variable-table`);
+    if (!variableAreaEl) return;
+    const ownedTimers = new Set<ReturnType<typeof setTimeout>>();
+    const scheduleOwnedTimeout = (callback: () => void, delay: number) => {
+      const timer = setTimeout(() => {
+        ownedTimers.delete(timer);
+        if (!tableOwner.signal.aborted) callback();
+      }, delay);
+      ownedTimers.add(timer);
+      return timer;
+    };
+    tableOwner.onDispose(() => {
+      for (const timer of ownedTimers) clearTimeout(timer);
+      ownedTimers.clear();
+    });
+
+    let varsOrder: VariableMeta[] = [...vars];
+    let visibleProbeTimer: ReturnType<typeof setTimeout> | null = null;
+    let visibleProbeInFlight = false;
+    let pauseVisibleProbeUntil = 0;
+    const visibleProbeBatchSize = 20;
+    const attemptedOneShot = new Set<string>();
+    const inFlightOneShot = new Set<string>();
+    const visibleProbeRetries = new Map<string, number>();
+    const maxVisibleProbeRetries = 3;
+
+    variableAreaEl.innerHTML = '';
+    variableAreaEl.classList.add('variables-table-area');
+
+    const typeOptions = buildVariableTypeOptions((key) => i18n.t(key));
+    const measureOptions = buildVariableMeasureOptions((key) => i18n.t(key));
+
+    const refreshVariableList = async (selectedName?: string) => {
+      const bodyElBefore = document.querySelector('.vars-table__body') as HTMLElement | null;
+      const prevScrollTop = bodyElBefore?.scrollTop ?? 0;
+      const metadata = await runOwnedTask(
+        tableOwner,
+        () => invokeTypedMain(IpcInvoke.variableMetadata),
+      );
+      if (metadata.status === 'completed') {
+        const variables = normalizeVariableMetadata(metadata.value);
+        if (variables.length) {
+          updateVariableCache(variables);
+          renderVariableTable(variables);
+          const bodyElAfter = document.querySelector('.vars-table__body') as HTMLElement | null;
+          if (bodyElAfter) bodyElAfter.scrollTop = prevScrollTop;
+          if (selectedName) {
+            setDatasetSelectionKind('variable');
+            setDatasetSelectedVariable(selectedName);
+            setRendererDatasetSelectionKind('variable');
+            setRendererDatasetSelectedVariable(selectedName);
+            setLastRendererDatasetSelectedVariable(selectedName);
+            persistTreeState();
+            void loadVariableDetails(selectedName, { statsOnly: true });
+          }
+        }
+      } else if (metadata.status === 'failed') {
+        const message = metadata.error instanceof Error ? metadata.error.message : String(metadata.error);
+        try { sendMain(IpcSend.sendTo, 'main', 'showMessageBox', 'error', 'Variable Metadata Failed', message); } catch {}
+      }
+    };
+
+    setRefreshVariableListHandler(refreshVariableList);
+    tableOwner.onDispose(() => setRefreshVariableListHandler(null));
+
+    const patchDocField = (name: string, field: 'name' | 'label' | 'type' | 'width' | 'decimals', value: string) => {
+      try {
+        if (!isDocTabActive()) return;
+        if (getRendererDatasetSelectionKind() !== 'variable' || getRendererDatasetSelectedVariable() !== name) return;
+        const route = field === 'name'
+          ? 'docPatchVarName'
+          : field === 'label'
+            ? 'docPatchVarLabel'
+            : field === 'type'
+              ? 'docPatchVarType'
+              : field === 'width'
+                ? 'docPatchVarWidth'
+                : 'docPatchVarDcml';
+        const key = field === 'decimals' ? 'dcml' : field;
+        scheduleOwnedTimeout(() => {
+          try { sendMain(IpcSend.sendTo, 'all', route, { varName: name, [key]: value }); } catch {}
+        }, 40);
+      } catch {}
+    };
+
+    const applyVarPatch = async (currentName: string, patch: Record<string, unknown>) => {
+      let nextName = currentName;
+      const outcome = await runOwnedMutation(tableOwner, {
+        execute: () => invokeTypedMain(IpcInvoke.updateVariableMeta, currentName, patch),
+        isSuccess: (res) => !!res && typeof res === 'object' && (res as any).ok === true,
+        reject: (res) => {
+          const msg = (res as any)?.error || (res as any)?.reason || 'apply failed';
+          try { sendMain(IpcSend.sendTo, 'main', 'showMessageBox', 'error', 'Update Failed', String(msg)); } catch {}
+        },
+        fail: () => {
+          try { sendMain(IpcSend.sendTo, 'main', 'showMessageBox', 'error', 'Update Failed', 'apply failed'); } catch {}
+        },
+        commit: (res) => {
+          nextName = typeof (res as any).name === 'string' ? String((res as any).name) : currentName;
+        },
+      });
+      return outcome.status === 'committed'
+        ? { ok: true as const, name: nextName, stale: false }
+        : { ok: false as const, stale: outcome.status === 'stale' };
+    };
+
+    const selectVariable = (name: string) => {
+      if (getDatasetSelectionKind() === 'variable' && getDatasetSelectedVariable() === name) return;
+      setDatasetSelectionKind('variable');
+      setDatasetSelectedVariable(name);
+      setRendererDatasetSelectionKind('variable');
+      setRendererDatasetSelectedVariable(name);
+      setLastRendererDatasetSelectedVariable(name);
+      persistTreeState();
+      showDatasetView();
+      void loadVariableDetails(name);
+      if (isDocTabActive()) {
+        ensureDocLayout();
+        sendMain(IpcSend.sendTo, 'all', 'docVarChanged');
+      }
+      updateDocAddButtons();
+    };
+
+    const toggleWeight = (name: string) => {
+      const currentWeightVariableName = getRendererWeightVariableName();
+      const newState = currentWeightVariableName !== name;
+      setRendererWeightVariableName(newState ? name : null);
+      const currentStatsVar = getCurrentStatsVariable();
+      if (currentStatsVar) void loadVariableDetails(currentStatsVar, { statsOnly: true });
+    };
+
+    const updateCachedVariable = (originalName: string, nextName: string, patch: Record<string, unknown>) => {
+      const cachedVariableMetadata = getCachedVariableMetadata();
+      if (!cachedVariableMetadata) return;
+      const idx = cachedVariableMetadata.findIndex((x) => x.name === nextName || x.name === originalName);
+      if (idx < 0) return;
+      cachedVariableMetadata[idx] = {
+        ...cachedVariableMetadata[idx],
+        ...patch,
+        name: nextName,
+      } as VariableMeta;
+      setRendererVariableMetadataCache([...cachedVariableMetadata]);
+    };
+
+    const patchVariable = async ({ name, field, value, previousValue }: VariablePatch) => {
+      if (tableOwner.signal.aborted || shouldSuppressCommit()) return;
+      const patch: Record<string, unknown> = {};
+      patch[field] = field === 'width' || field === 'decimals'
+        ? (value === '' ? '' : Number(value))
+        : value;
+      const result = await applyVarPatch(name, patch);
+      if (result.stale) return;
+      if (!result.ok) {
+        if (field === 'width') patchDocField(name, 'width', previousValue);
+        if (field === 'decimals') patchDocField(name, 'decimals', previousValue);
+        if (field === 'name') patchDocField(name, 'name', previousValue);
+        if (field === 'label') patchDocField(name, 'label', previousValue);
+        if (field === 'type') patchDocField(name, 'type', previousValue);
+        renderVariableTable(varsOrder);
+        return;
+      }
+
+      const nextName = result.name || name;
+      if (field === 'name') {
+        if (getRendererWeightVariableName() === name) setRendererWeightVariableName(nextName);
+        void refreshVariableList(nextName);
+        return;
+      }
+
+      const normalizedPatch: Record<string, unknown> = { ...patch };
+      if (field === 'width' || field === 'decimals') {
+        normalizedPatch[field] = value === '' ? null : Number(value);
+      }
+      updateCachedVariable(name, nextName, normalizedPatch);
+    };
+
+    const onVisibleProbe = (body: HTMLElement) => {
+      if (visibleProbeTimer) clearTimeout(visibleProbeTimer);
+      visibleProbeTimer = scheduleOwnedTimeout(() => { void probeVisibleRows(body); }, 90);
+    };
+
+    const patchRowFromMeta = (row: HTMLElement, meta: VariableMeta) => {
+      if (typeof meta.name === 'string' && meta.name) row.dataset.varName = meta.name;
+      if (typeof meta.possible_weight === 'boolean') row.dataset.possibleWeightHydrated = 'true';
+      const current = varsOrder.findIndex((item) => item.name === row.dataset.varName || item.name === meta.name);
+      if (current >= 0) varsOrder[current] = { ...varsOrder[current], ...meta };
+    };
+
+    const isVisibleRowIncomplete = (row: HTMLElement): boolean => {
+      if (row.dataset.possibleWeightHydrated !== 'true') return true;
+      const typeSel = row.querySelector('.vars-table__cell[data-column="type"] select') as HTMLSelectElement | null;
+      if (!typeSel) return true;
+      const t = String(typeSel.value ?? '').trim();
+      if (!t) return true;
+      const isString = t.toLowerCase() === 'string';
+      const width = String((row.querySelector('.vars-table__cell[data-column="width"] input') as HTMLInputElement | null)?.value ?? '').trim();
+      const decimals = String((row.querySelector('.vars-table__cell[data-column="decimals"] input') as HTMLInputElement | null)?.value ?? '').trim();
+      if (!width) return true;
+      if (!isString && !decimals) return true;
+      return false;
+    };
+
+    const probeVisibleRows = async (body: HTMLElement) => {
+      if (tableOwner.signal.aborted || visibleProbeInFlight) return;
+      if (Date.now() < pauseVisibleProbeUntil) {
+        scheduleOwnedTimeout(() => { void probeVisibleRows(body); }, Math.max(40, pauseVisibleProbeUntil - Date.now()));
+        return;
+      }
+      const viewportTop = body.scrollTop;
+      const viewportBottom = viewportTop + body.clientHeight;
+      const viewportGeometryAvailable = body.clientHeight > 0;
+      const rows = Array.from(body.querySelectorAll<HTMLElement>('.vars-table__row'));
+      const setRowMetadataState = (row: HTMLElement, name: string, state?: string, title?: string) => {
+        if (state) row.dataset.metadataState = state;
+        else delete row.dataset.metadataState;
+        if (title) row.title = title;
+        else row.removeAttribute('title');
+        try {
+          body.dispatchEvent(new CustomEvent('variable-metadata-state', {
+            detail: { name, state, title },
+          }));
+        } catch {}
+      };
+      const targets: Array<{ row: HTMLElement; name: string }> = [];
+      for (const row of rows) {
+        const top = row.offsetTop;
+        const bottom = top + row.offsetHeight;
+        const visible = !viewportGeometryAvailable || (bottom > viewportTop && top < viewportBottom);
+        if (!visible) continue;
+        const name = String(row.dataset.varName ?? '').trim();
+        if (!name) continue;
+        const retries = visibleProbeRetries.get(name) ?? 0;
+        if (isVisibleRowIncomplete(row) && retries < maxVisibleProbeRetries && !attemptedOneShot.has(name) && !inFlightOneShot.has(name)) {
+          targets.push({ row, name });
+        }
+      }
+      if (!targets.length) return;
+      visibleProbeInFlight = true;
+      let processed = 0;
+      let shouldRetry = false;
+      try {
+        const batch = targets.slice(0, visibleProbeBatchSize);
+        for (const { name } of batch) inFlightOneShot.add(name);
+        try {
+          const names = batch.map((x) => x.name);
+          const rowsPayload: unknown = await invokeTypedMain(IpcInvoke.variableMetaBatch, names);
+          if (tableOwner.signal.aborted) return;
+          const normalized = normalizeVariableMetadata(rowsPayload);
+          const byName = new Map<string, VariableMeta>();
+          normalized.forEach((m) => byName.set(String(m.name || ''), m));
+          for (const { row, name } of batch) {
+            const meta = byName.get(name);
+            if (!meta) {
+              const retries = (visibleProbeRetries.get(name) ?? 0) + 1;
+              visibleProbeRetries.set(name, retries);
+              shouldRetry = shouldRetry || retries < maxVisibleProbeRetries;
+              if (retries >= maxVisibleProbeRetries) {
+                setRowMetadataState(row, name, 'error', 'Variable metadata could not be loaded.');
+              }
+              continue;
+            }
+            patchRowFromMeta(row, meta);
+            visibleProbeRetries.delete(name);
+            setRowMetadataState(row, name);
+            const cachedVariableMetadata = getCachedVariableMetadata();
+            if (cachedVariableMetadata) {
+              const idx = cachedVariableMetadata.findIndex((x) => x.name === name);
+              if (idx >= 0) cachedVariableMetadata[idx] = { ...cachedVariableMetadata[idx], ...meta };
+            }
+            processed += 1;
+            attemptedOneShot.add(name);
+          }
+          const cachedVariableMetadata = getCachedVariableMetadata();
+          if (cachedVariableMetadata) setRendererVariableMetadataCache([...cachedVariableMetadata]);
+        } catch {
+          for (const { row, name } of batch) {
+            visibleProbeRetries.set(name, maxVisibleProbeRetries);
+            setRowMetadataState(row, name, 'error', 'Variable metadata could not be loaded.');
+          }
+        } finally {
+          for (const { name } of batch) inFlightOneShot.delete(name);
+        }
+      } finally {
+        visibleProbeInFlight = false;
+        if (processed > 0 || shouldRetry) {
+          scheduleOwnedTimeout(() => { void probeVisibleRows(body); }, shouldRetry ? 250 : 40);
+        }
+      }
+    };
+
+    const reorderVariables = async (orderedNames: string[]) => {
+      if (tableOwner.signal.aborted) return;
+      const previousOrder = [...varsOrder];
+      const metaByName = new Map<string, VariableMeta>(varsOrder.map((item) => [item.name, item]));
+      const reordered = orderedNames
+        .map((name) => metaByName.get(name))
+        .filter((meta): meta is VariableMeta => !!meta);
+      if (reordered.length !== varsOrder.length) return;
+      const outcome = await runOwnedMutation(tableOwner, {
+        execute: () => invokeTypedMain(IpcInvoke.variableOrderSet, reordered.map((x) => x.name)),
+        isSuccess: (result) => result?.ok === true,
+        reject: (result) => {
+          renderVariableTable(previousOrder);
+          try { sendMain(IpcSend.sendTo, 'main', 'showMessageBox', 'error', 'Reorder Failed', String(result?.error ?? result?.reason ?? 'apply failed')); } catch {}
+        },
+        fail: () => {
+          renderVariableTable(previousOrder);
+          try { sendMain(IpcSend.sendTo, 'main', 'showMessageBox', 'error', 'Reorder Failed', 'apply failed'); } catch {}
+        },
+        commit: () => {},
+      });
+      if (outcome.status !== 'committed') return;
+      varsOrder = reordered;
+      updateVariableCache(reordered);
+      persistTreeState();
+    };
+
+    mountVariableTableView(
+      tableOwner,
+      variableAreaEl,
+      h(VariableTableView, {
+        variables: vars,
+        columns,
+        columnWidths,
+        selectedVariable: getDatasetSelectionKind() === 'variable' ? getDatasetSelectedVariable() : null,
+        weightVariable: getRendererWeightVariableName(),
+        typeOptions,
+        measureOptions,
+        text: { empty: i18n.t('page.variables.none') || 'No variables available.' },
+        onColumnResize: (index, width) => { columnWidths[index] = width; },
+        onColumnResizeEnd: persistColumnWidths,
+        onSelectVariable: selectVariable,
+        onPatchVariable: patchVariable,
+        onDraftVariable: (name, field, value) => {
+          if (field === 'measure') return;
+          if (field === 'type' || field === 'width' || field === 'decimals' || field === 'name' || field === 'label') {
+            patchDocField(name, field, value);
+          }
+        },
+        onToggleWeight: toggleWeight,
+        onVisibleProbe,
+        onPauseVisibleProbe: () => { pauseVisibleProbeUntil = Date.now() + 1500; },
+        onReorder: (orderedNames) => { void reorderVariables(orderedNames); },
+      }),
+    );
+  };
+
+  return { renderVariableTable };
 };
