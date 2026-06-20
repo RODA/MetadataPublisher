@@ -91,6 +91,7 @@ const rebuildApplicationMenu = () => {
         codebookActions,
         dialog,
         getLocale: () => i18n.getLocale(),
+        getMainWindow: () => (mainWindow && !mainWindow.isDestroyed() ? mainWindow : null),
         getLocales: () => i18n.availableLocales(__dirname),
         rebuildApplicationMenu,
         setLocale: (lang) => i18n.setLocale(lang),
