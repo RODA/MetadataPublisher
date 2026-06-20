@@ -30,6 +30,7 @@ const statsRequests = [];
 const docCommands = [];
 const docCommandCompletions = [];
 const metadataUpdates = [];
+const categoryUpdates = [];
 
 const waitFor = async (win, expression, description, timeoutMs = 8000) => {
     const started = Date.now();
@@ -83,6 +84,10 @@ const main = async () => {
     ipcMain.handle('update-variable-meta', (_event, variableName, patch) => {
         metadataUpdates.push({ variableName: String(variableName || ''), patch });
         return { ok: false, reason: 'synthetic failure' };
+    });
+    ipcMain.handle('update-variable-categories', (_event, variableName, payload) => {
+        categoryUpdates.push({ variableName: String(variableName || ''), payload });
+        return { ok: true };
     });
     ipcMain.handle('get-variable-categories-from-fragment', () => null);
     ipcMain.handle('describe-variable-stats', (_event, variableName, weightVariableName) => {
@@ -197,6 +202,28 @@ const main = async () => {
         `document.querySelector('#statsArea .ds-stats-table__label') === null`,
         'Preact statistics option rerender'
     );
+    await waitFor(
+        win,
+        `document.querySelector('#labelsArea [data-labels-table-view="preact"] .ds-labels-data-row') !== null`,
+        'Preact labels table'
+    );
+    await win.webContents.executeJavaScript(`(() => {
+        const input = document.querySelector('#labelsArea .ds-labels-data-row .ds-labels-table__label input');
+        if (!input) return false;
+        input.value = 'Uno';
+        input.dispatchEvent(new Event('input', { bubbles: true }));
+        input.dispatchEvent(new Event('change', { bubbles: true }));
+        input.blur();
+        return true;
+    })()`, true);
+    const labelsCommitStarted = Date.now();
+    while (!categoryUpdates.some((update) => update.variableName === 'B9_trstplt' && update.payload?.labels?.[0] === 'Uno')
+        && Date.now() - labelsCommitStarted < 3000) {
+        await wait(50);
+    }
+    if (!categoryUpdates.some((update) => update.variableName === 'B9_trstplt' && update.payload?.labels?.[0] === 'Uno')) {
+        throw new Error('Timed out waiting for Preact labels edit commit.');
+    }
 
     await win.webContents.executeJavaScript(`(() => {
         const row = document.querySelector('.vars-table__row[data-var-name="B9_trstplt"]');
@@ -547,6 +574,7 @@ const main = async () => {
     console.log('[smoke-renderer-hardening] Preact documentation locale and focus passed.');
     console.log('[smoke-renderer-hardening] Preact documentation stale work cancellation passed.');
     console.log('[smoke-renderer-hardening] Preact statistics render and options passed.');
+    console.log('[smoke-renderer-hardening] Preact labels edit commit passed.');
     console.log('[smoke-renderer-hardening] Dataset replacement race passed.');
     console.log('[smoke-renderer-hardening] IPC metadata failure state passed.');
     win.close();

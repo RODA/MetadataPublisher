@@ -119,6 +119,7 @@ test('rerendered renderer components register long-lived resources with lifecycl
     const mainApp = fs.readFileSync(path.join(root, 'src/renderer/main/mainApp.ts'), 'utf8');
     const tree = fs.readFileSync(path.join(root, 'src/library/renderer/tree/init.ts'), 'utf8');
     const labels = fs.readFileSync(path.join(root, 'src/library/renderer/labels.ts'), 'utf8');
+    const labelsView = fs.readFileSync(path.join(root, 'src/library/renderer/labelsView.tsx'), 'utf8');
     const stats = fs.readFileSync(path.join(root, 'src/library/renderer/stats.ts'), 'utf8');
     const ariaTree = fs.readFileSync(path.join(root, 'src/library/renderer/tree/ariaTree.ts'), 'utf8');
     const docMeta = fs.readFileSync(path.join(root, 'src/library/renderer/docMeta.ts'), 'utf8');
@@ -131,8 +132,8 @@ test('rerendered renderer components register long-lived resources with lifecycl
     assert.match(tree, /treeInitOwners\.begin\('tree-init'\)/);
     assert.doesNotMatch(tree, /^\s*(?:coms\.on|onMain)\(/m);
     assert.match(labels, /labelsRenderOwners\.begin\('labels-render'\)/);
-    assert.match(labels, /owner\.onDispose\(\(\) => sortable\.destroy\(\)\)/);
     assert.match(labels, /if \(owner\.signal\.aborted\) return;/);
+    assert.match(labelsView, /return \(\) => sortable\.destroy\(\)/);
     assert.match(stats, /owner\.onDispose\(coms\.on\('loadVariableDetailsStatsOnly'/);
     assert.match(ariaTree, /ariaTreeOwners\.begin\(`\$\{ownerKey\}:variable-table`\)/);
     assert.match(ariaTree, /tableOwner\.onDispose\(\(\) => sortable\.destroy\(\)\)/);
