@@ -1,6 +1,7 @@
 #!/usr/bin/env electron
 const path = require('path');
 const { app, BrowserWindow, ipcMain } = require('electron');
+const { createAuxiliaryWindowManager } = require('../dist/host/electron/mainProcessAuxiliaryWindows');
 
 const rootDir = path.resolve(__dirname, '..');
 
@@ -79,11 +80,32 @@ const main = async function() {
             document.getElementById('appVersion')?.textContent === 'smoke';
     }.toString(), 2500);
 
-    const pickerWindow = await createWindow(
-        'picker',
-        'src/pages/picker.html',
-        'dist/preload/preloadPicker.js'
-    );
+    const pickerCoverEvents = [];
+    const auxiliaryWindows = createAuxiliaryWindowManager({
+        development: false,
+        hostDirname: path.join(rootDir, 'dist'),
+        windowIds: {},
+        getMainWindow: () => aboutWindow,
+        getLocale: () => 'en',
+        getAboutTitle: () => 'About',
+        safeSend: (win, channel, ...args) => {
+            if (win === aboutWindow && (channel === 'addCover' || channel === 'removeCover')) {
+                pickerCoverEvents.push(channel);
+                return;
+            }
+            if (win && !win.isDestroyed()) win.webContents.send(channel, ...args);
+        },
+    });
+    auxiliaryWindows.openPickerWindow({ mode: 'elements' });
+    const pickerStarted = Date.now();
+    let pickerWindow = null;
+    while (!pickerWindow && Date.now() - pickerStarted < 2500) {
+        pickerWindow = BrowserWindow.getAllWindows().find((win) => {
+            return win.webContents.getURL().endsWith('/picker.html');
+        }) || null;
+        if (!pickerWindow) await new Promise((resolve) => setTimeout(resolve, 25));
+    }
+    if (!pickerWindow) throw new Error('Picker window manager did not create a picker window.');
     await waitFor(pickerWindow, function() {
         return window.metadataPublisherRendererReady === 'picker' &&
             !!document.getElementById('insertButton') &&
@@ -93,8 +115,17 @@ const main = async function() {
     console.log('[smoke-auxiliary-windows] About window loaded.');
     console.log('[smoke-auxiliary-windows] Picker window loaded.');
 
+    auxiliaryWindows.closePickerWindow();
+    const closeStarted = Date.now();
+    while (!pickerWindow.isDestroyed() && Date.now() - closeStarted < 2500) {
+        await new Promise((resolve) => setTimeout(resolve, 25));
+    }
+    if (!pickerWindow.isDestroyed()) throw new Error('Picker window did not close.');
+    if (pickerCoverEvents.join(',') !== 'addCover,removeCover') {
+        throw new Error(`Picker cover lifecycle was unbalanced: ${pickerCoverEvents.join(',')}`);
+    }
+    console.log('[smoke-auxiliary-windows] Picker cover lifecycle passed.');
     try { aboutWindow.close(); } catch {}
-    try { pickerWindow.close(); } catch {}
 };
 
 main()

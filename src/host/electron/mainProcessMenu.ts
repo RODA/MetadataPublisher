@@ -4,6 +4,7 @@ import { IpcEvent } from '../../transport/ipcRoutes';
 import * as cdb from '../../modules/metadata/codebook';
 import type { AuxiliaryWindowManager } from './mainProcessAuxiliaryWindows';
 import { createLogger } from '../../library/logger';
+import { closeFocusedAuxiliaryWindow } from './focusedWindowClose';
 
 const logger = createLogger('host:menu');
 
@@ -29,6 +30,7 @@ type BuildMainMenuTemplateOptions = {
     codebookActions: CodebookActions;
     dialog: Dialog;
     getLocale: () => string;
+    getMainWindow: () => BrowserWindow | null;
     getLocales: () => string[];
     rebuildApplicationMenu: () => void;
     setLocale: (lang: string) => void;
@@ -72,6 +74,7 @@ export const buildMainMenuTemplate = (options: BuildMainMenuTemplateOptions): Me
         codebookActions,
         dialog,
         getLocale,
+        getMainWindow,
         getLocales,
         rebuildApplicationMenu,
         setLocale,
@@ -107,6 +110,9 @@ export const buildMainMenuTemplate = (options: BuildMainMenuTemplateOptions): Me
             accelerator: 'CommandOrControl+W',
             click: async () => {
                 try {
+                    const focusedWindow = BrowserWindow.getFocusedWindow();
+                    const mainWindow = getMainWindow();
+                    if (closeFocusedAuxiliaryWindow(focusedWindow, mainWindow)) return;
                     if (!await confirmDiscardUnsavedChanges()) return;
 
                     cdb.setLoadedCodebook(null);

@@ -31,26 +31,37 @@ export const createAuxiliaryWindowManager = (
     let pickerWindow: BrowserWindow | null = null;
     let aboutWindow: BrowserWindow | null = null;
     let pendingPickerOptions: any = null;
+    let pickerCoversMain = false;
 
-    const focusPickerAfterDelay = (delayMs: number): void => {
-        setTimeout(() => {
-            try {
-                if (pickerWindow && !pickerWindow.isDestroyed()) {
-                    pickerWindow.focus();
-                }
-            } catch (error) {
-                log.debug('failed to focus picker window after delay', { error });
-            }
-        }, delayMs);
+    const coverMainWindow = (): void => {
+        if (pickerCoversMain) return;
+        const mainWindow = options.getMainWindow();
+        if (!mainWindow || mainWindow.isDestroyed()) return;
+        options.safeSend(mainWindow, 'addCover');
+        pickerCoversMain = true;
+    };
+
+    const releaseMainWindow = (): void => {
+        if (!pickerCoversMain) return;
+        const mainWindow = options.getMainWindow();
+        options.safeSend(mainWindow, 'removeCover');
+        pickerCoversMain = false;
+    };
+
+    const restoreMainWindowFocus = (): void => {
+        const mainWindow = options.getMainWindow();
+        try {
+            if (mainWindow && !mainWindow.isDestroyed()) mainWindow.focus();
+        } catch (error) {
+            log.debug('failed to restore main window focus after picker close', { error });
+        }
     };
 
     const createPickerWindow = (): void => {
         const mainWindow = options.getMainWindow();
         if (pickerWindow && !pickerWindow.isDestroyed()) {
             try {
-                if (mainWindow && !mainWindow.isDestroyed()) {
-                    options.safeSend(mainWindow, 'addCover');
-                }
+                coverMainWindow();
             } catch (error) {
                 log.warn('failed to cover main window while refocusing picker', { error });
             }
@@ -62,6 +73,7 @@ export const createAuxiliaryWindowManager = (
                 pendingPickerOptions = null;
             }
 
+            pickerWindow.show();
             pickerWindow.focus();
             return;
         }
@@ -74,6 +86,7 @@ export const createAuxiliaryWindowManager = (
             center: true,
             parent: mainWindow ?? undefined,
             modal: false,
+            show: false,
             webPreferences: {
                 contextIsolation: true,
                 nodeIntegration: false,
@@ -81,21 +94,23 @@ export const createAuxiliaryWindowManager = (
                 sandbox: true,
             },
         });
-        try {
-            pickerWindow.removeMenu();
-            pickerWindow.setMenuBarVisibility(false);
-        } catch (error) {
-            log.debug('failed to hide picker menu', { error });
+        if (process.platform !== 'darwin') {
+            try {
+                pickerWindow.removeMenu();
+                pickerWindow.setMenuBarVisibility(false);
+            } catch (error) {
+                log.debug('failed to hide picker menu', { error });
+            }
         }
 
+        pickerWindow.once('close', releaseMainWindow);
         pickerWindow.on('closed', () => {
-            options.safeSend(options.getMainWindow(), 'removeCover');
+            releaseMainWindow();
             pickerWindow = null;
+            restoreMainWindowFocus();
         });
 
-        if (mainWindow && !mainWindow.isDestroyed()) {
-            options.safeSend(mainWindow, 'addCover');
-        }
+        coverMainWindow();
 
         void pickerWindow.loadFile(path.join(options.hostDirname, '../src/pages/picker.html')).catch((error) => {
             log.error('failed to load picker window', { error });
@@ -109,12 +124,14 @@ export const createAuxiliaryWindowManager = (
                 pendingPickerOptions = null;
             }
 
-            focusPickerAfterDelay(200);
+            if (pickerWindow && !pickerWindow.isDestroyed()) {
+                pickerWindow.show();
+                pickerWindow.focus();
+            }
         });
 
         if (options.development) {
-            pickerWindow.webContents.openDevTools({ mode: 'detach' });
-            focusPickerAfterDelay(400);
+            pickerWindow.webContents.openDevTools({ mode: 'detach', activate: false });
         }
 
         options.windowIds.pickerWindow = pickerWindow.id;

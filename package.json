@@ -20,6 +20,7 @@
     "smoke:load-test": "npm run build && electron scripts/smoke-load-codebook.js /Users/dusadrian/_ESS9RO_v2.xml",
     "smoke:renderer-hardening": "npm run build && electron scripts/smoke-renderer-hardening.js",
     "smoke:sav-renderer": "npm run build && electron scripts/smoke-sav-renderer.js /Users/dusadrian/_ESS9RO.sav",
+    "smoke:picker-lifecycle": "npm run build && electron scripts/smoke-picker-lifecycle.js /Users/dusadrian/_ESS9RO_v2.xml",
     "smoke:packaged-security": "node scripts/smoke-packaged-security.js",
     "predist": "cross-env NODE_ENV=production node scripts/check-env.js",
     "dist": "node scripts/dist-dispatch.js",
