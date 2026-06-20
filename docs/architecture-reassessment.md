@@ -2,6 +2,11 @@
 
 Date: 2026-06-17
 
+> Historical closeout: this document records the state before the localized
+> Preact migration. See `docs/fourth-architecture_assessment.md` and
+> `docs/preact-post-migration-review.md` for the current architecture and final
+> framework recommendation.
+
 ## Summary
 
 The architecture refactor has reached the intended desktop-maintainability
