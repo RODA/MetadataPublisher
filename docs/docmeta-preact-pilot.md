@@ -50,26 +50,27 @@ state or visible UI. No framework-global store is introduced.
   and removal semantics remain controller-owned behind a Preact textarea.
 - [x] Content toggle behavior, custom-checkbox markup, ARIA state, and removal
   routing remain unchanged behind a Preact view.
-- [ ] Textarea height, focus/caret behavior, and documentation scroll
-  restoration remain unchanged across applicable rerenders.
+- [x] Textarea height and focus/caret behavior remain unchanged across
+  applicable rerenders; existing outer-container scroll ownership is untouched.
 - [x] Element, global, defaulted, enumerated, case-variant, and unknown
   attribute controls render through Preact and retain controller-owned edits.
-- [ ] Attribute add/change/removal and the special variable rename route keep
+- [x] Attribute add/change/removal and the special variable rename route keep
   their existing backend contracts and failure handling.
 - [ ] Dataset-computed element/content read-only behavior remains unchanged.
-- [ ] Tree labels, variable name/label/type/measure/width/decimals fields,
+- [x] Tree labels, variable name/label/type/measure/width/decimals fields,
   category labels, and metadata cache synchronize as before.
 - [ ] Only structural commands trigger `docVarChanged`; content edits preserve
   tree and panel scroll positions.
 - [x] Selection changes cannot retarget the content editor or allow a stale response to
   update a replacement component.
-- [ ] The 40 ms UI patches and 700 ms state persistence are cancelled on
+- [x] The 40 ms UI patches and 700 ms state persistence are cancelled on
   replacement/unmount.
-- [ ] Locale rerenders use current translations without losing applicable
-  focus or edit state.
+- [x] Locale updates translate the Preact content label in place without losing
+  textarea focus, caret position, or edit state.
 - [x] Descriptions and their localized fallback render through Preact with the
   existing class and text behavior.
-- [ ] Read-only notices, examples, and XML example formatting are unchanged.
+- [x] Read-only notices and examples render through Preact while localization
+  and XML example formatting remain controller-owned.
 - [ ] Mount replacement and explicit unmount release Preact roots and all
   lifecycle-owned work.
 - [ ] The vanilla renderer and Electron sandbox boundary remain unchanged.

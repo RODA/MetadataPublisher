@@ -65,7 +65,24 @@ const installMainWindowEventHandlers = (owner: LifecycleOwner) => {
     }));
 
     owner.onDispose(onMain(IpcEvent.i18nLanguageChanged, (_event, langUnknown: unknown) => {
-        try {
+      try {
+            const activeDocMetaControl = document.activeElement instanceof HTMLInputElement ||
+                document.activeElement instanceof HTMLTextAreaElement ||
+                document.activeElement instanceof HTMLSelectElement
+                ? document.activeElement
+                : null;
+            const restoreDocMetaFocus = activeDocMetaControl?.closest('#docMetaTop')
+                ? {
+                    control: activeDocMetaControl,
+                    selector: activeDocMetaControl.matches('[data-doc-meta-content-view="preact"] textarea')
+                        ? '[data-doc-meta-content-view="preact"] textarea'
+                        : activeDocMetaControl.dataset.attrName
+                            ? `[data-doc-meta-attribute-view="preact"][data-attr-name="${CSS.escape(activeDocMetaControl.dataset.attrName)}"]`
+                            : '',
+                    selectionStart: 'selectionStart' in activeDocMetaControl ? activeDocMetaControl.selectionStart : null,
+                    selectionEnd: 'selectionEnd' in activeDocMetaControl ? activeDocMetaControl.selectionEnd : null,
+                }
+                : null;
             setBrowserLocale(String(langUnknown));
             i18n.translateDocument(document);
             const statsBtn = document.getElementById('btnBottomStats') as HTMLButtonElement | null;
@@ -75,6 +92,33 @@ const installMainWindowEventHandlers = (owner: LifecycleOwner) => {
             renderer.refreshTreeLabelsForLocale();
             renderer.rerenderStatsAreaContent();
             renderer.rerenderLabelsAreaContent();
+            const restoreFocus = () => {
+              if (!restoreDocMetaFocus) return;
+              const control = document.contains(restoreDocMetaFocus.control)
+                ? restoreDocMetaFocus.control
+                : restoreDocMetaFocus.selector
+                  ? document.querySelector(`#docMetaTop ${restoreDocMetaFocus.selector}`)
+                  : null;
+              if (!(
+                control instanceof HTMLInputElement ||
+                control instanceof HTMLTextAreaElement ||
+                control instanceof HTMLSelectElement
+              )) return;
+                control.focus({ preventScroll: true });
+                if (
+                    restoreDocMetaFocus.selectionStart !== null &&
+                    restoreDocMetaFocus.selectionEnd !== null &&
+                    'setSelectionRange' in control
+                ) {
+                    control.setSelectionRange(
+                        restoreDocMetaFocus.selectionStart,
+                        restoreDocMetaFocus.selectionEnd,
+                    );
+                }
+            };
+            restoreFocus();
+            const focusFrame = requestAnimationFrame(restoreFocus);
+            owner.onDispose(() => cancelAnimationFrame(focusFrame));
         } catch (error) {
             log.warn('failed to apply language change in main renderer', { lang: langUnknown, error });
         }
