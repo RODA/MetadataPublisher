@@ -34,7 +34,7 @@ export const setIntegers: Types.SetIntegers = (items, prefix = 'el') => {
         if (item instanceof HTMLInputElement) element = item; else element = document.getElementById(prefix + item) as HTMLInputElement | null;
         if (!element) return;
         setInputFilter(element, (value: string): boolean => {
-            let v = String(value || '');
+            const v = String(value || '');
             if (v === '') return true;
             if (!/^\d+$/.test(v)) return false;
             if (v.length > 1 && v.startsWith('0')) {
@@ -52,7 +52,7 @@ export const setSignedIntegers: Types.SetSignedIntegers = (items, prefix = 'el')
         if (item instanceof HTMLInputElement) element = item; else element = document.getElementById(prefix + item) as HTMLInputElement | null;
         if (!element) return;
         setInputFilter(element, (value: string): boolean => {
-            let v = String(value || '');
+            const v = String(value || '');
             if (v === '') return true;
             if (!/^[+-]?\d+$/.test(v)) return false;
             if (/^[+-]0+$/.test(v)) {

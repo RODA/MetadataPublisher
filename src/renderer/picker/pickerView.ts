@@ -6,6 +6,10 @@ import { loadPickerInitialData } from './pickerData';
 import { buildPickerDetailHtml } from './pickerDetailView';
 import { applyPickerOptions } from './pickerModes';
 import {
+  createPickerRequestTracker,
+  loadPickerEntriesByNames,
+} from './pickerRequests';
+import {
   buildPickerResultRowHtml,
   orderPickerResults,
 } from './pickerResultsView';
@@ -55,14 +59,9 @@ const localizedCodebookTitle = (elementName: string, fallback?: string): string 
   );
 
 const loadEntriesByNames = async (names: string[]): Promise<PickerElement[]> => {
-  const out: PickerElement[] = [];
-  for (const n of names) {
-    try {
-      const el = await ddiApi.getElement(n);
-      if (el) out.push(el as PickerElement);
-    } catch {}
-  }
-  return out;
+  return loadPickerEntriesByNames(names, async (name) => {
+    return await ddiApi.getElement(name) as PickerElement | null;
+  });
 };
 
 export const initPickerView = () => {
@@ -95,6 +94,7 @@ export const initPickerView = () => {
   try { i18n.translateDocument(document); } catch {}
   owner.onDispose(initRendererFontScale(pickerBridge));
   const api = ddiApi;
+  const searchRequests = createPickerRequestTracker();
 
   const searchInput = document.getElementById('searchInput') as HTMLInputElement | null;
   const resultsEl = document.getElementById('results') as HTMLDivElement | null;
@@ -149,7 +149,6 @@ export const initPickerView = () => {
   let attrMode = false;
   let allowExisting = false;
   let allowedNames: Set<string> | null = null;
-  let allElements: PickerElement[] | null = null;
   let ddiTreeRoot: any | null = null;
   let selectedTreeItem: HTMLElement | null = null;
   let docRootName: string | null = null;
@@ -669,7 +668,6 @@ export const initPickerView = () => {
     setRawElements: (elements) => { pickerRawElements = elements; },
     setTreeLabelMode: (mode) => { treeLabelMode = mode; },
     setDdiTreeRoot: (tree) => { ddiTreeRoot = tree; },
-    setAllElements: (elements) => { allElements = elements; },
     setMonolang: (flag) => { monolang = flag; },
   }));
 
@@ -703,6 +701,7 @@ export const initPickerView = () => {
   };
 
   const doSearch = async () => {
+    const requestId = searchRequests.begin();
     if (owner.signal.aborted) return;
     const query = searchInput.value.trim();
     lastQuery = query;
@@ -735,12 +734,13 @@ export const initPickerView = () => {
       };
       const res = await api.searchElements(query, opts);
       if (owner.signal.aborted) return;
-      if (query !== lastQuery) return; // stale
+      if (!searchRequests.isCurrent(requestId)) return;
       const filtered = allowedNames && allowedNames.size
         ? (res as PickerElement[]).filter((item) => item && typeof item.name === 'string' && allowedNames!.has(item.name))
         : res;
       renderResults(filtered);
     } catch (err) {
+      if (owner.signal.aborted || !searchRequests.isCurrent(requestId)) return;
       logger.error('picker search failed', { error: err, query });
       resultsEl.innerHTML = '<div class="picker__empty" data-i18n="picker.searchFailed"></div>';
       try { i18n.translateDocument(resultsEl as unknown as Document); } catch {}
@@ -749,14 +749,21 @@ export const initPickerView = () => {
 
   const scheduleSearch = () => {
     if (debounceTimer) clearTimeout(debounceTimer);
-    debounceTimer = scheduleTimer(() => { void doSearch(); }, 200) as unknown as number;
+    debounceTimer = scheduleTimer(() => {
+      debounceTimer = undefined;
+      void doSearch();
+    }, 200) as unknown as number;
   };
 
   searchInput.addEventListener('input', scheduleSearch);
   searchInput.addEventListener('keydown', (ev) => {
     if (ev.key === 'Enter') {
       ev.preventDefault();
-      doSearch();
+      if (debounceTimer) {
+        clearTimeout(debounceTimer);
+        debounceTimer = undefined;
+      }
+      void doSearch();
     }
   });
 

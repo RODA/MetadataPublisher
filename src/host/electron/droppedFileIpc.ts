@@ -15,7 +15,7 @@ type BackendBootGate = {
 };
 
 type CodebookLoader = {
-    loadCodebookFile: (filePath: string) => Promise<IpcResult>;
+    loadCodebookFile: (filePath: string, importSource?: 'unknown' | 'menu' | 'dragdrop') => Promise<IpcResult>;
 };
 
 type RegisterDroppedFileIpcOptions = {
@@ -86,7 +86,7 @@ export const registerDroppedFileIpc = (options: RegisterDroppedFileIpcOptions): 
                 return { ok: false, reason: 'drop-write-failed', error: message };
             }
             try {
-                return await options.codebookActions.loadCodebookFile(filePath);
+                return await options.codebookActions.loadCodebookFile(filePath, 'dragdrop');
             } catch (error) {
                 const message = error instanceof Error ? error.message : String(error);
                 logger.error('dropped-file load rejected', { error, filePath });

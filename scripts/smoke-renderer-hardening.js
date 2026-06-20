@@ -712,4 +712,4 @@ main()
         console.error(error instanceof Error ? error.stack || error.message : String(error));
         process.exitCode = 1;
     })
-    .finally(() => setTimeout(() => app.quit(), 100));
+    .finally(() => setTimeout(() => app.exit(process.exitCode || 0), 100));

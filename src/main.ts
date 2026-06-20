@@ -7,6 +7,7 @@ import { i18n } from './i18n';
 import * as utils from './library/utils';
 import { createLogger } from './library/logger';
 import * as cdbact from './modules/metadata/codebookActions';
+import * as cdb from './modules/metadata/codebook';
 import { settings } from './modules/settings';
 import { getBackend } from './modules/backend';
 import {
@@ -20,6 +21,7 @@ import { createMainProcessMainWindow } from './host/electron/mainProcessMainWind
 import { buildMainMenuTemplate, ensureDefaultTreeLabelMode } from './host/electron/mainProcessMenu';
 import { registerMainProcessIpc } from './host/electron/mainProcessIpc';
 import { runPackagedSecuritySmoke } from './host/electron/packagedSecuritySmoke';
+import { createUnsavedChangesPrompt } from './host/electron/unsavedChangesPrompt';
 
 app.setName('MetadataPublisher');
 
@@ -31,6 +33,8 @@ registerMainProcessDiagnostics(app, reportStartupFailure);
 
 
 let mainWindow: BrowserWindow;
+let allowApplicationClose = false;
+let closePromptInFlight = false;
 
 let backendShutdownStarted = false;
 
@@ -72,6 +76,14 @@ const auxiliaryWindows = createAuxiliaryWindowManager({
     safeSend,
 });
 
+const confirmDiscardUnsavedChanges = createUnsavedChangesPrompt({
+    dialog,
+    getMainWindow: () => (mainWindow && !mainWindow.isDestroyed() ? mainWindow : null),
+    hasUnsavedChanges: () => !!cdb.getLoadedCodebook() && cdb.isCodebookDirty(),
+    save: async () => await codebookActions.promptSaveDDIXml(),
+    t: (key) => i18n.t(key),
+});
+
 const rebuildApplicationMenu = () => {
     const mainMenu = Menu.buildFromTemplate(buildMainMenuTemplate({
         auxiliaryWindows,
@@ -79,12 +91,12 @@ const rebuildApplicationMenu = () => {
         codebookActions,
         dialog,
         getLocale: () => i18n.getLocale(),
-        getMainWindow: () => (mainWindow && !mainWindow.isDestroyed() ? mainWindow : null),
         getLocales: () => i18n.availableLocales(__dirname),
         rebuildApplicationMenu,
         setLocale: (lang) => i18n.setLocale(lang),
         settings,
         t: (key) => i18n.t(key),
+        confirmDiscardUnsavedChanges,
     }));
     Menu.setApplicationMenu(mainMenu);
 };
@@ -102,6 +114,7 @@ const backendBoot = createBackendBootController({
 const codebookActions = cdbact.createCodebookActions({
     getMainWindow: () => (mainWindow && !mainWindow.isDestroyed() ? mainWindow : null),
     dropTempDir: DROP_TEMP_DIR,
+    confirmDiscardUnsavedChanges,
 });
 
 function createMainWindow() {
@@ -119,6 +132,24 @@ function createMainWindow() {
                 backendBoot.markMainWindowReady();
             }
         },
+    });
+    mainWindow.on('close', (event) => {
+        if (allowApplicationClose || !cdb.getLoadedCodebook() || !cdb.isCodebookDirty()) return;
+        event.preventDefault();
+        if (closePromptInFlight) return;
+        closePromptInFlight = true;
+        void confirmDiscardUnsavedChanges()
+            .then((confirmed) => {
+                if (!confirmed || mainWindow.isDestroyed()) return;
+                allowApplicationClose = true;
+                mainWindow.close();
+            })
+            .catch((error) => {
+                log.error('failed to resolve unsaved changes before closing', { error });
+            })
+            .finally(() => {
+                closePromptInFlight = false;
+            });
     });
 }
 
@@ -200,7 +231,6 @@ app.on('window-all-closed', () => {
     app.quit();
 });
 
-app.on('before-quit', shutdownBackend);
 app.on('will-quit', shutdownBackend);
 app.on('quit', shutdownBackend);
 process.once('exit', shutdownBackend);

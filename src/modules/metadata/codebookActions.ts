@@ -107,6 +107,7 @@ export const loadCodebookXmlStream = (
 type CodebookActionsDeps = {
     getMainWindow: () => hostView.CodebookHostWindow | null;
     dropTempDir: string;
+    confirmDiscardUnsavedChanges: () => Promise<boolean>;
 };
 
 export { persistVarFragmentAndOrder, persistVarFragmentShadowVoid, setVarFragmentOrderAndPersistVoid };
@@ -203,6 +204,7 @@ export const createCodebookActions = (deps: CodebookActionsDeps) => {
         getWindow,
         dropTempDir: deps.dropTempDir,
         abortBackgroundIndex: backgroundVarIndex.abort,
+        confirmDiscardUnsavedChanges: deps.confirmDiscardUnsavedChanges,
     });
 
     const saveActions = createCodebookSaveActions({
@@ -222,6 +224,7 @@ export const createCodebookActions = (deps: CodebookActionsDeps) => {
         broadcastMonolang: sessionActions.broadcastMonolang,
         timingLog,
         now: tnow,
+        confirmDiscardUnsavedChanges: deps.confirmDiscardUnsavedChanges,
     });
 
     return {

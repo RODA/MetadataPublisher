@@ -207,7 +207,6 @@ export const loadCodebookResultWithDeps = async (
         }
 
         let parsedFromJs: JsonValue | null = null;
-        let embeddedB64: string | null = null;
         try {
             await metadataRBackend.runMetadataCommandOrThrowNoUi(
                 backend,
@@ -236,7 +235,6 @@ export const loadCodebookResultWithDeps = async (
                 return loadFailure('xml-load-failed', error);
             }
             parsedFromJs = parsed.tree;
-            embeddedB64 = parsed.embeddedB64;
             logTiming(deps, 'loadCodebook:parseCodebookXmlJs', { ms: tnow() - jsParseStart, ok: !!parsedFromJs });
             if (!parsedFromJs) return loadFailure('invalid-codebook', 'The XML did not contain a valid codeBook root.');
         } else {

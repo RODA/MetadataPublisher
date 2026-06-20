@@ -683,7 +683,9 @@ export const createVariableLoadingController = ({
       }
     }
     setRendererVariableListLoading(true);
+    // The promise clears itself from the shared prefetch slot in `finally`.
     let runner!: Promise<void>;
+    // eslint-disable-next-line prefer-const
     runner = (async () => {
       if (withCover) setDatasetLoading(true);
       try {

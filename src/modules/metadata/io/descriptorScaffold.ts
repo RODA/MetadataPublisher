@@ -27,8 +27,6 @@ type DescriptorBackendDeps = {
     ) => Promise<unknown>;
 };
 
-const escapeRegex = (s: string) => String(s).replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
-
 const inferCodebookPrefix = (xml: string): string => {
     const m = xml.match(/<([A-Za-z0-9_.-]+:)?codeBook\b/i);
     return m?.[1] || '';

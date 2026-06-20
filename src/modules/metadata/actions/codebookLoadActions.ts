@@ -22,6 +22,7 @@ import {
     setVarFragmentStoreDir,
 } from '../codebook';
 import * as Types from '../codebook.types';
+import type { CodebookImportSource } from '../core/codebook.store';
 import { loadWithReconnectRetry } from '../io/codebookLoadRetry';
 import { schedulePostLoadMetadataWork } from '../io/codebookPostLoad';
 import { commitLoadedCodebookSession } from '../io/codebookSession';
@@ -52,6 +53,7 @@ type CodebookLoadActionsDeps = {
     broadcastMonolang: () => void;
     timingLog: (label: string, details?: Record<string, unknown>) => void;
     now: () => number;
+    confirmDiscardUnsavedChanges?: () => Promise<boolean>;
 };
 
 export type LoadCodebookFileActionResult =
@@ -75,7 +77,10 @@ const shouldRetryLoadResult = (
 };
 
 export const createCodebookLoadActions = (deps: CodebookLoadActionsDeps) => {
-    const loadCodebookFile = async (hostFilePath: string): Promise<LoadCodebookFileActionResult> => {
+    const loadCodebookFile = async (
+        hostFilePath: string,
+        importSource: CodebookImportSource = 'unknown',
+    ): Promise<LoadCodebookFileActionResult> => {
         const totalStart = deps.now();
         deps.timingLog('loadCodebookFile:start', { hostFilePath });
         if (!utils.isSupportedFile(hostFilePath, SUPPORTED_CODEBOOK_EXTENSIONS)) {
@@ -85,6 +90,9 @@ export const createCodebookLoadActions = (deps: CodebookLoadActionsDeps) => {
             );
             deps.timingLog('loadCodebookFile:unsupported', { ms: deps.now() - totalStart });
             return { ok: false, reason: 'unsupported-file', error: i18n.t('messages.load.unsupported') };
+        }
+        if (deps.confirmDiscardUnsavedChanges && !await deps.confirmDiscardUnsavedChanges()) {
+            return { ok: false, reason: 'cancelled', error: '' };
         }
 
         const backend = getBackend();
@@ -214,6 +222,7 @@ export const createCodebookLoadActions = (deps: CodebookLoadActionsDeps) => {
                 return { ok: false, reason: 'session-commit-failed', error: committed.error };
             }
             failedStableCopyPath = null;
+            setLoadedCodebookImportSource(importSource);
             deps.timingLog('loadCodebookFile:shadow-copy', { ms: deps.now() - shadowStart });
             schedulePostLoadMetadataWork({
                 effectiveLoadPath,
@@ -241,9 +250,7 @@ export const createCodebookLoadActions = (deps: CodebookLoadActionsDeps) => {
             extensions: SUPPORTED_CODEBOOK_EXTENSIONS,
         });
         if (!filePath) return;
-        // Remember load source so export default directory can follow UX expectations.
-        try { setLoadedCodebookImportSource('menu'); } catch {}
-        await loadCodebookFile(filePath);
+        await loadCodebookFile(filePath, 'menu');
     };
 
     return {

@@ -36,7 +36,7 @@ export const expectType = (function() {
 export const isNumeric: Types.IsNumeric = (x) => {
     if (typeof x === 'number') return Number.isFinite(x);
     if (Object.prototype.toString.call(x) === '[object Number]') {
-        try { return Number.isFinite((x as unknown as Number).valueOf() as unknown as number); } catch { return false; }
+        try { return Number.isFinite((x as unknown as number).valueOf() as unknown as number); } catch { return false; }
     }
     return false;
 };
@@ -46,7 +46,7 @@ export const asNumeric: Types.AsNumeric = (x) => {
     if (typeof x === 'number') return Number.isFinite(x) ? x : NaN;
     if (Object.prototype.toString.call(x) === '[object Number]') {
         try {
-            const n = (x as unknown as Number).valueOf() as unknown as number;
+            const n = (x as unknown as number).valueOf() as unknown as number;
             return Number.isFinite(n) ? n : NaN;
         } catch {
             return NaN;
@@ -68,7 +68,7 @@ export const asInteger: Types.AsInteger = (x) => {
     if (typeof x === 'number') return Number.isFinite(x) ? Math.trunc(x) : NaN;
     if (Object.prototype.toString.call(x) === '[object Number]') {
         try {
-            const n = (x as unknown as Number).valueOf() as unknown as number;
+            const n = (x as unknown as number).valueOf() as unknown as number;
             return Number.isFinite(n) ? Math.trunc(n) : NaN;
         } catch {
             return NaN;

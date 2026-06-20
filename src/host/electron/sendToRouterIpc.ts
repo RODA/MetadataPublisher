@@ -19,7 +19,7 @@ type BackendBootGate = {
 
 type CodebookActions = {
     broadcastMonolang: () => void;
-    loadCodebookFile: (filePath: string) => Promise<{ ok: boolean; reason?: string; error?: string }>;
+    loadCodebookFile: (filePath: string, importSource?: 'unknown' | 'menu' | 'dragdrop') => Promise<{ ok: boolean; reason?: string; error?: string }>;
     promptLoadCodebook: () => Promise<unknown> | unknown;
 };
 
@@ -95,9 +95,8 @@ export const registerSendToRouterIpc = (options: RegisterSendToRouterIpcOptions)
                             return;
                         }
                     }
-                    cdb.setLoadedCodebookImportSource('dragdrop');
                     try {
-                        await options.codebookActions.loadCodebookFile(filePath);
+                        await options.codebookActions.loadCodebookFile(filePath, 'dragdrop');
                     } catch (error) {
                         showBootFailure(error);
                     }

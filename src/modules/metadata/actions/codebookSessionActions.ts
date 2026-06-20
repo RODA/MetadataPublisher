@@ -26,6 +26,7 @@ type CodebookSessionActionsDeps = {
     getWindow: () => hostView.CodebookHostWindow | null;
     dropTempDir: string;
     abortBackgroundIndex: () => void;
+    confirmDiscardUnsavedChanges: () => Promise<boolean>;
 };
 
 export const createCodebookSessionActions = (deps: CodebookSessionActionsDeps) => {
@@ -51,7 +52,8 @@ export const createCodebookSessionActions = (deps: CodebookSessionActionsDeps) =
         }
     };
 
-    const newCodebook = async (): Promise<void> => {
+    const newCodebook = async (): Promise<boolean> => {
+        if (!await deps.confirmDiscardUnsavedChanges()) return false;
         const win = deps.getWindow();
         if (win) {
             hostView.sendCover(win, i18n.t('menu.file.new'));
@@ -76,6 +78,7 @@ export const createCodebookSessionActions = (deps: CodebookSessionActionsDeps) =
 
             broadcastMonolang();
             hostView.broadcastLoadedCodebook(getLoadedCodebook());
+            return true;
         } finally {
             hostView.removeCover(win);
         }

@@ -18,12 +18,6 @@ type BoundsWindow = {
 const TRUE_SET = new Set(['true', 't', '1']); // , 'yes', 'y', 'on'
 const FALSE_SET = new Set(['false', 'f', '0']); // , 'no', 'n', 'off'
 const DECIMAL_REGEX = /^[+-]?(?:\d+(?:\.\d*)?|\.\d+)(?:[eE][+-]?\d+)?$/;
-const INT_REGEX = /^[+-]?\d+$/;
-
-
-
-
-
 // ---- inline typing necessary below ----
     export const isRecord = (x: any): x is Record<string, any> => {
         return notNil(x) && typeof x === "object" && !Array.isArray(x);
@@ -107,7 +101,7 @@ export const isNumeric: Types.IsNumeric = (x) => {
     // Accept boxed numbers, ex. let x = new Number(5);
     if (Object.prototype.toString.call(x) === '[object Number]') {
         try {
-            const n = (x as unknown as Number).valueOf() as unknown as number;
+            const n = (x as unknown as number).valueOf() as unknown as number;
             return Number.isFinite(n);
         } catch {
             return false;
@@ -147,7 +141,7 @@ export const asNumeric: Types.AsNumeric = (x) => {
     if (Object.prototype.toString.call(x) === '[object Number]') {
         // boxed numbers, ex. let x = new Number(3);
         try {
-            const n = (x as unknown as Number).valueOf() as unknown as number;
+            const n = (x as unknown as number).valueOf() as unknown as number;
             return Number.isFinite(n) ? n : NaN;
         } catch {
             return NaN;
@@ -182,7 +176,7 @@ export const asInteger: Types.AsInteger = (x) => {
 
     if (Object.prototype.toString.call(x) === '[object Number]') {
         try {
-            const n = (x as unknown as Number).valueOf() as unknown as number;
+            const n = (x as unknown as number).valueOf() as unknown as number;
             return Number.isFinite(n) ? Math.trunc(n) : NaN;
         } catch {
             return NaN;
