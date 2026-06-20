@@ -48,7 +48,8 @@ state or visible UI. No framework-global store is introduced.
   attributes remain unchanged.
 - [x] Content drafts, trimming, placeholder materialization, add/change fallback,
   and removal semantics remain controller-owned behind a Preact textarea.
-- [ ] Content toggle behavior remains unchanged.
+- [x] Content toggle behavior, custom-checkbox markup, ARIA state, and removal
+  routing remain unchanged behind a Preact view.
 - [ ] Textarea height, focus/caret behavior, and documentation scroll
   restoration remain unchanged across applicable rerenders.
 - [ ] Element, global, defaulted, enumerated, case-variant, and unknown
