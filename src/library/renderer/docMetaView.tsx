@@ -1,18 +1,6 @@
 import { ComponentChildren, Fragment, render } from 'preact';
 import { LifecycleOwner } from './lifecycleOwners';
 
-export type DocMetaViewContainers = {
-  top: HTMLElement;
-  description: HTMLElement;
-  details: HTMLElement;
-};
-
-export type DocMetaViewSlots = {
-  top: ComponentChildren;
-  description: ComponentChildren;
-  details: ComponentChildren;
-};
-
 export type DocMetaRender = (
   view: ComponentChildren,
   container: HTMLElement,
@@ -273,20 +261,4 @@ export const mountDocMetaRegion = (
 ): void => {
   renderView(view, container);
   owner.onDispose(() => renderView(null, container));
-};
-
-export const mountDocMetaView = (
-  owner: LifecycleOwner,
-  containers: DocMetaViewContainers,
-  slots: DocMetaViewSlots,
-  renderView: DocMetaRender = render,
-): void => {
-  const roots = [containers.top, containers.description, containers.details];
-  renderView(<Fragment>{slots.top}</Fragment>, containers.top);
-  renderView(<Fragment>{slots.description}</Fragment>, containers.description);
-  renderView(<Fragment>{slots.details}</Fragment>, containers.details);
-
-  owner.onDispose(() => {
-    for (const root of roots) renderView(null, root);
-  });
 };

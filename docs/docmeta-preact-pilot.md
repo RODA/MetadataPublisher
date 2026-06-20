@@ -43,8 +43,8 @@ state or visible UI. No framework-global store is introduced.
 
 ## Behavior-Preservation Checklist
 
-- [ ] Existing container IDs and all relied-on CSS classes remain unchanged.
-- [ ] Existing `data-i18n`, `data-attr-name`, ARIA, disabled, and title
+- [x] Existing container IDs and all relied-on CSS classes remain unchanged.
+- [x] Existing `data-i18n`, `data-attr-name`, ARIA, disabled, and title
   attributes remain unchanged.
 - [x] Content drafts, trimming, placeholder materialization, add/change fallback,
   and removal semantics remain controller-owned behind a Preact textarea.
@@ -56,10 +56,10 @@ state or visible UI. No framework-global store is introduced.
   attribute controls render through Preact and retain controller-owned edits.
 - [x] Attribute add/change/removal and the special variable rename route keep
   their existing backend contracts and failure handling.
-- [ ] Dataset-computed element/content read-only behavior remains unchanged.
+- [x] Dataset-computed element/content read-only behavior remains unchanged.
 - [x] Tree labels, variable name/label/type/measure/width/decimals fields,
   category labels, and metadata cache synchronize as before.
-- [ ] Only structural commands trigger `docVarChanged`; content edits preserve
+- [x] Only structural commands trigger `docVarChanged`; content edits preserve
   tree and panel scroll positions.
 - [x] Selection changes cannot retarget the content editor or allow a stale response to
   update a replacement component.
@@ -71,9 +71,20 @@ state or visible UI. No framework-global store is introduced.
   existing class and text behavior.
 - [x] Read-only notices and examples render through Preact while localization
   and XML example formatting remain controller-owned.
-- [ ] Mount replacement and explicit unmount release Preact roots and all
+- [x] Mount replacement and explicit unmount release Preact roots and all
   lifecycle-owned work.
-- [ ] The vanilla renderer and Electron sandbox boundary remain unchanged.
+- [x] The vanilla renderer and Electron sandbox boundary remain unchanged.
+
+## Verification
+
+- `npm test`
+- `npm run architecture:report`
+- `npm run i18n:check`
+- `git diff --check`
+- `npm run smoke:renderer-hardening`
+- `npm run smoke:sav-renderer`
+- `./node_modules/.bin/electron scripts/smoke-auxiliary-windows.js`
+- `./node_modules/.bin/electron scripts/smoke-roundtrip-codebook.js /Users/dusadrian/_ESS9RO_v2.xml`
 
 ## Incremental Slices
 
