@@ -188,6 +188,11 @@ const main = async () => {
         `Array.from(document.querySelectorAll('#docMetaTop textarea, #docMetaTop input')).some((el) => el.value === 'Documentation B9_trstplt')`,
         'rapid documentation selection convergence'
     );
+    await waitFor(
+        win,
+        `document.querySelector('#docMetaDesc [data-doc-meta-view="preact"]') !== null`,
+        'Preact documentation metadata mount'
+    );
 
     // An older dataset's delayed name request must not overwrite the replacement dataset.
     await win.webContents.executeJavaScript(`(() => {
@@ -259,6 +264,7 @@ const main = async () => {
     console.log('[smoke-renderer-hardening] Hydration convergence passed.');
     console.log('[smoke-renderer-hardening] Failed-edit rollback passed.');
     console.log('[smoke-renderer-hardening] Rapid documentation selection passed.');
+    console.log('[smoke-renderer-hardening] Preact documentation mount passed.');
     console.log('[smoke-renderer-hardening] Dataset replacement race passed.');
     console.log('[smoke-renderer-hardening] IPC metadata failure state passed.');
     win.close();
