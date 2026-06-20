@@ -62,6 +62,19 @@ type RangeState = {
   max: string;
 };
 
+export const moveLabelsRow = (
+  rows: LabelsRowViewModel[],
+  id: string,
+  offset: -1 | 1,
+): LabelsRowViewModel[] => {
+  const index = rows.findIndex((row) => row.id === id);
+  const target = index + offset;
+  if (index < 0 || target < 0 || target >= rows.length) return rows;
+  const next = [...rows];
+  [next[index], next[target]] = [next[target], next[index]];
+  return next;
+};
+
 const activeRange = (
   rangeAllowed: boolean,
   range: RangeState,
@@ -262,6 +275,15 @@ export const LabelsTable = ({
     draft(nextRows, rangeRef.current, 0);
   };
 
+  const moveRow = (id: string, offset: -1 | 1) => {
+    const nextRows = moveLabelsRow(tableRowsRef.current, id, offset);
+    if (nextRows === tableRowsRef.current) return;
+    tableRowsRef.current = nextRows;
+    setTableRows(nextRows);
+    draft(nextRows, rangeRef.current, 0);
+    commit(nextRows, rangeRef.current, 200);
+  };
+
   const deleteRow = (id: string) => {
     const nextRows = tableRowsRef.current.filter((row) => row.id !== id);
     tableRowsRef.current = nextRows;
@@ -295,6 +317,13 @@ export const LabelsTable = ({
                   class="ds-labels-drag"
                   title={text.dragToReorder}
                   aria-label={text.dragToReorder}
+                  aria-keyshortcuts="ArrowUp ArrowDown"
+                  onKeyDown={(event) => {
+                    if (event.key !== 'ArrowUp' && event.key !== 'ArrowDown') return;
+                    event.preventDefault();
+                    event.stopPropagation();
+                    moveRow(row.id, event.key === 'ArrowUp' ? -1 : 1);
+                  }}
                 />
               </td>
               <td class="ds-labels-table__missing">
