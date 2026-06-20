@@ -134,6 +134,7 @@
   },
   "dependencies": {
     "pako": "^2.1.0",
+    "preact": "^10.29.2",
     "sortablejs": "^1.15.6",
     "tippy.js": "^6.3.7",
     "uuid": "^13.0.0",
