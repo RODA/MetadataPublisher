@@ -26,7 +26,9 @@ a full renderer rewrite plan.
 - Metadata leaf editor: done
 - Remaining renderer surface review: done
 - Documentation tree Preact migration: done
-- Main codebook/dataset tree Preact migration: deferred until controller
+- `ariaTree.ts` controller extraction assessment: done
+- `ariaTree.ts` controller extraction: not started
+- Main codebook/dataset tree Preact migration: deferred until after controller
   extraction
 - Layout, splitters, toolbar, renderer startup, IPC bridge: deferred by design
 
@@ -104,12 +106,13 @@ Responsibilities:
 
 Assessment:
 
-This file still mixes a real view with substantial controller behavior. A direct
-Preact migration of the full file would be too broad and would likely recreate
-the same ownership risks inside a component. The variable table boundary already
-removed the highest-value table DOM. The remaining tree view is worth migrating
-only after the dataset/variable controller logic is split from the tree row
-renderer.
+This file still mixes a real view with substantial controller behavior. The
+dedicated `ariaTree.ts` assessment confirms that controller extraction is useful
+if this area will keep changing, but a direct Preact migration of the full file
+would be too broad and would likely recreate the same ownership risks inside a
+component. The variable table boundary already removed the highest-value table
+DOM. The remaining tree view is worth migrating only after the dataset/variable
+controller logic is split from the tree row renderer.
 
 Recommended preparatory split:
 
@@ -135,8 +138,8 @@ Coverage needed before migration:
 
 Recommendation:
 
-Defer Preact migration. Do controller extraction first if this area becomes the
-next target.
+Do controller extraction first if this area becomes the next implementation
+target. Defer Preact migration until after that split.
 
 ### 3. Metadata panel shell and toolbar controls
 
@@ -243,9 +246,9 @@ Keep vanilla unless the toolbar itself is redesigned.
 
 ## Priority Recommendation
 
-1. Pause and reassess whether `ariaTree.ts` needs controller extraction.
-2. If it does, split dataset/variable controller behavior before any further
-   Preact view migration.
+1. Extract dataset/variable controller behavior from `ariaTree.ts` if the main
+   dataset/tree area remains in scope.
+2. Reassess a `mainTreeView.tsx` boundary only after that controller split.
 3. Do not migrate splitters, layout scaffolding, toolbar state, renderer
    startup, IPC, or shell wiring as part of the Preact pilot.
 
