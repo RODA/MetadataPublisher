@@ -20,7 +20,10 @@ defines the smallest safe boundary.
 - Documentation tree: done
 - Remaining renderer surface review: done
 - `ariaTree.ts` controller extraction assessment: done
-- `ariaTree.ts` controller extraction: not started
+- `ariaTree.ts` controller extraction: partial
+  - Slice 1 pure helper extraction: done
+  - Slice 2 table controller extraction: not started
+  - Slice 3 variable loading and expansion extraction: not started
 - Main codebook/dataset tree Preact migration: deferred until after controller
   extraction
 - Layout, splitters, toolbar, renderer startup, IPC bridge: deferred by design
@@ -142,6 +145,11 @@ Move without behavior change:
 - variable metadata normalization;
 - column definitions and width persistence helpers;
 - option builders for type and measure selects.
+
+Status:
+
+- Done in `src/library/renderer/tree/datasetVariablesController.ts`.
+- Covered by `tests/dataset-variable-controller.test.js`.
 
 Coverage:
 
