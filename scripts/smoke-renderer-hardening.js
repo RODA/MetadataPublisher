@@ -31,6 +31,7 @@ const docCommands = [];
 const docCommandCompletions = [];
 const metadataUpdates = [];
 const categoryUpdates = [];
+const variableOrders = [];
 
 const waitFor = async (win, expression, description, timeoutMs = 8000) => {
     const started = Date.now();
@@ -58,6 +59,7 @@ const main = async () => {
             'get-variable-names',
             'get-variable-meta-batch',
             'get-variable-metadata',
+            'set-variable-order',
         ],
     });
     ipcMain.handle('get-variable-names', async () => {
@@ -76,6 +78,10 @@ const main = async () => {
         return (Array.isArray(requested) ? requested : []).map((name) => metadataFor(String(name)));
     });
     ipcMain.handle('get-variable-metadata', () => names.map(metadataFor));
+    ipcMain.handle('set-variable-order', (_event, orderedNames) => {
+        variableOrders.push(Array.isArray(orderedNames) ? [...orderedNames] : []);
+        return { ok: true };
+    });
     ipcMain.handle('prime-variable-fragments-batch', (_event, requested) => ({
         ok: true,
         processed: Array.isArray(requested) ? requested : [],
@@ -189,6 +195,19 @@ const main = async () => {
         `document.querySelector('#variableArea [data-variable-table-view="preact"] .vars-table__row[data-var-name="B9_trstplt"]') !== null`,
         'Preact variable table'
     );
+    await win.webContents.executeJavaScript(`(() => {
+        const handle = document.querySelector('.vars-table__row[data-var-name="V01"] .vars-table__cell--rownum');
+        handle?.focus();
+        handle?.dispatchEvent(new KeyboardEvent('keydown', { key: 'ArrowDown', bubbles: true }));
+        return true;
+    })()`, true);
+    const variableReorderStarted = Date.now();
+    while (!variableOrders.some((order) => order[0] === 'V02' && order[1] === 'V01') && Date.now() - variableReorderStarted < 2000) {
+        await wait(20);
+    }
+    if (!variableOrders.some((order) => order[0] === 'V02' && order[1] === 'V01')) {
+        throw new Error(`Keyboard variable reorder did not reach the backend: ${JSON.stringify(variableOrders)}`);
+    }
 
     // Clicking before the initial probe deliberately exercises pause-and-reschedule behavior.
     await win.webContents.executeJavaScript(`(() => {
@@ -248,6 +267,27 @@ const main = async () => {
     }
     if (!categoryUpdates.some((update) => update.variableName === 'B9_trstplt' && update.payload?.labels?.[0] === 'Uno')) {
         throw new Error('Timed out waiting for Preact labels edit commit.');
+    }
+    await win.webContents.executeJavaScript(`(() => {
+        const handle = document.querySelector('#labelsArea .ds-labels-data-row .ds-labels-drag');
+        handle?.focus();
+        handle?.dispatchEvent(new KeyboardEvent('keydown', { key: 'ArrowDown', bubbles: true }));
+        return true;
+    })()`, true);
+    const labelsReorderStarted = Date.now();
+    while (!categoryUpdates.some((update) => (
+        update.variableName === 'B9_trstplt'
+        && update.payload?.labels?.[0] === 'Two'
+        && update.payload?.labels?.[1] === 'Uno'
+    )) && Date.now() - labelsReorderStarted < 3000) {
+        await wait(50);
+    }
+    if (!categoryUpdates.some((update) => (
+        update.variableName === 'B9_trstplt'
+        && update.payload?.labels?.[0] === 'Two'
+        && update.payload?.labels?.[1] === 'Uno'
+    ))) {
+        throw new Error(`Keyboard labels reorder did not reach the backend: ${JSON.stringify(categoryUpdates)}`);
     }
 
     await win.webContents.executeJavaScript(`(() => {
@@ -620,6 +660,7 @@ const main = async () => {
     console.log('[smoke-renderer-hardening] Preact documentation stale work cancellation passed.');
     console.log('[smoke-renderer-hardening] Preact statistics render and options passed.');
     console.log('[smoke-renderer-hardening] Preact labels edit commit passed.');
+    console.log('[smoke-renderer-hardening] Keyboard table reordering passed.');
     console.log('[smoke-renderer-hardening] Dataset replacement race passed.');
     console.log('[smoke-renderer-hardening] IPC metadata failure state passed.');
     console.log('[smoke-renderer-hardening] Preact dataset navigation passed.');

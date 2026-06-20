@@ -18,6 +18,7 @@ export type VariableOption = {
 
 export type VariableTableText = {
   empty: string;
+  reorder: string;
 };
 
 export type VariablePatch = {
@@ -65,6 +66,19 @@ const selectValue = (value: unknown, options: VariableOption[]): string => {
   const raw = String(value ?? '').trim().toLowerCase();
   const match = options.find((option) => option.value.toLowerCase() === raw);
   return match?.value ?? '';
+};
+
+export const moveVariableRow = (
+  rows: VariableMeta[],
+  name: string,
+  offset: -1 | 1,
+): VariableMeta[] => {
+  const index = rows.findIndex((row) => row.name === name);
+  const target = index + offset;
+  if (index < 0 || target < 0 || target >= rows.length) return rows;
+  const next = [...rows];
+  [next[index], next[target]] = [next[target], next[index]];
+  return next;
 };
 
 const Checkbox = ({
@@ -248,6 +262,15 @@ export const VariableTableView = ({
     )));
   };
 
+  const moveRow = (name: string, offset: -1 | 1) => {
+    const nextRows = moveVariableRow(rowsRef.current, name, offset);
+    if (nextRows === rowsRef.current) return;
+    rowsRef.current = nextRows;
+    setRows(nextRows);
+    onPauseVisibleProbe();
+    onReorder(nextRows.map((row) => row.name));
+  };
+
   return (
     <div class="vars-table" role="grid" style={{ '--vars-grid-template': gridTemplate }} data-variable-table-view="preact">
       <div class="vars-table__header" role="row">
@@ -341,7 +364,22 @@ export const VariableTableView = ({
                 }
               }}
             >
-              <div class="vars-table__cell vars-table__cell--rownum" role="gridcell" data-column="rownum">{index + 1}</div>
+              <div
+                class="vars-table__cell vars-table__cell--rownum"
+                role="gridcell"
+                data-column="rownum"
+                tabIndex={0}
+                aria-label={`${text.reorder}: ${variable.name}`}
+                aria-keyshortcuts="ArrowUp ArrowDown"
+                onKeyDown={(event) => {
+                  if (event.key !== 'ArrowUp' && event.key !== 'ArrowDown') return;
+                  event.preventDefault();
+                  event.stopPropagation();
+                  moveRow(variable.name, event.key === 'ArrowUp' ? -1 : 1);
+                }}
+              >
+                {index + 1}
+              </div>
               <div class="vars-table__cell vars-table__cell--input" role="gridcell" data-column="name">
                 <input
                   type="text"

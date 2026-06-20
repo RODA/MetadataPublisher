@@ -600,7 +600,10 @@ export const createVariableTableController = ({
         weightVariable: getRendererWeightVariableName(),
         typeOptions,
         measureOptions,
-        text: { empty: i18n.t('page.variables.none') || 'No variables available.' },
+        text: {
+          empty: i18n.t('page.variables.none') || 'No variables available.',
+          reorder: i18n.t('page.labels.dragToReorder') || 'Reorder',
+        },
         onColumnResize: (index, width) => { columnWidths[index] = width; },
         onColumnResizeEnd: persistColumnWidths,
         onSelectVariable: selectVariable,

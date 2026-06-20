@@ -23,5 +23,7 @@ test('migrated renderer views retain explicit keyboard and ARIA contracts', () =
     assert.match(docMeta, /data-doc-meta-attribute-toggle="preact"[\s\S]*?onKeyDown=/);
     assert.match(variableTable, /class="vars-table" role="grid"/);
     assert.match(variableTable, /class="vars-table__resizer"\s+role="separator"/);
+    assert.match(variableTable, /aria-keyshortcuts="ArrowUp ArrowDown"/);
     assert.match(labels, /class="ds-labels-add"[\s\S]*?aria-label=\{text\.addCategory\}/);
+    assert.match(labels, /class="ds-labels-drag"[\s\S]*?aria-keyshortcuts="ArrowUp ArrowDown"/);
 });
