@@ -20,10 +20,10 @@ defines the smallest safe boundary.
 - Documentation tree: done
 - Remaining renderer surface review: done
 - `ariaTree.ts` controller extraction assessment: done
-- `ariaTree.ts` controller extraction: partial
+- `ariaTree.ts` controller extraction: done
   - Slice 1 pure helper extraction: done
   - Slice 2 table controller extraction: done
-  - Slice 3 variable loading and expansion extraction: not started
+  - Slice 3 variable loading and expansion extraction: done
 - Main codebook/dataset tree Preact migration: deferred until after controller
   extraction
 - Layout, splitters, toolbar, renderer startup, IPC bridge: deferred by design
@@ -194,6 +194,15 @@ Move:
 - `setVarsExpanded`;
 - background prefetch kickoff;
 - `getRendererVariablePrefetchPromise()` barrier handling.
+
+Status:
+
+- Done in `src/library/renderer/tree/datasetVariablesController.ts` via
+  `createVariableLoadingController(...)`.
+- Preserves cover-backed loading, cached metadata hydration, direct
+  variable-name fallback loading, stale owner checks, prefetch promise cleanup,
+  variables expansion state, scroll probe triggering, and the background load
+  idle check.
 
 Coverage:
 

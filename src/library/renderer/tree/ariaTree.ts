@@ -1,10 +1,7 @@
-import { invokeTypedMain } from '../../../transport/appClient';
-import { IpcInvoke } from '../../../transport/ipcRoutes';
 import { i18n } from '../../../i18n';
 import { I18N_BASE } from '../constants';
 import { showDataEditorView, showDatasetView } from '../dataset';
 import { ensureDocLayout } from '../docLayout';
-import { setDatasetLoading } from '../datasetLoading';
 import { getDocSelectedElementName, isDocTabActive } from '../docTree';
 import { renderDocMeta } from '../docMeta';
 import { renderLabelsArea } from '../labels';
@@ -19,20 +16,17 @@ import {
 import {
   getRendererVariableMetadataCache,
   getRendererVariableNamesCache,
-  getRendererVariablePrefetchPromise,
-  setRendererVariableListLoading,
   setRendererVariableMetadataCache,
   setRendererVariableNamesCache,
-  setRendererVariablePrefetchPromise,
 } from '../variableCacheState';
 import { updateDocAddButtons } from './toolbar';
 import { createLifecycleOwnerRegistry } from '../lifecycleOwners';
 import type { DatasetTreeUiState, TreeNode, TreeUiSnapshot, VariableMeta } from './tree.types';
 import {
   buildVariableColumns,
+  createVariableLoadingController,
   createVariableTableController,
   loadVariableColumnWidths,
-  normalizeVariableMetadata,
   persistVariableColumnWidths,
 } from './datasetVariablesController';
 
@@ -332,108 +326,23 @@ export function mountAriaTree(
 
     let varsLoaded = Array.isArray(cachedVariableMetadata);
 
-    const applyVarsExpandedState = () => {
-      varsItem.setAttribute('aria-expanded', varsExpanded ? 'true' : 'false');
-      varsHost.style.display = varsExpanded ? 'block' : 'none';
-    };
+    const variableLoadingController = createVariableLoadingController({
+      ownerSignal: owner.signal,
+      varsItem,
+      varsHost,
+      variableAreaEl,
+      getVarsLoaded: () => varsLoaded,
+      setVarsLoaded: (loaded) => { varsLoaded = loaded; },
+      getVarsExpanded: () => varsExpanded,
+      setVarsExpandedState: (expandedState) => { varsExpanded = expandedState; },
+      renderVariableTable,
+      updateVariableCache,
+      persistTreeState,
+      scheduleFrame: scheduleMountFrame,
+    });
+    if (cachedVariableMetadata) variableLoadingController.populateVarsHost(cachedVariableMetadata);
 
-    const populateVarsHost = (variables: VariableMeta[]) => {
-      varsHost.innerHTML = '';
-      updateVariableCache(variables);
-      renderVariableTable(variables);
-    };
-    if (cachedVariableMetadata) populateVarsHost(cachedVariableMetadata);
-
-    const loadVariables = async (withCover: boolean): Promise<void> => {
-      if (varsLoaded) return;
-      const prefetchPromise = getRendererVariablePrefetchPromise();
-      if (prefetchPromise) {
-        if (withCover) {
-          setDatasetLoading(true);
-          try { await prefetchPromise; } finally {
-            if (!owner.signal.aborted) setDatasetLoading(false);
-          }
-        } else {
-          await prefetchPromise;
-        }
-        if (owner.signal.aborted) return;
-        const cachedMetadata = getRendererVariableMetadataCache();
-        const prefetched = cachedMetadata
-          ? normalizeVariableMetadata(cachedMetadata as unknown)
-          : [];
-        if (prefetched.length) {
-          varsLoaded = true;
-          populateVarsHost(prefetched);
-          persistTreeState();
-          return;
-        }
-        // Prefetch may have failed or produced empty output; fall through to direct load.
-      }
-      const cachedMetadata = getRendererVariableMetadataCache();
-      if (cachedMetadata) {
-        const cached = normalizeVariableMetadata(cachedMetadata as unknown);
-        if (cached.length) {
-          varsLoaded = true;
-          populateVarsHost(cached);
-          persistTreeState();
-          return;
-        }
-      }
-      setRendererVariableListLoading(true);
-      let runner!: Promise<void>;
-      runner = (async () => {
-        if (withCover) setDatasetLoading(true);
-        try {
-          const names: unknown = await invokeTypedMain(IpcInvoke.variableNames);
-          if (owner.signal.aborted) return;
-          const arr = Array.isArray(names) ? (names as string[]) : [];
-          const variables = arr.map((name) => ({ name: String(name) }));
-          varsLoaded = true;
-          populateVarsHost(variables);
-          persistTreeState();
-        } catch (error) {
-          if (owner.signal.aborted) return;
-          varsLoaded = false;
-          varsHost.textContent = '';
-          if (variableAreaEl) {
-            variableAreaEl.innerHTML = '';
-            const errorEl = document.createElement('p');
-            errorEl.className = 'vars-table__empty';
-            errorEl.textContent = `Variable metadata could not be loaded: ${error instanceof Error ? error.message : String(error)}`;
-            variableAreaEl.appendChild(errorEl);
-          }
-        } finally {
-          if (getRendererVariablePrefetchPromise() === runner) {
-            if (withCover) setDatasetLoading(false);
-            setRendererVariableListLoading(false);
-            setRendererVariablePrefetchPromise(null);
-          }
-        }
-      })();
-      setRendererVariablePrefetchPromise(runner);
-      await runner;
-    };
-
-    const ensureVarsLoaded = async (): Promise<void> => {
-      // UX requirement: when metadata is not ready, opening Variables must show loading.
-      await loadVariables(true);
-    };
-
-    const setVarsExpanded = async (nextState: boolean, skipPersist = false) => {
-      if (nextState) await ensureVarsLoaded();
-      if (owner.signal.aborted) return;
-      varsExpanded = nextState;
-      applyVarsExpandedState();
-      if (nextState) {
-        const bodyEl = document.querySelector('.vars-table__body') as HTMLElement | null;
-        bodyEl?.dispatchEvent(new Event('scroll'));
-        scheduleMountFrame(() => {
-          const currentBodyEl = document.querySelector('.vars-table__body') as HTMLElement | null;
-          currentBodyEl?.dispatchEvent(new Event('scroll'));
-        });
-      }
-      if (!skipPersist) persistTreeState();
-    };
+    const setVarsExpanded = variableLoadingController.setVarsExpanded;
 
     const toggleVars = async () => {
       await setVarsExpanded(!varsExpanded);
@@ -498,7 +407,7 @@ export function mountAriaTree(
 
     // No disclosure arrow handling for Variables; expansion managed via row click.
     applyChildrenExpandedState();
-    applyVarsExpandedState();
+    variableLoadingController.applyVarsExpandedState();
     if (varsExpanded) void setVarsExpanded(true, true);
     if (datasetSelectionKind === 'variable') {
       varsItem.classList.add('is-selected');
@@ -508,9 +417,7 @@ export function mountAriaTree(
       if (docBtn) docBtn.disabled = false;
     }
     // Kick off background variable metadata load to avoid later cover flashes
-    if (!varsLoaded && !getRendererVariablePrefetchPromise()) {
-      void loadVariables(false);
-    }
+    variableLoadingController.startBackgroundLoadIfIdle();
   } catch {}
 
   const renderNode = (node: TreeNode): HTMLElement => {
