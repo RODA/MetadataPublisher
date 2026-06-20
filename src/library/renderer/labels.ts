@@ -13,6 +13,7 @@ import { I18N_BASE } from './constants';
 import { coms } from '../../modules/coms';
 import { shouldSuppressCommit } from './commitControlState';
 import { createLifecycleOwnerRegistry } from './lifecycleOwners';
+import { runOwnedMutation } from './ownedAsync';
 import {
   isValueWithinRange,
   normalizeNumericRange,
@@ -174,14 +175,18 @@ export const renderLabelsArea: RenderLabelsArea = (
 
   const applyToBackend = async () => {
     if (!varName || owner.signal.aborted) return;
-    try {
-      const payload = collectFromDom();
-      const res = await invokeTypedMain(IpcInvoke.updateVariableCategories, varName, payload);
-      if (owner.signal.aborted) return;
-      if (!res || typeof res !== 'object' || (res as any).ok !== true) {
+    const payload = collectFromDom();
+    await runOwnedMutation(owner, {
+      execute: () => invokeTypedMain(IpcInvoke.updateVariableCategories, varName, payload),
+      isSuccess: (res) => !!res && typeof res === 'object' && (res as any).ok === true,
+      reject: (res) => {
         const msg = (res as any)?.error || (res as any)?.reason || 'apply failed';
         try { coms.sendTo('main', 'showMessageBox', 'error', 'Update Failed', String(msg)); } catch {}
-      } else {
+      },
+      fail: () => {
+        try { coms.sendTo('main', 'showMessageBox', 'error', 'Update Failed', 'apply failed'); } catch {}
+      },
+      commit: () => {
         // Refresh stats only; keep the labels editor as-is while the user is typing.
         try { coms.send('loadVariableDetailsStatsOnly', varName); } catch {}
         // If Documentation tab is open, refresh its tree so categories/labels are visible there too.
@@ -191,11 +196,8 @@ export const renderLabelsArea: RenderLabelsArea = (
             coms.send('docVarChanged');
           }
         } catch {}
-      }
-    } catch {
-      if (owner.signal.aborted) return;
-      try { coms.sendTo('main', 'showMessageBox', 'error', 'Update Failed', 'apply failed'); } catch {}
-    }
+      },
+    });
   };
 
   table = document.createElement('table');
