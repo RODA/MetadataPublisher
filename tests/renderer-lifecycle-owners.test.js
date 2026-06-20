@@ -12,6 +12,9 @@ const {
 const {
     mountStatsView,
 } = require('../dist/library/renderer/statsView');
+const {
+    mountLabelsView,
+} = require('../dist/library/renderer/labelsView');
 
 test('renderer lifecycle owners dispose replaced and matching components exactly once', () => {
     const registry = createLifecycleOwnerRegistry();
@@ -91,6 +94,23 @@ test('statistics view replacement and disposal unmount the Preact root', () => {
         { view: null, id: 'statsArea' },
         { view: 'second', id: 'statsArea' },
         { view: null, id: 'statsArea' },
+    ]);
+});
+
+test('labels view replacement and disposal unmount the Preact root', () => {
+    const registry = createLifecycleOwnerRegistry();
+    const container = { id: 'labelsArea' };
+    const calls = [];
+    const renderView = (view, root) => calls.push({ view, id: root.id });
+    mountLabelsView(registry.begin('labels-render'), container, 'first', renderView);
+    mountLabelsView(registry.begin('labels-render'), container, 'second', renderView);
+    registry.disposeAll();
+
+    assert.deepEqual(calls, [
+        { view: 'first', id: 'labelsArea' },
+        { view: null, id: 'labelsArea' },
+        { view: 'second', id: 'labelsArea' },
+        { view: null, id: 'labelsArea' },
     ]);
 });
 
