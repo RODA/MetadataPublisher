@@ -87,6 +87,7 @@ jobs:
           name: macos-intel-build
           path: build/output/*.dmg
           if-no-files-found: error
+          retention-days: 1
 
       - name: Confirm target release exists
         if: ${{ inputs.release_tag != '' }}
