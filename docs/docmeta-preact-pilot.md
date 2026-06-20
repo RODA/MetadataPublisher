@@ -65,8 +65,9 @@ state or visible UI. No framework-global store is introduced.
   replacement/unmount.
 - [ ] Locale rerenders use current translations without losing applicable
   focus or edit state.
-- [ ] Descriptions, read-only notices, examples, and XML example formatting are
-  unchanged.
+- [x] Descriptions and their localized fallback render through Preact with the
+  existing class and text behavior.
+- [ ] Read-only notices, examples, and XML example formatting are unchanged.
 - [ ] Mount replacement and explicit unmount release Preact roots and all
   lifecycle-owned work.
 - [ ] The vanilla renderer and Electron sandbox boundary remain unchanged.

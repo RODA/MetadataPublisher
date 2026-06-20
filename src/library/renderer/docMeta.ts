@@ -32,6 +32,8 @@ import {
   setRendererVariableMetadataCache,
 } from './variableCacheState';
 import { createLifecycleOwnerRegistry } from './lifecycleOwners';
+import { DocMetaDescription, mountDocMetaRegion } from './docMetaView';
+import { h } from 'preact';
 
 const docMetaOwners = createLifecycleOwnerRegistry();
 
@@ -628,13 +630,16 @@ export const renderDocMeta: RenderDocMeta = (elementName) => {
   };
 
   // Bottom-left: description (like meta-leaf-bottom-left)
-  const descBody = document.createElement('div');
-  descBody.className = 'meta-leaf-description';
   const descText = elementMeta && typeof (elementMeta as any).description === 'string'
     ? String((elementMeta as any).description)
     : '';
-  descBody.textContent = descText || i18n.t('picker.noDescription', undefined, I18N_BASE);
-  descEl.appendChild(descBody);
+  mountDocMetaRegion(
+    owner,
+    descEl,
+    h(DocMetaDescription, {
+      text: descText || i18n.t('picker.noDescription', undefined, I18N_BASE),
+    }),
+  );
 
   // Bottom-right: attributes/specs (like meta-leaf-bottom-right)
   const perElementSpecs = allowedAttributesFor(elementName);
