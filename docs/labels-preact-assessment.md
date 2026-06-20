@@ -71,20 +71,22 @@ coordination, and lifecycle ownership stay in the vanilla controller.
   - backend rejection shows the existing error message path
   - failed backend apply does not refresh sibling panels as if accepted
 
-## Proposed Boundary
+## Implemented Boundary
 
-The first safe slice mounts Preact only for no-selection, loading, and error
+The first safe slice mounted Preact only for no-selection, loading, and error
 message states through `labelsView.tsx`.
 
-The full table migration should follow only after the table state contract is
-explicit. The controller should continue to own:
+The second slice migrated the editable Labels table to `LabelsTable`, with an
+explicit payload contract. The controller continues to own:
 
 - backend IPC calls
 - debounce timers
 - sibling-panel messages
-- Sortable lifecycle
 - stale-owner handling
 
-The table view should receive typed props and callbacks for row edits, missing
-range edits, add/delete, and reorder. It should not introduce global framework
-state.
+The table view owns local row/range UI state and the Sortable DOM effect for
+the table body. The effect is tied to the Preact mount lifecycle, which is
+itself owned by `labelsRenderOwners`.
+
+The table view receives typed props and callbacks for row edits, missing range
+edits, add/delete, and reorder. It does not introduce global framework state.
