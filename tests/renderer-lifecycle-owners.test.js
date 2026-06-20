@@ -6,6 +6,9 @@ const test = require('node:test');
 const {
     createLifecycleOwnerRegistry,
 } = require('../dist/library/renderer/lifecycleOwners');
+const {
+    mountDocMetaView,
+} = require('../dist/library/renderer/docMetaView');
 
 test('renderer lifecycle owners dispose replaced and matching components exactly once', () => {
     const registry = createLifecycleOwnerRegistry();
@@ -29,6 +32,49 @@ test('renderer lifecycle owners dispose replaced and matching components exactly
     registry.disposeAll();
     assert.equal(second.signal.aborted, true);
     assert.deepEqual(calls, ['first', 'leaf-a', 'leaf-b', 'second']);
+});
+
+test('documentation metadata mount replacement unmounts all Preact roots', () => {
+    const registry = createLifecycleOwnerRegistry();
+    const containers = {
+        top: { id: 'docMetaTop' },
+        description: { id: 'docMetaDesc' },
+        details: { id: 'docMetaBottomRight' },
+    };
+    const calls = [];
+    const renderView = (view, container) => {
+        calls.push({ mounted: view !== null, id: container.id });
+    };
+
+    mountDocMetaView(registry.begin('doc-meta-render'), containers, {
+        top: 'first top',
+        description: 'first description',
+        details: 'first details',
+    }, renderView);
+    mountDocMetaView(registry.begin('doc-meta-render'), containers, {
+        top: 'second top',
+        description: 'second description',
+        details: 'second details',
+    }, renderView);
+
+    assert.deepEqual(calls.map((call) => `${call.mounted ? 'mount' : 'unmount'}:${call.id}`), [
+        'mount:docMetaTop',
+        'mount:docMetaDesc',
+        'mount:docMetaBottomRight',
+        'unmount:docMetaTop',
+        'unmount:docMetaDesc',
+        'unmount:docMetaBottomRight',
+        'mount:docMetaTop',
+        'mount:docMetaDesc',
+        'mount:docMetaBottomRight',
+    ]);
+
+    registry.disposeAll();
+    assert.deepEqual(calls.slice(-3).map((call) => `${call.mounted ? 'mount' : 'unmount'}:${call.id}`), [
+        'unmount:docMetaTop',
+        'unmount:docMetaDesc',
+        'unmount:docMetaBottomRight',
+    ]);
 });
 
 test('rerendered renderer components register long-lived resources with lifecycle owners', () => {

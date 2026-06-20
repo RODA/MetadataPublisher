@@ -4,6 +4,8 @@
     "lib": ["ES2022", "DOM"],
     "target": "ES2022",
     "module": "commonjs",
+    "jsx": "react-jsx",
+    "jsxImportSource": "preact",
     "resolveJsonModule": true,
     "strict": true,
     "noImplicitAny": true,
