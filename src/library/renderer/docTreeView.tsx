@@ -1,5 +1,5 @@
 import { h, render } from 'preact';
-import { useEffect, useMemo, useState } from 'preact/hooks';
+import { useEffect, useMemo, useRef, useState } from 'preact/hooks';
 import type { LifecycleOwner } from './lifecycleOwners';
 import type { DocTreeNode } from './docTree.types';
 
@@ -12,10 +12,13 @@ export type DocTreeViewProps = {
 };
 
 type DocTreeNodeViewProps = Omit<DocTreeViewProps, 'rootNode'> & {
+  rootNode: DocTreeNode;
   node: DocTreeNode;
   path: number[];
+  focusedPath: number[];
   collapsed: Set<string>;
   onToggleCollapsed: (pathKey: string) => void;
+  onMoveFocus: (path: number[]) => void;
 };
 
 const pathKeyOf = (path: number[]): string => path.join('.');
@@ -25,6 +28,63 @@ const pathsEqual = (a: number[] | null, b: number[]): boolean => (
 );
 
 export const shouldSelectDocTreeOnClick = (detail: number): boolean => detail === 0;
+
+export type DocTreeEntry = { node: DocTreeNode; path: number[] };
+
+export const getVisibleDocTreeEntries = (
+  rootNode: DocTreeNode,
+  collapsed: ReadonlySet<string>,
+): DocTreeEntry[] => {
+  const entries: DocTreeEntry[] = [];
+  const visit = (node: DocTreeNode, path: number[]) => {
+    entries.push({ node, path });
+    if (collapsed.has(pathKeyOf(path))) return;
+    node.children?.forEach((child, index) => visit(child, path.concat(index)));
+  };
+  visit(rootNode, []);
+  return entries;
+};
+
+export type DocTreeKeyboardIntent =
+  | { type: 'focus'; path: number[] }
+  | { type: 'toggle'; pathKey: string }
+  | { type: 'select' }
+  | null;
+
+export const getDocTreeKeyboardIntent = (
+  key: string,
+  node: DocTreeNode,
+  path: number[],
+  rootNode: DocTreeNode,
+  collapsed: ReadonlySet<string>,
+): DocTreeKeyboardIntent => {
+  const entries = getVisibleDocTreeEntries(rootNode, collapsed);
+  const currentKey = pathKeyOf(path);
+  const index = entries.findIndex((entry) => pathKeyOf(entry.path) === currentKey);
+  const hasChildren = !!node.children?.length;
+  const isCollapsed = collapsed.has(currentKey);
+  if (key === 'ArrowDown') {
+    const next = entries[index + 1];
+    return next ? { type: 'focus', path: next.path } : null;
+  }
+  if (key === 'ArrowUp') {
+    const previous = entries[index - 1];
+    return previous ? { type: 'focus', path: previous.path } : null;
+  }
+  if (key === 'ArrowRight' && hasChildren) {
+    return isCollapsed
+      ? { type: 'toggle', pathKey: currentKey }
+      : { type: 'focus', path: path.concat(0) };
+  }
+  if (key === 'ArrowLeft') {
+    if (hasChildren && !isCollapsed) return { type: 'toggle', pathKey: currentKey };
+    return path.length ? { type: 'focus', path: path.slice(0, -1) } : null;
+  }
+  if (key === 'Home') return { type: 'focus', path: entries[0].path };
+  if (key === 'End') return { type: 'focus', path: entries[entries.length - 1].path };
+  if (key === 'Enter' || key === ' ') return { type: 'select' };
+  return null;
+};
 
 const collectExpandablePaths = (node: DocTreeNode, path: number[] = [], out: string[] = []): string[] => {
   if (Array.isArray(node.children) && node.children.length) {
@@ -37,12 +97,15 @@ const collectExpandablePaths = (node: DocTreeNode, path: number[] = [], out: str
 const DocTreeNodeView = ({
   node,
   path,
+  rootNode,
+  focusedPath,
   selectedPath,
   formatLabel,
   isRepeatable,
   onSelect,
   collapsed,
   onToggleCollapsed,
+  onMoveFocus,
 }: DocTreeNodeViewProps) => {
   const hasChildren = Array.isArray(node.children) && node.children.length > 0;
   const pathKey = pathKeyOf(path);
@@ -57,7 +120,22 @@ const DocTreeNodeView = ({
     <li
       class={className}
       data-doc-path={pathKey}
+      role="treeitem"
+      aria-selected={pathsEqual(selectedPath, path) ? 'true' : 'false'}
       aria-expanded={hasChildren ? (isCollapsed ? 'false' : 'true') : undefined}
+      tabIndex={pathsEqual(focusedPath, path) ? 0 : -1}
+      onFocus={(event) => {
+        if (event.target === event.currentTarget) onMoveFocus(path);
+      }}
+      onKeyDown={(event) => {
+        const intent = getDocTreeKeyboardIntent(event.key, node, path, rootNode, collapsed);
+        if (!intent) return;
+        event.preventDefault();
+        event.stopPropagation();
+        if (intent.type === 'focus') onMoveFocus(intent.path);
+        if (intent.type === 'toggle') onToggleCollapsed(intent.pathKey);
+        if (intent.type === 'select') handleSelect();
+      }}
     >
       <div
         class="tree__row"
@@ -83,18 +161,21 @@ const DocTreeNodeView = ({
         </span>
       </div>
       {hasChildren ? (
-        <ul class="tree__group" style={{ display: isCollapsed ? 'none' : undefined }}>
+        <ul class="tree__group" role="group" style={{ display: isCollapsed ? 'none' : undefined }}>
           {node.children!.map((child, index) => (
             <DocTreeNodeView
               key={`${pathKey}/${index}/${child.name}`}
               node={child}
               path={path.concat(index)}
+              rootNode={rootNode}
+              focusedPath={focusedPath}
               selectedPath={selectedPath}
               formatLabel={formatLabel}
               isRepeatable={isRepeatable}
               onSelect={onSelect}
               collapsed={collapsed}
               onToggleCollapsed={onToggleCollapsed}
+              onMoveFocus={onMoveFocus}
             />
           ))}
         </ul>
@@ -107,6 +188,11 @@ export const DocTreeView = (props: DocTreeViewProps) => {
   const [currentSelectedPath, setCurrentSelectedPath] = useState<number[] | null>(() => (
     props.selectedPath ? [...props.selectedPath] : null
   ));
+  const [focusedPath, setFocusedPath] = useState<number[]>(() => (
+    props.selectedPath ? [...props.selectedPath] : []
+  ));
+  const rootRef = useRef<HTMLUListElement | null>(null);
+  const restoreFocusRef = useRef(false);
   const expandablePaths = useMemo(() => collectExpandablePaths(props.rootNode), [props.rootNode]);
   const expandablePathSet = useMemo(() => new Set(expandablePaths), [expandablePaths]);
   const [collapsed, setCollapsed] = useState<Set<string>>(() => new Set());
@@ -118,6 +204,15 @@ export const DocTreeView = (props: DocTreeViewProps) => {
     setCurrentSelectedPath(props.selectedPath ? [...props.selectedPath] : null);
   }, [props.selectedPath]);
 
+  useEffect(() => {
+    if (!restoreFocusRef.current) return;
+    restoreFocusRef.current = false;
+    const key = pathKeyOf(focusedPath);
+    const item = Array.from(rootRef.current?.querySelectorAll<HTMLElement>('[data-doc-path]') ?? [])
+      .find((candidate) => candidate.dataset.docPath === key);
+    item?.focus();
+  }, [focusedPath]);
+
   const toggleCollapsed = (pathKey: string) => {
     setCollapsed((current) => {
       const next = new Set(current);
@@ -128,16 +223,23 @@ export const DocTreeView = (props: DocTreeViewProps) => {
   };
 
   return (
-    <ul class="tree" data-doc-tree-view="preact">
+    <ul class="tree" role="tree" data-doc-tree-view="preact" ref={rootRef}>
       <DocTreeNodeView
         {...props}
         node={props.rootNode}
         path={[]}
+        rootNode={props.rootNode}
+        focusedPath={focusedPath}
         selectedPath={currentSelectedPath}
         collapsed={visibleCollapsed}
         onToggleCollapsed={toggleCollapsed}
+        onMoveFocus={(path) => {
+          restoreFocusRef.current = true;
+          setFocusedPath([...path]);
+        }}
         onSelect={(name, path) => {
           setCurrentSelectedPath([...path]);
+          setFocusedPath([...path]);
           props.onSelect(name, path);
         }}
       />

@@ -42,6 +42,7 @@ export const DocMetaContentEditor = ({
       class="form-control"
       style={{ marginBottom: '10px', ...(height && height > 0 ? { height: `${height}px` } : {}) }}
       defaultValue={value}
+      aria-label={label}
       disabled={disabled}
       title={disabled ? disabledTitle : undefined}
       onInput={(event) => onInput(event.currentTarget.value)}
@@ -69,11 +70,17 @@ export const DocMetaContentToggle = ({
       role="checkbox"
       tabIndex={0}
       aria-checked={checked ? 'true' : 'false'}
+      aria-label={label}
       data-fill="true"
       data-doc-meta-content-toggle="preact"
       style="--active-color: #7bb798"
       onClick={(event) => {
         event.stopPropagation();
+        onToggle();
+      }}
+      onKeyDown={(event) => {
+        if (event.key !== 'Enter' && event.key !== ' ') return;
+        event.preventDefault();
         onToggle();
       }}
     >
@@ -128,6 +135,7 @@ export const DocMetaAttributeSelect = ({
     style={{ marginBottom: '10px' }}
     data-attr-name={attrName}
     data-doc-meta-attribute-view="preact"
+    aria-label={attrName}
     value={value}
     disabled={disabled}
     title={disabled ? disabledTitle : undefined}
@@ -156,6 +164,7 @@ export const DocMetaAttributeText = ({
     style={{ marginBottom: '10px' }}
     data-attr-name={attrName}
     data-doc-meta-attribute-view="preact"
+    aria-label={attrName}
     defaultValue={value}
     disabled={disabled}
     title={disabled ? disabledTitle : undefined}
@@ -181,14 +190,20 @@ export const DocMetaAttributeToggle = ({
     <div
       class="custom-checkbox ds-labels-table__checkbox meta-leaf-attr-check"
       role="checkbox"
-      tabIndex={0}
+      tabIndex={disabled ? -1 : 0}
       aria-checked={checked ? 'true' : 'false'}
       aria-disabled={disabled ? 'true' : undefined}
+      aria-label={name}
       data-fill="true"
       data-doc-meta-attribute-toggle="preact"
       style="--active-color: #7bb798"
       onClick={disabled ? undefined : (event) => {
         event.stopPropagation();
+        onToggle();
+      }}
+      onKeyDown={disabled ? undefined : (event) => {
+        if (event.key !== 'Enter' && event.key !== ' ') return;
+        event.preventDefault();
         onToggle();
       }}
     >

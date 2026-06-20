@@ -333,7 +333,7 @@ const main = async () => {
     );
     await win.webContents.executeJavaScript(`(() => {
         document.querySelector('#docMetaBottomRight [data-doc-meta-content-toggle="preact"]')
-            ?.dispatchEvent(new MouseEvent('click', { bubbles: true }));
+            ?.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', bubbles: true }));
         return true;
     })()`, true);
     await waitFor(
@@ -357,8 +357,8 @@ const main = async () => {
             candidate.getAttribute('data-doc-path') &&
             /varformat|F2\.0/i.test(candidate.textContent || '')
         ));
-        const row = item?.querySelector(':scope > .tree__row');
-        row?.dispatchEvent(new MouseEvent('click', { bubbles: true }));
+        item?.focus();
+        item?.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', bubbles: true }));
         return {
             path: item?.getAttribute('data-doc-path') || '',
             items: items.map((candidate) => ({

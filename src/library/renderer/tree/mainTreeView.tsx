@@ -109,26 +109,22 @@ const MainTreeNodeView = (props: MainTreeNodeViewProps): ComponentChildren => {
   const hasChildren = !!node.children?.length;
   const expanded = hasChildren && expandedIds.has(node.id);
 
-  const applyKeyboardIntent = (key: string) => {
-    const intent = getTreeKeyboardIntent(key, node, root, expandedIds);
-    if (!intent) return;
-    if (intent.type === 'focus') props.onFocusChange(intent.id);
-    if (intent.type === 'toggle') props.onToggle(intent.id);
-    if (intent.type === 'select') props.onSelect(intent.node, intent.toggleIfParent);
-  };
-
   return (
     <li
       class={`tree__item${selectedId === node.id ? ' is-selected' : ''}`}
       role="treeitem"
       id={`tree-${node.id}`}
       aria-expanded={hasChildren ? (expanded ? 'true' : 'false') : undefined}
+      aria-selected={selectedId === node.id ? 'true' : 'false'}
       tabIndex={focusedId === node.id ? 0 : -1}
       onKeyDown={(event) => {
-        if (['ArrowDown', 'ArrowUp', 'Home', 'End', 'Enter', ' '].includes(event.key)) {
-          event.preventDefault();
-        }
-        applyKeyboardIntent(event.key);
+        const intent = getTreeKeyboardIntent(event.key, node, root, expandedIds);
+        if (!intent) return;
+        event.preventDefault();
+        event.stopPropagation();
+        if (intent.type === 'focus') props.onFocusChange(intent.id);
+        if (intent.type === 'toggle') props.onToggle(intent.id);
+        if (intent.type === 'select') props.onSelect(intent.node, intent.toggleIfParent);
       }}
     >
       <div class="tree__row">
@@ -174,6 +170,7 @@ export const DatasetNavigationView = (props: DatasetNavigationViewProps) => (
         <div
           class={`tree-indicator is-clickable${props.childrenExpanded ? ' is-open' : ''}`}
           data-dataset-navigation-view="preact"
+          role="button"
           aria-label="Dataset indicator"
           aria-expanded={props.childrenExpanded ? 'true' : 'false'}
           tabIndex={0}
@@ -185,6 +182,9 @@ export const DatasetNavigationView = (props: DatasetNavigationViewProps) => (
             if (event.key === 'Enter' || event.key === ' ') {
               event.preventDefault();
               props.onOpenDataset();
+            } else if (shouldToggleDatasetChildren(event.key, props.childrenExpanded)) {
+              event.preventDefault();
+              props.onToggleChildren();
             }
           }}
         >
@@ -196,14 +196,8 @@ export const DatasetNavigationView = (props: DatasetNavigationViewProps) => (
           />
           <span
             class="tree__disclosure"
+            aria-hidden="true"
             onClick={(event) => {
-              event.preventDefault();
-              event.stopPropagation();
-              props.onToggleChildren();
-            }}
-            onKeyDown={(event) => {
-              const shouldToggle = shouldToggleDatasetChildren(event.key, props.childrenExpanded);
-              if (!shouldToggle) return;
               event.preventDefault();
               event.stopPropagation();
               props.onToggleChildren();
@@ -218,12 +212,19 @@ export const DatasetNavigationView = (props: DatasetNavigationViewProps) => (
         </div>
         <ul
           class="tree__group tree-ds-children"
-          role="group"
+          role="tree"
           style={{ display: props.childrenExpanded ? 'block' : 'none' }}
         >
           <li
             class={`tree__item${props.selectionKind === 'editor' ? ' is-selected' : ''}`}
             role="treeitem"
+            aria-selected={props.selectionKind === 'editor' ? 'true' : 'false'}
+            tabIndex={0}
+            onKeyDown={(event) => {
+              if (event.key !== 'Enter' && event.key !== ' ') return;
+              event.preventDefault();
+              props.onSelectEditor();
+            }}
           >
             <div
               class="tree__row"
@@ -243,6 +244,13 @@ export const DatasetNavigationView = (props: DatasetNavigationViewProps) => (
             class={`tree__item${props.selectionKind === 'variable' ? ' is-selected' : ''}`}
             role="treeitem"
             aria-expanded={props.variablesExpanded ? 'true' : 'false'}
+            aria-selected={props.selectionKind === 'variable' ? 'true' : 'false'}
+            tabIndex={0}
+            onKeyDown={(event) => {
+              if (event.key !== 'Enter' && event.key !== ' ') return;
+              event.preventDefault();
+              props.onSelectVariables();
+            }}
           >
             <div
               class="tree__row"
