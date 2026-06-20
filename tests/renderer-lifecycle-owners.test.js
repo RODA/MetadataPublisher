@@ -184,6 +184,7 @@ test('rerendered renderer components register long-lived resources with lifecycl
     const metaLeafView = fs.readFileSync(path.join(root, 'src/library/renderer/tree/metaLeafView.tsx'), 'utf8');
     const stats = fs.readFileSync(path.join(root, 'src/library/renderer/stats.ts'), 'utf8');
     const ariaTree = fs.readFileSync(path.join(root, 'src/library/renderer/tree/ariaTree.ts'), 'utf8');
+    const datasetVariablesController = fs.readFileSync(path.join(root, 'src/library/renderer/tree/datasetVariablesController.ts'), 'utf8');
     const docMeta = fs.readFileSync(path.join(root, 'src/library/renderer/docMeta.ts'), 'utf8');
     const docTree = fs.readFileSync(path.join(root, 'src/library/renderer/docTree.ts'), 'utf8');
     const docTreeView = fs.readFileSync(path.join(root, 'src/library/renderer/docTreeView.tsx'), 'utf8');
@@ -199,7 +200,8 @@ test('rerendered renderer components register long-lived resources with lifecycl
     assert.match(labels, /if \(owner\.signal\.aborted\) return;/);
     assert.match(labelsView, /return \(\) => sortable\.destroy\(\)/);
     assert.match(stats, /owner\.onDispose\(coms\.on\('loadVariableDetailsStatsOnly'/);
-    assert.match(ariaTree, /ariaTreeOwners\.begin\(`\$\{ownerKey\}:variable-table`\)/);
+    assert.match(ariaTree, /beginOwner: \(key\) => ariaTreeOwners\.begin\(key\)/);
+    assert.match(datasetVariablesController, /beginOwner\(`\$\{ownerKey\}:variable-table`\)/);
     assert.match(variableTableView, /return \(\) => sortable\.destroy\(\)/);
     assert.match(ariaTree, /getRendererVariablePrefetchPromise\(\) === runner/);
     assert.match(docMeta, /docMetaOwners\.begin\('doc-meta-render'\)/);

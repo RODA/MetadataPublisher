@@ -22,7 +22,7 @@ defines the smallest safe boundary.
 - `ariaTree.ts` controller extraction assessment: done
 - `ariaTree.ts` controller extraction: partial
   - Slice 1 pure helper extraction: done
-  - Slice 2 table controller extraction: not started
+  - Slice 2 table controller extraction: done
   - Slice 3 variable loading and expansion extraction: not started
 - Main codebook/dataset tree Preact migration: deferred until after controller
   extraction
@@ -168,6 +168,16 @@ Move controller-owned table operations behind a factory:
 - `reorderVariables`;
 - `updateCachedVariable`;
 - `mountVariableTableView(...)` call.
+
+Status:
+
+- Done in `src/library/renderer/tree/datasetVariablesController.ts` via
+  `createVariableTableController(...)`.
+- `ariaTree.ts` keeps the public mount point and dataset navigation state, and
+  passes explicit callbacks for sibling-panel coordination.
+- `tests/renderer-lifecycle-owners.test.js` now asserts both sides of the
+  lifecycle boundary: `ariaTree.ts` delegates owner creation and the extracted
+  controller begins the variable-table owner.
 
 Coverage:
 
