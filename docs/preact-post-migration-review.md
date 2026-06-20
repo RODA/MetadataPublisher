@@ -138,11 +138,13 @@ state, backend work, Electron boundaries, or global lifecycle.
 
 ## Residual Backlog
 
-- Keyboard reordering for Sortable-backed Labels and Variables remains a
-  separate accessibility enhancement; pointer drag behavior is unchanged.
-- Full assistive-technology testing is not automated. Current coverage verifies
-  DOM roles/attributes, pure keyboard navigation, and real Electron keyboard
-  activation.
+- Keyboard reordering for Sortable-backed Labels and Variables is implemented
+  through the same controller persistence and rollback contracts as pointer
+  drag.
+- Automated assistive-technology coverage enables Electron accessibility
+  support and inspects the full Chromium accessibility tree. Human evaluation
+  of synthesized announcements remains necessary and is documented in
+  `docs/assistive-technology-test.md`.
 - Layout, splitters, toolbar ownership, renderer startup, and IPC bridge should
   remain vanilla unless a specific product change demonstrates a better
   framework boundary.
@@ -152,7 +154,7 @@ state, backend work, Electron boundaries, or global lifecycle.
 
 Passed:
 
-- `npm test` (168 tests)
+- `npm test` (170 tests)
 - `npm run architecture:report`
 - `npm run i18n:check`
 - `git diff --check`

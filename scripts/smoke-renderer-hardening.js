@@ -49,9 +49,46 @@ const waitFor = async (win, expression, description, timeoutMs = 8000) => {
     throw new Error(`Timed out waiting for ${description}.`);
 };
 
+const inspectAccessibilityTree = async (win) => {
+    const debug = win.webContents.debugger;
+    let attachedHere = false;
+    if (!debug.isAttached()) {
+        debug.attach('1.3');
+        attachedHere = true;
+    }
+    try {
+        await debug.sendCommand('Accessibility.enable');
+        const result = await debug.sendCommand('Accessibility.getFullAXTree');
+        const nodes = Array.isArray(result?.nodes) ? result.nodes : [];
+        const roleOf = (node) => String(node?.role?.value || '').toLowerCase();
+        const nameOf = (node) => String(node?.name?.value || '').trim();
+        const propertyOf = (node, name) => node?.properties
+            ?.find((property) => property.name === name)?.value?.value;
+        const requireNode = (description, predicate) => {
+            const node = nodes.find(predicate);
+            if (!node) throw new Error(`Accessibility tree is missing ${description}.`);
+            return node;
+        };
+
+        requireNode('a named dataset button', (node) => roleOf(node) === 'button' && /dataset/i.test(nameOf(node)));
+        requireNode('the main tree', (node) => roleOf(node) === 'tree');
+        requireNode('a selected tree item', (node) => roleOf(node) === 'treeitem' && propertyOf(node, 'selected') === true);
+        requireNode('the variable grid', (node) => roleOf(node) === 'grid');
+        requireNode('a named column separator', (node) => roleOf(node) === 'separator' && !!nameOf(node));
+        requireNode('a named checkbox', (node) => roleOf(node) === 'checkbox' && !!nameOf(node));
+        requireNode('a keyboard reorder shortcut', (node) => (
+            propertyOf(node, 'keyshortcuts') === 'ArrowUp ArrowDown'
+            && !!nameOf(node)
+        ));
+    } finally {
+        if (attachedHere && debug.isAttached()) debug.detach();
+    }
+};
+
 const main = async () => {
     process.env.NODE_ENV = process.env.NODE_ENV || 'development';
     await app.whenReady();
+    app.setAccessibilitySupportEnabled(true);
 
     registerSmokeRendererIpc(ipcMain, {
         forwardSendTo: true,
@@ -251,6 +288,7 @@ const main = async () => {
         `document.querySelector('#labelsArea [data-labels-table-view="preact"] .ds-labels-data-row') !== null`,
         'Preact labels table'
     );
+    await inspectAccessibilityTree(win);
     await win.webContents.executeJavaScript(`(() => {
         const input = document.querySelector('#labelsArea .ds-labels-data-row .ds-labels-table__label input');
         if (!input) return false;
@@ -661,6 +699,7 @@ const main = async () => {
     console.log('[smoke-renderer-hardening] Preact statistics render and options passed.');
     console.log('[smoke-renderer-hardening] Preact labels edit commit passed.');
     console.log('[smoke-renderer-hardening] Keyboard table reordering passed.');
+    console.log('[smoke-renderer-hardening] Electron accessibility tree passed.');
     console.log('[smoke-renderer-hardening] Dataset replacement race passed.');
     console.log('[smoke-renderer-hardening] IPC metadata failure state passed.');
     console.log('[smoke-renderer-hardening] Preact dataset navigation passed.');
