@@ -52,6 +52,11 @@ jobs:
       - name: Build Electron app (Linux Intel)
         run: npx electron-builder --linux AppImage deb --x64 --publish never
 
+      - name: Configure Chromium sandbox for packaged smoke
+        run: |
+          sudo chown root:root build/output/linux-unpacked/chrome-sandbox
+          sudo chmod 4755 build/output/linux-unpacked/chrome-sandbox
+
       - name: Smoke packaged app security
         run: xvfb-run -a npm run smoke:packaged-security
 
