@@ -49,10 +49,13 @@ type CodebookLoadActionsDeps = {
         fallbackCommand: string,
         opts?: { returnValue?: boolean }
     ) => Promise<unknown>;
+    abortBackgroundIndex: () => void;
     scheduleXmlIndex: (hostFilePath: string, delayMs?: number) => void;
     broadcastMonolang: () => void;
+    broadcastLoadedCodebook?: (codebook: ReturnType<typeof getLoadedCodebook>) => void;
     timingLog: (label: string, details?: Record<string, unknown>) => void;
     now: () => number;
+    getUserDataDir?: () => string;
     confirmDiscardUnsavedChanges?: () => Promise<boolean>;
 };
 
@@ -94,6 +97,7 @@ export const createCodebookLoadActions = (deps: CodebookLoadActionsDeps) => {
         if (deps.confirmDiscardUnsavedChanges && !await deps.confirmDiscardUnsavedChanges()) {
             return { ok: false, reason: 'cancelled', error: '' };
         }
+        deps.abortBackgroundIndex();
 
         const backend = getBackend();
         const win = deps.getWindow();
@@ -120,7 +124,7 @@ export const createCodebookLoadActions = (deps: CodebookLoadActionsDeps) => {
                 const stableImport = await createStableImportSource({
                     hostFilePath,
                     dropTempDir: deps.dropTempDir,
-                    userDataDir: appEnvironment.getHostUserDataDir(),
+                    userDataDir: (deps.getUserDataDir ?? appEnvironment.getHostUserDataDir)(),
                 });
                 stableSourcePath = stableImport.stableSourcePath;
                 if (stableImport.copied) {
@@ -199,7 +203,7 @@ export const createCodebookLoadActions = (deps: CodebookLoadActionsDeps) => {
                 effectiveLoadPath,
                 stableSourcePath,
                 isXmlInput,
-                userDataDir: appEnvironment.getHostUserDataDir(),
+                userDataDir: (deps.getUserDataDir ?? appEnvironment.getHostUserDataDir)(),
                 setLoadedCodebook,
                 setLoadedCodebookSourcePath,
                 setLoadedCodebookExportHintPath,
@@ -230,7 +234,7 @@ export const createCodebookLoadActions = (deps: CodebookLoadActionsDeps) => {
                 scheduleXmlIndex: deps.scheduleXmlIndex,
             });
             deps.broadcastMonolang();
-            hostView.broadcastLoadedCodebook(getLoadedCodebook());
+            (deps.broadcastLoadedCodebook ?? hostView.broadcastLoadedCodebook)(getLoadedCodebook());
             deps.timingLog('loadCodebookFile:done', { ms: deps.now() - totalStart });
             return { ok: true };
         } finally {
