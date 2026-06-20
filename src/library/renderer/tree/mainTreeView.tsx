@@ -1,4 +1,4 @@
-import { render } from 'preact';
+import { Fragment, render } from 'preact';
 import type { ComponentChildren } from 'preact';
 import type { LifecycleOwner } from '../lifecycleOwners';
 import type { TreeNode } from './tree.types';
@@ -11,6 +11,23 @@ export type MainCodebookTreeViewProps = {
   onToggle: (id: string) => void;
   onFocusChange: (id: string) => void;
   onSelect: (node: TreeNode, toggleIfParent: boolean) => void;
+};
+
+export type DatasetNavigationViewProps = {
+  visible: boolean;
+  childrenExpanded: boolean;
+  variablesExpanded: boolean;
+  selectionKind: 'editor' | 'variable' | null;
+  text: { dataset: string; dataEditor: string; variables: string };
+  onOpenDataset: () => void;
+  onToggleChildren: () => void;
+  onSelectEditor: () => void;
+  onSelectVariables: () => void;
+};
+
+export type MainTreeViewProps = {
+  codebook: MainCodebookTreeViewProps;
+  dataset: DatasetNavigationViewProps;
 };
 
 export type TreeKeyboardIntent =
@@ -78,6 +95,13 @@ export const getTreeKeyboardIntent = (
   return null;
 };
 
+export const shouldToggleDatasetChildren = (key: string, expanded: boolean): boolean => (
+  key === 'Enter'
+  || key === ' '
+  || (key === 'ArrowRight' && !expanded)
+  || (key === 'ArrowLeft' && expanded)
+);
+
 type MainTreeNodeViewProps = MainCodebookTreeViewProps & { node: TreeNode };
 
 const MainTreeNodeView = (props: MainTreeNodeViewProps): ComponentChildren => {
@@ -141,6 +165,116 @@ export const MainCodebookTreeView = (props: MainCodebookTreeViewProps) => (
   <ul class="tree" role="tree" data-main-tree-view="preact">
     <MainTreeNodeView {...props} node={props.root} />
   </ul>
+);
+
+export const DatasetNavigationView = (props: DatasetNavigationViewProps) => (
+  <Fragment>
+    {props.visible ? (
+      <Fragment>
+        <div
+          class={`tree-indicator is-clickable${props.childrenExpanded ? ' is-open' : ''}`}
+          data-dataset-navigation-view="preact"
+          aria-label="Dataset indicator"
+          aria-expanded={props.childrenExpanded ? 'true' : 'false'}
+          tabIndex={0}
+          onClick={(event) => {
+            event.preventDefault();
+            props.onOpenDataset();
+          }}
+          onKeyDown={(event) => {
+            if (event.key === 'Enter' || event.key === ' ') {
+              event.preventDefault();
+              props.onOpenDataset();
+            }
+          }}
+        >
+          <img
+            class="tree-indicator__icon"
+            src="../assets/database.svg"
+            alt=""
+            aria-hidden="true"
+          />
+          <span
+            class="tree__disclosure"
+            onClick={(event) => {
+              event.preventDefault();
+              event.stopPropagation();
+              props.onToggleChildren();
+            }}
+            onKeyDown={(event) => {
+              const shouldToggle = shouldToggleDatasetChildren(event.key, props.childrenExpanded);
+              if (!shouldToggle) return;
+              event.preventDefault();
+              event.stopPropagation();
+              props.onToggleChildren();
+            }}
+          />
+          <span
+            class="tree-indicator__label tree__label"
+            data-i18n="page.main.dataset"
+          >
+            {props.text.dataset}
+          </span>
+        </div>
+        <ul
+          class="tree__group tree-ds-children"
+          role="group"
+          style={{ display: props.childrenExpanded ? 'block' : 'none' }}
+        >
+          <li
+            class={`tree__item${props.selectionKind === 'editor' ? ' is-selected' : ''}`}
+            role="treeitem"
+          >
+            <div
+              class="tree__row"
+              onClick={(event) => {
+                event.preventDefault();
+                event.stopPropagation();
+                props.onSelectEditor();
+              }}
+            >
+              <span class="tree__disclosure is-leaf" />
+              <span class="tree__label" data-i18n="page.main.dataEditor">
+                <span class="tree__label-text">{props.text.dataEditor}</span>
+              </span>
+            </div>
+          </li>
+          <li
+            class={`tree__item${props.selectionKind === 'variable' ? ' is-selected' : ''}`}
+            role="treeitem"
+            aria-expanded={props.variablesExpanded ? 'true' : 'false'}
+          >
+            <div
+              class="tree__row"
+              onClick={(event) => {
+                event.preventDefault();
+                event.stopPropagation();
+                props.onSelectVariables();
+              }}
+            >
+              <span class="tree__disclosure is-leaf" style={{ visibility: 'hidden' }} />
+              <span class="tree__label" data-i18n="page.main.variables">
+                <span class="tree__label-text">{props.text.variables}</span>
+              </span>
+            </div>
+            <ul
+              class="tree__group tree-ds-vars"
+              role="group"
+              style={{ display: props.variablesExpanded ? 'block' : 'none' }}
+            />
+          </li>
+        </ul>
+      </Fragment>
+    ) : null}
+    <div class="tree-bottom-spacer" />
+  </Fragment>
+);
+
+export const MainTreeView = ({ codebook, dataset }: MainTreeViewProps) => (
+  <Fragment>
+    <MainCodebookTreeView {...codebook} />
+    <DatasetNavigationView {...dataset} />
+  </Fragment>
 );
 
 export const mountMainTreeView = (

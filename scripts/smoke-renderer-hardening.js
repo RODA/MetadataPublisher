@@ -154,11 +154,12 @@ const main = async () => {
     await waitFor(win, 'window.metadataPublisherRendererReady === "main"', 'renderer readiness');
     await wait(500);
     win.webContents.send('xmlcodebook', { name: 'codeBook', children: [], dataset_missing: false });
-    await waitFor(win, 'document.querySelector(".tree-indicator .tree__disclosure") !== null', 'dataset tree');
+    await waitFor(win, 'document.querySelector("[data-dataset-navigation-view=\\"preact\\"] .tree__disclosure") !== null', 'Preact dataset tree');
     await waitFor(win, 'document.querySelector("[data-main-tree-view=\\"preact\\"] #tree-root") !== null', 'Preact main tree');
     await win.webContents.executeJavaScript(`(() => {
-        document.querySelector('#tree-root > .tree__row .tree__label')
-            ?.dispatchEvent(new MouseEvent('click', { bubbles: true }));
+        const root = document.querySelector('#tree-root');
+        root?.focus();
+        root?.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', bubbles: true }));
         return true;
     })()`, true);
     await waitFor(
@@ -170,6 +171,13 @@ const main = async () => {
 
     await win.webContents.executeJavaScript(`(() => {
         document.querySelector('.tree-indicator .tree__disclosure')?.dispatchEvent(new MouseEvent('click', { bubbles: true }));
+        const rows = Array.from(document.querySelectorAll('.tree-ds-children > .tree__item > .tree__row'));
+        rows.find((row) => row.textContent && row.textContent.includes('Data editor'))
+            ?.dispatchEvent(new MouseEvent('click', { bubbles: true }));
+        return true;
+    })()`, true);
+    await waitFor(win, 'document.querySelector(".tree-ds-children > .tree__item:first-child")?.classList.contains("is-selected") === true', 'Preact Data Editor selection');
+    await win.webContents.executeJavaScript(`(() => {
         const rows = Array.from(document.querySelectorAll('.tree-ds-children > .tree__item > .tree__row'));
         rows.find((row) => row.textContent && row.textContent.includes('Variables'))
             ?.dispatchEvent(new MouseEvent('click', { bubbles: true }));
@@ -463,7 +471,7 @@ const main = async () => {
     win.webContents.send('i18nLanguageChanged', 'ro');
     await waitFor(
         win,
-        `document.querySelector('#docMetaTop [data-i18n="page.metadata.content"]')?.textContent === 'Conținut'`,
+        `document.querySelector('#docMetaTop [data-i18n="page.metadata.content"]')?.textContent === 'Conținut' && document.querySelector('[data-dataset-navigation-view="preact"] [data-i18n="page.main.dataset"]')?.textContent === 'Conexiune set de date'`,
         'Preact documentation locale update'
     );
     const localeFocusPreserved = await win.webContents.executeJavaScript(`(() => {
@@ -474,7 +482,7 @@ const main = async () => {
     win.webContents.send('i18nLanguageChanged', 'en');
     await waitFor(
         win,
-        `document.querySelector('#docMetaTop [data-i18n="page.metadata.content"]')?.textContent === 'Content'`,
+        `document.querySelector('#docMetaTop [data-i18n="page.metadata.content"]')?.textContent === 'Content' && document.querySelector('[data-dataset-navigation-view="preact"] [data-i18n="page.main.dataset"]')?.textContent === 'Dataset connection'`,
         'Preact documentation locale restoration'
     );
     await win.webContents.executeJavaScript(`(() => {
@@ -579,10 +587,22 @@ const main = async () => {
             ?.dispatchEvent(new MouseEvent('click', { bubbles: true }));
         return true;
     })()`, true);
+    await waitFor(win, `document.querySelector('.vars-table__row[data-var-name="FAIL_VAR"]') !== null`, 'failure variable row');
+    await win.webContents.executeJavaScript(`(() => {
+        document.querySelector('.vars-table__body')?.dispatchEvent(new Event('scroll', { bubbles: true }));
+        return true;
+    })()`, true);
     await waitFor(
         win,
         `document.querySelector('.vars-table__row[data-var-name="FAIL_VAR"]')?.dataset.metadataState === 'error'`,
         'visible metadata failure state'
+    );
+
+    win.webContents.send('xmlcodebook', { name: 'codeBook', children: [], dataset_missing: true });
+    await waitFor(
+        win,
+        `document.querySelector('[data-main-tree-view="preact"] #tree-root') !== null && document.querySelector('[data-dataset-navigation-view="preact"]') === null`,
+        'dataset-missing Preact tree'
     );
 
     console.log('[smoke-renderer-hardening] Hydration convergence passed.');
@@ -602,6 +622,7 @@ const main = async () => {
     console.log('[smoke-renderer-hardening] Preact labels edit commit passed.');
     console.log('[smoke-renderer-hardening] Dataset replacement race passed.');
     console.log('[smoke-renderer-hardening] IPC metadata failure state passed.');
+    console.log('[smoke-renderer-hardening] Preact dataset navigation passed.');
     win.close();
 };
 
