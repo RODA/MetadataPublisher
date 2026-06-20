@@ -2,7 +2,7 @@
 const { app, BrowserWindow } = require('electron');
 const path = require('path');
 
-process.env.NODE_ENV = 'test';
+process.env.NODE_ENV = process.env.NODE_ENV || 'test';
 require('../dist/main');
 
 const fixture = process.argv[2] || '/Users/dusadrian/_ESS9RO_v2.xml';
@@ -31,6 +31,13 @@ const rendererState = (win) => win.webContents.executeJavaScript(`(() => ({
     nodes: document.getElementsByTagName('*').length,
 }))()`);
 
+const windowState = () => BrowserWindow.getAllWindows().map((win) => ({
+    destroyed: win.isDestroyed(),
+    title: win.isDestroyed() ? '' : win.getTitle(),
+    url: win.isDestroyed() ? '' : win.webContents.getURL(),
+    devtools: win.isDestroyed() ? false : win.webContents.getType() === 'remote',
+}));
+
 const main = async () => {
     await app.whenReady();
     const mainWindow = await waitFor(
@@ -57,6 +64,14 @@ const main = async () => {
             () => picker.webContents.executeJavaScript(`window.metadataPublisherRendererReady === 'picker'`),
             'picker renderer',
         );
+        await waitFor(async () => {
+            const state = await rendererState(mainWindow);
+            return state.coverHidden && state.loaderHidden && !state.stopped;
+        }, 'main window remains usable while picker is open');
+        const devtoolsWindows = windowState().filter((win) => win.devtools || /devtools/i.test(win.url));
+        if (devtoolsWindows.length) {
+            throw new Error(`Picker opened detached DevTools windows: ${JSON.stringify(devtoolsWindows)}`);
+        }
         await wait(500);
         picker.close();
         await waitFor(() => picker.isDestroyed(), 'picker close');

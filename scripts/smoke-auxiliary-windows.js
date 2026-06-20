@@ -121,10 +121,10 @@ const main = async function() {
         await new Promise((resolve) => setTimeout(resolve, 25));
     }
     if (!pickerWindow.isDestroyed()) throw new Error('Picker window did not close.');
-    if (pickerCoverEvents.join(',') !== 'addCover,removeCover') {
-        throw new Error(`Picker cover lifecycle was unbalanced: ${pickerCoverEvents.join(',')}`);
+    if (pickerCoverEvents.length) {
+        throw new Error(`Picker should not cover the main window: ${pickerCoverEvents.join(',')}`);
     }
-    console.log('[smoke-auxiliary-windows] Picker cover lifecycle passed.');
+    console.log('[smoke-auxiliary-windows] Picker independent-window lifecycle passed.');
     try { aboutWindow.close(); } catch {}
 };
 
