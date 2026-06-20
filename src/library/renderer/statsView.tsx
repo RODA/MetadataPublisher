@@ -37,18 +37,21 @@ export const StatsMessage = ({ text }: { text: string }) => (
 const CheckboxGraphic = ({
   checked,
   disabled,
+  label,
   onToggle,
 }: {
   checked: boolean;
   disabled: boolean;
+  label: string;
   onToggle: () => void;
 }) => (
   <div
     class={`custom-checkbox ds-labels-table__checkbox ds-stats-checkbox__box${disabled ? ' custom-checkbox--disabled' : ''}`}
     role="checkbox"
-    tabIndex={0}
+    tabIndex={disabled ? -1 : 0}
     aria-checked={checked ? 'true' : 'false'}
     aria-disabled={disabled ? 'true' : 'false'}
+    aria-label={label}
     data-fill="true"
     style="--active-color: #7bb798"
     onClick={(event) => {
@@ -98,7 +101,7 @@ const StatsCheckbox = ({
         toggle();
       }}
     >
-      <CheckboxGraphic checked={checked} disabled={disabled} onToggle={toggle} />
+      <CheckboxGraphic checked={checked} disabled={disabled} label={label} onToggle={toggle} />
       <span class="ds-stats-checkbox__text">{label}</span>
     </label>
   );

@@ -110,11 +110,13 @@ const CustomCheckbox = ({
   checked,
   disabled,
   explicitMissing,
+  ariaLabel,
   onToggle,
 }: {
   checked: boolean;
   disabled?: boolean;
   explicitMissing?: boolean;
+  ariaLabel: string;
   onToggle: () => void;
 }) => (
   <div
@@ -123,6 +125,7 @@ const CustomCheckbox = ({
     tabIndex={disabled ? -1 : 0}
     aria-checked={checked ? 'true' : 'false'}
     aria-disabled={disabled ? 'true' : 'false'}
+    aria-label={ariaLabel}
     data-fill="true"
     data-explicit-missing={explicitMissing === undefined ? undefined : explicitMissing ? 'true' : 'false'}
     style="--active-color: #7bb798"
@@ -299,6 +302,7 @@ export const LabelsTable = ({
                   checked={missingChecked}
                   disabled={missingDisabled}
                   explicitMissing={row.isExplicitMissing}
+                  ariaLabel={`${text.missingHeader}: ${valueText || row.label}`}
                   onToggle={() => {
                     const nextRows = updateRow(row.id, { isExplicitMissing: !row.isExplicitMissing });
                     draft(nextRows, rangeRef.current, 0);
@@ -369,6 +373,8 @@ export const LabelsTable = ({
               type="button"
               class="ds-labels-add"
               onClick={addRow}
+              title={text.addCategory}
+              aria-label={text.addCategory}
             >
               <img src="../assets/plus.svg" alt="" aria-hidden="true" />
             </button>
@@ -381,6 +387,7 @@ export const LabelsTable = ({
               <CustomCheckbox
                 checked={range.active}
                 disabled={!rangeAllowed}
+                ariaLabel={text.range}
                 onToggle={() => {
                   if (!rangeAllowed) return;
                   const nextRange = updateRange({ active: !range.active });

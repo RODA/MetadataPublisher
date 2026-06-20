@@ -70,10 +70,12 @@ const selectValue = (value: unknown, options: VariableOption[]): string => {
 const Checkbox = ({
   checked,
   disabled,
+  ariaLabel,
   onToggle,
 }: {
   checked: boolean;
   disabled: boolean;
+  ariaLabel: string;
   onToggle: () => void;
 }) => (
   <div
@@ -82,6 +84,7 @@ const Checkbox = ({
     tabIndex={disabled ? -1 : 0}
     aria-checked={checked ? 'true' : 'false'}
     aria-disabled={disabled ? 'true' : 'false'}
+    aria-label={ariaLabel}
     data-fill="true"
     style="--active-color: #7bb798"
     onClick={(event) => {
@@ -246,13 +249,30 @@ export const VariableTableView = ({
   };
 
   return (
-    <div class="vars-table" style={{ '--vars-grid-template': gridTemplate }} data-variable-table-view="preact">
-      <div class="vars-table__header">
+    <div class="vars-table" role="grid" style={{ '--vars-grid-template': gridTemplate }} data-variable-table-view="preact">
+      <div class="vars-table__header" role="row">
         {columns.map((column, index) => (
-          <div class="vars-table__cell vars-table__cell--head" data-column={column.key} key={column.key}>
+          <div class="vars-table__cell vars-table__cell--head" role="columnheader" data-column={column.key} key={column.key}>
             {column.label}
             <span
               class="vars-table__resizer"
+              role="separator"
+              tabIndex={0}
+              aria-label={column.label}
+              aria-orientation="vertical"
+              aria-valuemin={column.min}
+              aria-valuenow={widths[index] ?? column.default}
+              onKeyDown={(event) => {
+                if (event.key !== 'ArrowLeft' && event.key !== 'ArrowRight') return;
+                event.preventDefault();
+                const delta = event.key === 'ArrowLeft' ? -5 : 5;
+                const next = Math.max(column.min, Math.round((widths[index] ?? column.default) + delta));
+                setWidths((current) => current.map((width, widthIndex) => (
+                  widthIndex === index ? next : width
+                )));
+                onColumnResize(index, next);
+                onColumnResizeEnd();
+              }}
               onMouseDown={(event) => {
                 event.preventDefault();
                 resizeCleanupRef.current?.();
@@ -283,7 +303,7 @@ export const VariableTableView = ({
           </div>
         ))}
       </div>
-      <div class="vars-table__body" ref={bodyRef}>
+      <div class="vars-table__body" role="rowgroup" ref={bodyRef}>
         {!rows.length ? (
           <p class="vars-table__empty">{text.empty}</p>
         ) : rows.map((variable, index) => {
@@ -299,6 +319,7 @@ export const VariableTableView = ({
             <div
               class={`vars-table__row${selected ? ' is-selected' : ''}`}
               role="row"
+              aria-selected={selected ? 'true' : 'false'}
               tabIndex={0}
               data-var-name={variable.name}
               data-possible-weight-hydrated={typeof variable.possible_weight === 'boolean' ? 'true' : 'false'}
@@ -320,8 +341,8 @@ export const VariableTableView = ({
                 }
               }}
             >
-              <div class="vars-table__cell vars-table__cell--rownum" data-column="rownum">{index + 1}</div>
-              <div class="vars-table__cell vars-table__cell--input" data-column="name">
+              <div class="vars-table__cell vars-table__cell--rownum" role="gridcell" data-column="rownum">{index + 1}</div>
+              <div class="vars-table__cell vars-table__cell--input" role="gridcell" data-column="name">
                 <input
                   type="text"
                   class="vars-table__input"
@@ -334,7 +355,7 @@ export const VariableTableView = ({
                   onBlur={(event) => commit(variable, 'name', variable.name, event.currentTarget.value)}
                 />
               </div>
-              <div class="vars-table__cell vars-table__cell--input" data-column="label">
+              <div class="vars-table__cell vars-table__cell--input" role="gridcell" data-column="label">
                 <input
                   type="text"
                   class="vars-table__input"
@@ -349,7 +370,7 @@ export const VariableTableView = ({
                   onBlur={(event) => commit(variable, 'label', String(variable.label ?? ''), event.currentTarget.value)}
                 />
               </div>
-              <div class="vars-table__cell vars-table__cell--input" data-column="type">
+              <div class="vars-table__cell vars-table__cell--input" role="gridcell" data-column="type">
                 <select
                   class="custom-select vars-table__select"
                   value={type}
@@ -364,7 +385,7 @@ export const VariableTableView = ({
                 </select>
                 <span class="vars-select-arrow">{'\u25BC'}</span>
               </div>
-              <div class="vars-table__cell vars-table__cell--input" data-column="width">
+              <div class="vars-table__cell vars-table__cell--input" role="gridcell" data-column="width">
                 <input
                   type="text"
                   class="vars-table__input vars-table__input--number"
@@ -379,7 +400,7 @@ export const VariableTableView = ({
                   onBlur={(event) => commit(variable, 'width', width, event.currentTarget.value)}
                 />
               </div>
-              <div class="vars-table__cell vars-table__cell--input" data-column="decimals">
+              <div class="vars-table__cell vars-table__cell--input" role="gridcell" data-column="decimals">
                 <input
                   type="text"
                   class={`vars-table__input vars-table__input--number${isString ? ' vars-table__input--readonly' : ''}`}
@@ -395,7 +416,7 @@ export const VariableTableView = ({
                   onBlur={(event) => commit(variable, 'decimals', decimals, event.currentTarget.value)}
                 />
               </div>
-              <div class="vars-table__cell vars-table__cell--input" data-column="measure">
+              <div class="vars-table__cell vars-table__cell--input" role="gridcell" data-column="measure">
                 <select
                   class="custom-select vars-table__select"
                   value={measure}
@@ -410,10 +431,11 @@ export const VariableTableView = ({
                 </select>
                 <span class="vars-select-arrow">{'\u25BC'}</span>
               </div>
-              <div class={`vars-table__cell vars-table__cell--weight${weightAllowed ? '' : ' vars-table__cell--readonly'}`}>
+              <div class={`vars-table__cell vars-table__cell--weight${weightAllowed ? '' : ' vars-table__cell--readonly'}`} role="gridcell">
                 <Checkbox
                   checked={currentWeight === variable.name}
                   disabled={!weightAllowed}
+                  ariaLabel={`${columns.find((column) => column.key === 'weight')?.label ?? 'Weight'}: ${variable.name}`}
                   onToggle={() => {
                     setCurrentWeight((current) => current === variable.name ? null : variable.name);
                     onToggleWeight(variable.name);

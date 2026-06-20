@@ -27,6 +27,7 @@ export const MetaLeafContentEditor = ({
       rows={1}
       class="form-control"
       defaultValue={value}
+      aria-label={label}
       style={height && height > 0 ? { height: `${height}px` } : undefined}
       onChange={(event) => onCommit(event.currentTarget.value, event.currentTarget.offsetHeight)}
       onBlur={(event) => onCommit(event.currentTarget.value, event.currentTarget.offsetHeight)}
@@ -78,6 +79,7 @@ export const MetaLeafAttributesGrid = ({
                   class="form-control"
                   defaultValue={field.value}
                   data-attr-key={field.key}
+                  aria-label={field.label}
                   onChange={(event) => onCommit(field.key, event.currentTarget.value)}
                 >
                   {field.values.map((value) => (
@@ -90,6 +92,7 @@ export const MetaLeafAttributesGrid = ({
                   class="form-control"
                   defaultValue={field.value}
                   data-attr-key={field.key}
+                  aria-label={field.label}
                   style={field.height && field.height > 0 ? { height: `${field.height}px` } : undefined}
                   onChange={(event) => onCommit(field.key, event.currentTarget.value, event.currentTarget.offsetHeight)}
                   onBlur={(event) => onCommit(field.key, event.currentTarget.value, event.currentTarget.offsetHeight)}
@@ -106,9 +109,11 @@ export const MetaLeafAttributesGrid = ({
 
 const Checkbox = ({
   checked,
+  ariaLabel,
   onToggle,
 }: {
   checked: boolean;
+  ariaLabel: string;
   onToggle: () => void;
 }) => (
   <div
@@ -116,6 +121,7 @@ const Checkbox = ({
     role="checkbox"
     tabIndex={0}
     aria-checked={checked ? 'true' : 'false'}
+    aria-label={ariaLabel}
     data-fill="true"
     style="--active-color: #7bb798"
     onClick={(event) => {
@@ -179,7 +185,7 @@ export const MetaLeafSpecPanel = ({
 }: MetaLeafSpecPanelProps) => (
   <div data-meta-leaf-spec-view="preact">
     <label class="picker__checkbox picker__checkbox--inline">
-      <Checkbox checked={contentChecked} onToggle={() => onToggleContent(!contentChecked)} />
+      <Checkbox checked={contentChecked} ariaLabel={contentLabel} onToggle={() => onToggleContent(!contentChecked)} />
       <span
         class="picker__checkbox-label"
         onClick={(event) => {
@@ -196,7 +202,7 @@ export const MetaLeafSpecPanel = ({
         {group.attributes.map((attr) => (
           <div class="meta-leaf-attr-row" key={attr.name}>
             <label class="picker__checkbox picker__checkbox--inline">
-              <Checkbox checked={attr.checked} onToggle={() => onToggleAttribute(attr.name, !attr.checked)} />
+              <Checkbox checked={attr.checked} ariaLabel={attr.name} onToggle={() => onToggleAttribute(attr.name, !attr.checked)} />
               <span
                 class="picker__checkbox-label meta-leaf-attr-name"
                 onClick={(event) => {
