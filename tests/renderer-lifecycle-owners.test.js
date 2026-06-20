@@ -238,4 +238,6 @@ test('rerendered renderer components register long-lived resources with lifecycl
     assert.match(pickerData, /if \(!isActive\(\)\) return;/);
     assert.match(tree, /if \(!addBtn\.dataset\.wired\) \{/);
     assert.match(tree, /addBtn\.dataset\.wired = 'true';/);
+    assert.match(tree, /window\.addEventListener\('dragover',[\s\S]*?\{ signal: owner\.signal \}\);/);
+    assert.match(tree, /window\.addEventListener\('drop',[\s\S]*?\{ signal: owner\.signal \}\);/);
 });
