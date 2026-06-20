@@ -46,8 +46,9 @@ state or visible UI. No framework-global store is introduced.
 - [ ] Existing container IDs and all relied-on CSS classes remain unchanged.
 - [ ] Existing `data-i18n`, `data-attr-name`, ARIA, disabled, and title
   attributes remain unchanged.
-- [ ] Content drafts, content toggles, trimming, placeholder materialization,
-  add/change fallback, and removal semantics remain unchanged.
+- [x] Content drafts, trimming, placeholder materialization, add/change fallback,
+  and removal semantics remain controller-owned behind a Preact textarea.
+- [ ] Content toggle behavior remains unchanged.
 - [ ] Textarea height, focus/caret behavior, and documentation scroll
   restoration remain unchanged across applicable rerenders.
 - [ ] Element, global, defaulted, enumerated, case-variant, and unknown
@@ -59,7 +60,7 @@ state or visible UI. No framework-global store is introduced.
   category labels, and metadata cache synchronize as before.
 - [ ] Only structural commands trigger `docVarChanged`; content edits preserve
   tree and panel scroll positions.
-- [ ] Selection changes cannot retarget an editor or allow a stale response to
+- [x] Selection changes cannot retarget the content editor or allow a stale response to
   update a replacement component.
 - [ ] The 40 ms UI patches and 700 ms state persistence are cancelled on
   replacement/unmount.
