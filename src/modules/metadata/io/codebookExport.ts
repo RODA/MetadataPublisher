@@ -422,24 +422,36 @@ export const writeReadableStreamToPathAtomic = async (
     const tmpPath = atomicTempPathFor(outPath);
     const reader = stream.getReader();
     const writer = fs.createWriteStream(tmpPath, { flags: 'wx' });
+    let writerError: Error | null = null;
+    const onWriterError = (error: Error) => {
+        writerError = error;
+    };
+    writer.on('error', onWriterError);
     let completed = false;
     try {
         while (true) {
+            if (writerError) throw writerError;
             const next = await reader.read();
             if (next.done) break;
+            if (writerError) throw writerError;
             await writeStreamChunk(writer, next.value);
+            if (writerError) throw writerError;
         }
+        if (writerError) throw writerError;
         await new Promise<void>((resolve, reject) => {
             writer.end((error?: Error | null) => error ? reject(error) : resolve());
         });
+        if (writerError) throw writerError;
         await fs.promises.rename(tmpPath, outPath);
         completed = true;
     } finally {
-        reader.releaseLock();
         if (!completed) {
+            try { await reader.cancel(); } catch {}
             await destroyWriteStreamAndWait(writer);
             try { await fs.promises.unlink(tmpPath); } catch {}
         }
+        writer.off('error', onWriterError);
+        reader.releaseLock();
     }
 };
 
