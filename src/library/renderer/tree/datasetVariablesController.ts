@@ -2,6 +2,7 @@ import { invokeTypedMain, sendMain } from '../../../transport/appClient';
 import { IpcInvoke, IpcSend } from '../../../transport/ipcRoutes';
 import { h } from 'preact';
 import { i18n } from '../../../i18n';
+import { setDatasetLoading } from '../datasetLoading';
 import { setRefreshVariableListHandler } from '../variableListRefresh';
 import {
   getRendererDatasetSelectedVariable,
@@ -11,7 +12,13 @@ import {
   setRendererDatasetSelectionKind,
 } from '../datasetSelectionState';
 import { shouldSuppressCommit } from '../commitControlState';
-import { setRendererVariableMetadataCache } from '../variableCacheState';
+import {
+  getRendererVariableMetadataCache,
+  getRendererVariablePrefetchPromise,
+  setRendererVariableListLoading,
+  setRendererVariableMetadataCache,
+  setRendererVariablePrefetchPromise,
+} from '../variableCacheState';
 import {
   getRendererWeightVariableName,
   setRendererWeightVariableName,
@@ -197,6 +204,16 @@ export type VariableTableController = {
   renderVariableTable: (vars: VariableMeta[]) => void;
 };
 
+export type VariableLoadingController = {
+  applyVarsExpandedState: () => void;
+  populateVarsHost: (variables: VariableMeta[]) => void;
+  loadVariables: (withCover: boolean) => Promise<void>;
+  ensureVarsLoaded: () => Promise<void>;
+  setVarsExpanded: (nextState: boolean, skipPersist?: boolean) => Promise<void>;
+  startBackgroundLoadIfIdle: () => void;
+  isVarsLoaded: () => boolean;
+};
+
 export type CreateVariableTableControllerOptions = {
   ownerKey: string;
   beginOwner: (key: string) => LifecycleOwner;
@@ -217,6 +234,21 @@ export type CreateVariableTableControllerOptions = {
   updateDocAddButtons: () => void;
   getCurrentStatsVariable: () => string | null;
   loadVariableDetails: (name: string, options?: { statsOnly?: boolean }) => unknown;
+};
+
+export type CreateVariableLoadingControllerOptions = {
+  ownerSignal: AbortSignal;
+  varsItem: HTMLElement;
+  varsHost: HTMLElement;
+  variableAreaEl: HTMLElement | null;
+  getVarsLoaded: () => boolean;
+  setVarsLoaded: (loaded: boolean) => void;
+  getVarsExpanded: () => boolean;
+  setVarsExpandedState: (expanded: boolean) => void;
+  renderVariableTable: (variables: VariableMeta[]) => void;
+  updateVariableCache: (variables: VariableMeta[]) => void;
+  persistTreeState: () => void;
+  scheduleFrame: (callback: () => void) => void;
 };
 
 export const createVariableTableController = ({
@@ -589,4 +621,137 @@ export const createVariableTableController = ({
   };
 
   return { renderVariableTable };
+};
+
+export const createVariableLoadingController = ({
+  ownerSignal,
+  varsItem,
+  varsHost,
+  variableAreaEl,
+  getVarsLoaded,
+  setVarsLoaded,
+  getVarsExpanded,
+  setVarsExpandedState,
+  renderVariableTable,
+  updateVariableCache,
+  persistTreeState,
+  scheduleFrame,
+}: CreateVariableLoadingControllerOptions): VariableLoadingController => {
+  const applyVarsExpandedState = () => {
+    const expanded = getVarsExpanded();
+    varsItem.setAttribute('aria-expanded', expanded ? 'true' : 'false');
+    varsHost.style.display = expanded ? 'block' : 'none';
+  };
+
+  const populateVarsHost = (variables: VariableMeta[]) => {
+    varsHost.innerHTML = '';
+    updateVariableCache(variables);
+    renderVariableTable(variables);
+  };
+
+  const loadVariables = async (withCover: boolean): Promise<void> => {
+    if (getVarsLoaded()) return;
+    const prefetchPromise = getRendererVariablePrefetchPromise();
+    if (prefetchPromise) {
+      if (withCover) {
+        setDatasetLoading(true);
+        try { await prefetchPromise; } finally {
+          if (!ownerSignal.aborted) setDatasetLoading(false);
+        }
+      } else {
+        await prefetchPromise;
+      }
+      if (ownerSignal.aborted) return;
+      const cachedMetadata = getRendererVariableMetadataCache();
+      const prefetched = cachedMetadata
+        ? normalizeVariableMetadata(cachedMetadata as unknown)
+        : [];
+      if (prefetched.length) {
+        setVarsLoaded(true);
+        populateVarsHost(prefetched);
+        persistTreeState();
+        return;
+      }
+      // Prefetch may have failed or produced empty output; fall through to direct load.
+    }
+    const cachedMetadata = getRendererVariableMetadataCache();
+    if (cachedMetadata) {
+      const cached = normalizeVariableMetadata(cachedMetadata as unknown);
+      if (cached.length) {
+        setVarsLoaded(true);
+        populateVarsHost(cached);
+        persistTreeState();
+        return;
+      }
+    }
+    setRendererVariableListLoading(true);
+    let runner!: Promise<void>;
+    runner = (async () => {
+      if (withCover) setDatasetLoading(true);
+      try {
+        const names: unknown = await invokeTypedMain(IpcInvoke.variableNames);
+        if (ownerSignal.aborted) return;
+        const arr = Array.isArray(names) ? (names as string[]) : [];
+        const variables = arr.map((name) => ({ name: String(name) }));
+        setVarsLoaded(true);
+        populateVarsHost(variables);
+        persistTreeState();
+      } catch (error) {
+        if (ownerSignal.aborted) return;
+        setVarsLoaded(false);
+        varsHost.textContent = '';
+        if (variableAreaEl) {
+          variableAreaEl.innerHTML = '';
+          const errorEl = document.createElement('p');
+          errorEl.className = 'vars-table__empty';
+          errorEl.textContent = `Variable metadata could not be loaded: ${error instanceof Error ? error.message : String(error)}`;
+          variableAreaEl.appendChild(errorEl);
+        }
+      } finally {
+        if (getRendererVariablePrefetchPromise() === runner) {
+          if (withCover) setDatasetLoading(false);
+          setRendererVariableListLoading(false);
+          setRendererVariablePrefetchPromise(null);
+        }
+      }
+    })();
+    setRendererVariablePrefetchPromise(runner);
+    await runner;
+  };
+
+  const ensureVarsLoaded = async (): Promise<void> => {
+    // UX requirement: when metadata is not ready, opening Variables must show loading.
+    await loadVariables(true);
+  };
+
+  const setVarsExpanded = async (nextState: boolean, skipPersist = false) => {
+    if (nextState) await ensureVarsLoaded();
+    if (ownerSignal.aborted) return;
+    setVarsExpandedState(nextState);
+    applyVarsExpandedState();
+    if (nextState) {
+      const bodyEl = document.querySelector('.vars-table__body') as HTMLElement | null;
+      bodyEl?.dispatchEvent(new Event('scroll'));
+      scheduleFrame(() => {
+        const currentBodyEl = document.querySelector('.vars-table__body') as HTMLElement | null;
+        currentBodyEl?.dispatchEvent(new Event('scroll'));
+      });
+    }
+    if (!skipPersist) persistTreeState();
+  };
+
+  const startBackgroundLoadIfIdle = () => {
+    if (getVarsLoaded() || getRendererVariablePrefetchPromise()) return;
+    void loadVariables(false);
+  };
+
+  return {
+    applyVarsExpandedState,
+    populateVarsHost,
+    loadVariables,
+    ensureVarsLoaded,
+    setVarsExpanded,
+    startBackgroundLoadIfIdle,
+    isVarsLoaded: getVarsLoaded,
+  };
 };
