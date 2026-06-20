@@ -34,6 +34,7 @@ import {
 import { createLifecycleOwnerRegistry } from './lifecycleOwners';
 import {
   DocMetaContentEditor,
+  DocMetaContentToggle,
   DocMetaDescription,
   mountDocMetaRegion,
 } from './docMetaView';
@@ -1061,22 +1062,13 @@ export const renderDocMeta: RenderDocMeta = (elementName) => {
   // Content toggle (like meta-leaf-bottom-right – drives top editor)
   const contentRow = document.createElement('label');
   contentRow.className = 'picker__checkbox picker__checkbox--inline';
-  const contentCb = utils.makeCheckbox(hasContent);
-  contentCb.setAttribute('aria-checked', hasContent ? 'true' : 'false');
-  contentRow.appendChild(contentCb);
-  const contentLabel = document.createElement('span');
-  contentLabel.className = 'picker__checkbox-label';
-  contentLabel.textContent = i18n.t('picker.contentToggleLabel', undefined, I18N_BASE);
-  contentRow.appendChild(contentLabel);
   if (!isComputedContentReadOnly) {
     rightEl.appendChild(contentRow);
   }
 
   const toggleContent = () => {
     if (isComputedContentReadOnly) return;
-    const isOn = contentCb.getAttribute('aria-checked') === 'true';
-    const next = !isOn;
-    contentCb.setAttribute('aria-checked', next ? 'true' : 'false');
+    const next = !hasContent;
     hasContent = next;
     docState.hasContent = next;
     varBucket[metaKey] = docState;
@@ -1093,15 +1085,21 @@ export const renderDocMeta: RenderDocMeta = (elementName) => {
       }
     } catch {}
     persistUiState();
+    renderContentToggle();
   };
-  contentCb.addEventListener('click', (ev) => {
-    ev.stopPropagation();
-    toggleContent();
-  });
-  contentLabel.addEventListener('click', (ev) => {
-    ev.preventDefault();
-    toggleContent();
-  });
+  const renderContentToggle = () => {
+    if (isComputedContentReadOnly) return;
+    mountDocMetaRegion(
+      owner,
+      contentRow,
+      h(DocMetaContentToggle, {
+        checked: hasContent,
+        label: i18n.t('picker.contentToggleLabel', undefined, I18N_BASE),
+        onToggle: toggleContent,
+      }),
+    );
+  };
+  renderContentToggle();
 
   renderSpecGroup(perElementSpecs, 'page.metadata.elementAttributes');
   if (globalSpecs.length) {

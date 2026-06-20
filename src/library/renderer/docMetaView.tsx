@@ -64,6 +64,57 @@ export const DocMetaContentEditor = ({
   </div>
 );
 
+export type DocMetaContentToggleProps = {
+  checked: boolean;
+  label: string;
+  onToggle: () => void;
+};
+
+export const DocMetaContentToggle = ({
+  checked,
+  label,
+  onToggle,
+}: DocMetaContentToggleProps) => (
+  <Fragment>
+    <div
+      class="custom-checkbox ds-labels-table__checkbox"
+      role="checkbox"
+      tabIndex={0}
+      aria-checked={checked ? 'true' : 'false'}
+      data-fill="true"
+      data-doc-meta-content-toggle="preact"
+      style="--active-color: #7bb798"
+      onClick={(event) => {
+        event.stopPropagation();
+        onToggle();
+      }}
+    >
+      <svg
+        viewBox="0 0 100 100"
+        width="100%"
+        height="100%"
+        style="overflow: visible; position: absolute; top: -2px; left: -1px"
+      >
+        <path
+          d="M17 45 L45 80 L92 -15"
+          stroke="black"
+          fill="none"
+          class="tick-mark"
+        />
+      </svg>
+    </div>
+    <span
+      class="picker__checkbox-label"
+      onClick={(event) => {
+        event.preventDefault();
+        onToggle();
+      }}
+    >
+      {label}
+    </span>
+  </Fragment>
+);
+
 export const mountDocMetaRegion = (
   owner: LifecycleOwner,
   container: HTMLElement,

@@ -220,6 +220,26 @@ const main = async () => {
     ))) {
         throw new Error(`Preact content edit did not reach the backend: ${JSON.stringify(docCommands)}`);
     }
+    await win.webContents.executeJavaScript(`(() => {
+        document.querySelector('#docMetaBottomRight [data-doc-meta-content-toggle="preact"]')
+            ?.dispatchEvent(new MouseEvent('click', { bubbles: true }));
+        return true;
+    })()`, true);
+    await waitFor(
+        win,
+        `document.querySelector('#docMetaTop [data-doc-meta-content-view="preact"]') === null`,
+        'Preact documentation content removal'
+    );
+    await win.webContents.executeJavaScript(`(() => {
+        document.querySelector('#docMetaBottomRight [data-doc-meta-content-toggle="preact"]')
+            ?.dispatchEvent(new MouseEvent('click', { bubbles: true }));
+        return true;
+    })()`, true);
+    await waitFor(
+        win,
+        `document.querySelector('#docMetaTop [data-doc-meta-content-view="preact"] textarea')?.value === 'Updated documentation label'`,
+        'Preact documentation content restoration'
+    );
 
     // An older dataset's delayed name request must not overwrite the replacement dataset.
     await win.webContents.executeJavaScript(`(() => {
@@ -293,6 +313,7 @@ const main = async () => {
     console.log('[smoke-renderer-hardening] Rapid documentation selection passed.');
     console.log('[smoke-renderer-hardening] Preact documentation mount passed.');
     console.log('[smoke-renderer-hardening] Preact documentation content edit passed.');
+    console.log('[smoke-renderer-hardening] Preact documentation content toggle passed.');
     console.log('[smoke-renderer-hardening] Dataset replacement race passed.');
     console.log('[smoke-renderer-hardening] IPC metadata failure state passed.');
     win.close();
