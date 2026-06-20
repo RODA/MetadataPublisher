@@ -17,6 +17,7 @@ import type {
     BackendRunResult,
 } from './types';
 import { parseRunResult } from './rUtils';
+import { createPriorityTaskQueue, type TaskPriority } from './priorityTaskQueue';
 
 const logger = createLogger('backend:r');
 
@@ -471,22 +472,39 @@ let nativeRInitialized = false;
 let nativeNotFoundNotified = false;
 let nativeMissingPackagesNotified = false;
 let nativeInitFailedNotified = false;
-let backendRunQueue: Promise<void> = Promise.resolve();
+const backendRunQueue = createPriorityTaskQueue();
 
-const enqueueBackendRun = async <T>(task: () => Promise<T>): Promise<T> => {
-    const prev = backendRunQueue;
-    let release!: () => void;
-    backendRunQueue = new Promise<void>((resolve) => {
-        release = resolve;
-    });
-    await prev.catch(() => {});
-    try {
-        return await task();
-    } finally {
-        try { release(); } catch (error) {
-            logger.warn('failed to release backend run queue', { error });
-        }
-    }
+const enqueueBackendRun = <T>(
+    task: () => Promise<T>,
+    priority: TaskPriority = 'normal',
+    barrier = false
+): Promise<T> => backendRunQueue.enqueue(task, priority, barrier);
+
+const metadataCommandPriority = (request: unknown): TaskPriority => {
+    const kind = request && typeof request === 'object'
+        ? String((request as { kind?: unknown }).kind ?? '')
+        : '';
+    if (kind === 'describe-variable' || kind === 'describe-variable-stats') return 'foreground';
+    if (kind === 'update-dataset-var-signals-batch') return 'background';
+    return 'normal';
+};
+
+const isMetadataCommandBarrier = (request: unknown): boolean => {
+    const kind = request && typeof request === 'object'
+        ? String((request as { kind?: unknown }).kind ?? '')
+        : '';
+    return new Set([
+        'set-dataset-origin',
+        'load-embedded-dataset-b64',
+        'load-embedded-dataset-b64-file',
+        'load-embedded-dataset-binary-file',
+        'convert-dataset',
+        'normalize-codebook',
+        'update-variable-meta',
+        'update-variable-categories',
+        'update-variable-doc-state',
+        'update-dataset-var-signals-batch',
+    ]).has(kind);
 };
 const runCmd = (cmd: string, opts?: BackendRunOptions): Promise<BackendRunResult> => {
     const returnFlag = opts?.returnValue === false ? 'FALSE' : 'TRUE';
@@ -563,7 +581,7 @@ const loadEmbeddedDataset = async (
         } finally {
             try { await fs.promises.unlink(filePath); } catch {}
         }
-    });
+    }, 'normal', true);
 };
 
 const getEmbeddedDataset = async (): Promise<BackendBinaryResult> => {
@@ -596,7 +614,7 @@ const getEmbeddedDataset = async (): Promise<BackendBinaryResult> => {
                 error: error instanceof Error ? error.message : String(error),
             };
         }
-    });
+    }, 'normal');
 };
 
 const resetNativeReadyState = () => {
@@ -756,7 +774,7 @@ const run = async (cmd: string, opts?: BackendRunOptions): Promise<BackendRunRes
             const message = error instanceof Error ? error.message : String(error);
             return { ok: false, error: message || 'Backend not ready' };
         }
-    });
+    }, opts?.priority ?? 'normal', true);
 };
 
 const runTypedMetadataCommand = async (
@@ -775,17 +793,17 @@ const runTypedMetadataCommand = async (
             const message = error instanceof Error ? error.message : String(error);
             return { ok: false, error: message || 'Backend not ready' };
         }
-    });
+    }, opts?.priority ?? metadataCommandPriority(request), isMetadataCommandBarrier(request));
 };
 
-const restart = async (): Promise<BackendInitStatus> => {
+const restart = async (): Promise<BackendInitStatus> => enqueueBackendRun(async () => {
     nativeRWorker.stop();
     resetNativeReadyState();
     nativeNotFoundNotified = false;
     nativeMissingPackagesNotified = false;
     nativeInitFailedNotified = false;
     return ensureReady();
-};
+}, 'control', true);
 
 export const nativeBackend: Backend = {
     mode: 'nativer',

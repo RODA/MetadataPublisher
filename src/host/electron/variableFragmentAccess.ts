@@ -108,7 +108,7 @@ export const fetchVarFragmentsFromBackendBatch = async (
         ? variableNames.map((x) => String(x ?? '').trim()).filter(Boolean)
         : [];
     if (!names.length) return out;
-    const rows = await (cdbact as any).getVariableMetadataBatch?.(backend, names);
+    const rows = await cdbact.getVariableMetadataBatch(backend, names, { priority: 'background' });
     if (!Array.isArray(rows)) return out;
     for (const row of rows) {
         if (!row || typeof row !== 'object') continue;

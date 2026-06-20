@@ -1,5 +1,5 @@
 import type { Backend } from '../../backend';
-import type { BackendRunResult } from '../../backend/types';
+import type { BackendRunOptions, BackendRunResult } from '../../backend/types';
 import type { DDIBundle } from '../dditree.types';
 import { normalizeOptionalBoolean } from '../core/optionalBoolean';
 import * as Types from '../codebook.types';
@@ -42,10 +42,11 @@ export const ensureBackendReadyNoUi = async (backend: Backend): Promise<boolean>
 export const runOrThrowNoUi = async (
     backend: Backend,
     cmd: string,
-    opts?: { returnValue?: boolean }
+    opts?: BackendRunOptions
 ): Promise<unknown> => {
     const result: BackendRunResult = await backend.run(cmd, {
-        returnValue: opts?.returnValue
+        returnValue: opts?.returnValue,
+        ...(opts?.priority ? { priority: opts.priority } : {}),
     }).catch((error) => {
         const message = error instanceof Error ? error.message : String(error);
 
@@ -66,14 +67,15 @@ export const runMetadataCommandOrThrowNoUi = async (
     backend: Backend,
     request: MetadataRCommand,
     fallbackCommand: string,
-    opts?: { returnValue?: boolean }
+    opts?: BackendRunOptions
 ): Promise<unknown> => {
     if (!backend.runMetadataCommand) {
         return runOrThrowNoUi(backend, fallbackCommand, opts);
     }
 
     const result: BackendRunResult = await backend.runMetadataCommand(request, {
-        returnValue: opts?.returnValue
+        returnValue: opts?.returnValue,
+        ...(opts?.priority ? { priority: opts.priority } : {}),
     }).catch((error) => {
         const message = error instanceof Error ? error.message : String(error);
 
@@ -170,7 +172,7 @@ export const runOrRecoverLoadedDataset = async (
     backend: Backend,
     cmd: string,
     reloadLoadedDataset: LoadedDatasetReloader,
-    opts?: { returnValue?: boolean }
+    opts?: BackendRunOptions
 ): Promise<unknown> => {
     try {
         return await runOrThrowNoUi(backend, cmd, opts);
@@ -199,7 +201,7 @@ export const runMetadataCommandOrRecoverLoadedDataset = async (
     request: MetadataRCommand,
     fallbackCommand: string,
     reloadLoadedDataset: LoadedDatasetReloader,
-    opts?: { returnValue?: boolean }
+    opts?: BackendRunOptions
 ): Promise<unknown> => {
     try {
         return await runMetadataCommandOrThrowNoUi(backend, request, fallbackCommand, opts);
@@ -289,7 +291,8 @@ export const listVariableMetadata = async (
 export const getVariableMetadataBatch = async (
     backend: Backend,
     names: string[],
-    reloadLoadedDataset: LoadedDatasetReloader
+    reloadLoadedDataset: LoadedDatasetReloader,
+    opts?: { priority?: 'foreground' | 'normal' | 'background' }
 ): Promise<unknown[]> => {
     await ensureMetadataBackendReady(backend);
 
@@ -303,7 +306,8 @@ export const getVariableMetadataBatch = async (
         backend,
         getVariableMetadataBatchRequest(list),
         getVariableMetadataBatchCommand(list),
-        reloadLoadedDataset
+        reloadLoadedDataset,
+        opts
     ) as Record<string, unknown> | null;
     if (!payload || typeof payload !== 'object' || !Array.isArray((payload as any).vars)) {
         throw new Error('invalid-variable-metadata-payload');
