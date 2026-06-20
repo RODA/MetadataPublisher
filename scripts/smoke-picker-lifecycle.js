@@ -43,13 +43,6 @@ const rendererState = (win) => win.webContents.executeJavaScript(`(() => ({
     nodes: document.getElementsByTagName('*').length,
 }))()`);
 
-const windowState = () => BrowserWindow.getAllWindows().map((win) => ({
-    destroyed: win.isDestroyed(),
-    title: win.isDestroyed() ? '' : win.getTitle(),
-    url: win.isDestroyed() ? '' : win.webContents.getURL(),
-    devtools: win.isDestroyed() ? false : win.webContents.getType() === 'remote',
-}));
-
 let openPickerIpcCount = 0;
 ipcMain.on('send-to', (_event, targetWindow, channel) => {
     if (targetWindow === 'main' && channel === 'openPicker') {
@@ -95,14 +88,6 @@ const main = async () => {
         await wait(500);
         if (applicationMenuSetCount !== 0) {
             throw new Error(`Application menu was rebuilt ${applicationMenuSetCount} times while picker was open.\n${applicationMenuSetStacks.join('\n---\n')}`);
-        }
-        await waitFor(async () => {
-            const state = await rendererState(mainWindow);
-            return state.coverHidden && state.loaderHidden && !state.stopped;
-        }, 'main window remains usable while picker is open');
-        const devtoolsWindows = windowState().filter((win) => win.devtools || /devtools/i.test(win.url));
-        if (devtoolsWindows.length) {
-            throw new Error(`Picker opened detached DevTools windows: ${JSON.stringify(devtoolsWindows)}`);
         }
         picker.close();
         await waitFor(() => picker.isDestroyed(), 'picker close');

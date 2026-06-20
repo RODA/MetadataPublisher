@@ -75,7 +75,7 @@ export const createMainProcessMainWindow = (
         log.warn('failed to register main window dom-ready handler', { error });
     }
 
-    if (options.development && process.env.MP_MAIN_DEVTOOLS === '1') {
+    if (options.development) {
         try {
             mainWindow.webContents.openDevTools();
         } catch (error) {
