@@ -61,7 +61,29 @@ export const upsertEmbeddedDatasetNoteInXml = (xml: string, b64: string): string
 
     const fileDscrRx = /<([A-Za-z0-9_.-]+:)?fileDscr\b[\s\S]*?<\/(?:[A-Za-z0-9_.-]+:)?fileDscr\s*>/i;
     const m = fileDscrRx.exec(xml);
-    if (!m || !m[0]) return xml;
+    if (!m || !m[0]) {
+        const selfClosingRx = /<([A-Za-z0-9_.-]+:)?fileDscr\b([^>]*)\/\s*>/i;
+        const selfClosing = selfClosingRx.exec(xml);
+        if (!selfClosing || typeof selfClosing.index !== 'number') return xml;
+
+        const matchIndex = selfClosing.index;
+        const fullTag = selfClosing[0];
+        const pfx = selfClosing[1] || '';
+        const attrs = selfClosing[2] || '';
+        const lineStart = xml.lastIndexOf('\n', Math.max(0, matchIndex - 1)) + 1;
+        const fileIndent = xml.slice(lineStart, Math.max(lineStart, matchIndex)).replace(/\r/g, '');
+        const noteIndent = `${fileIndent}  `;
+        const payloadIndent = `${noteIndent}  `;
+        const noteTag = [
+            `<${pfx}fileDscr${attrs}>`,
+            `${noteIndent}<${pfx}notes ID="rawdata" subject="R dataset, serialized gzip" level="file">`,
+            `${payloadIndent}${payload}`,
+            `${noteIndent}</${pfx}notes>`,
+            `${fileIndent}</${pfx}fileDscr>`,
+        ].join(eol);
+
+        return xml.slice(0, matchIndex) + noteTag + xml.slice(matchIndex + fullTag.length);
+    }
 
     const fileDscrBlock = m[0];
     const matchIndex = typeof m.index === 'number' ? m.index : xml.indexOf(fileDscrBlock);
