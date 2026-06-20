@@ -164,6 +164,11 @@ const main = async () => {
         return true;
     })()`, true);
     await waitFor(win, 'document.querySelectorAll(".vars-table__row").length === 25', 'variable rows');
+    await waitFor(
+        win,
+        `document.querySelector('#variableArea [data-variable-table-view="preact"] .vars-table__row[data-var-name="B9_trstplt"]') !== null`,
+        'Preact variable table'
+    );
 
     // Clicking before the initial probe deliberately exercises pause-and-reschedule behavior.
     await win.webContents.executeJavaScript(`(() => {
@@ -564,6 +569,7 @@ const main = async () => {
     );
 
     console.log('[smoke-renderer-hardening] Hydration convergence passed.');
+    console.log('[smoke-renderer-hardening] Preact variable table mount passed.');
     console.log('[smoke-renderer-hardening] Failed-edit rollback passed.');
     console.log('[smoke-renderer-hardening] Rapid documentation selection passed.');
     console.log('[smoke-renderer-hardening] Preact documentation mount passed.');
