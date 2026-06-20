@@ -96,6 +96,7 @@ export const initPickerView = () => {
   owner.onDispose(initRendererFontScale(pickerBridge));
   const api = ddiApi;
   const searchRequests = createPickerRequestTracker();
+  const optionRequests = createPickerRequestTracker();
 
   const searchInput = document.getElementById('searchInput') as HTMLInputElement | null;
   const resultsEl = document.getElementById('results') as HTMLDivElement | null;
@@ -875,6 +876,7 @@ export const initPickerView = () => {
 
   owner.onDispose(pickerBridge.onPickerOptions((payload: any) => {
     if (owner.signal.aborted) return;
+    const requestId = optionRequests.begin();
     return applyPickerOptions(payload, {
     pickerRoot,
     detailEl,
@@ -901,6 +903,7 @@ export const initPickerView = () => {
     setSelectedAttributes: (attrs) => { selectedAttributes = attrs; },
     setSelectedAttributesNorm: (attrs) => { selectedAttributesNorm = attrs; },
     setIncludeContent: (value) => { includeContent = value; },
+    isCurrent: () => !owner.signal.aborted && optionRequests.isCurrent(requestId),
     });
   }));
 
