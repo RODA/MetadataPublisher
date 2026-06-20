@@ -1,10 +1,8 @@
 import { invokeTypedMain } from '../../../transport/appClient';
 import { IpcInvoke } from '../../../transport/ipcRoutes';
-import Sortable = require('sortablejs');
+import { h } from 'preact';
 import { i18n } from '../../../i18n';
 import { coms } from '../../../modules/coms';
-import * as inputfilters from '../inputfilters';
-import * as utils from '../../utils';
 import { I18N_BASE } from '../constants';
 import { showDataEditorView, showDatasetView } from '../dataset';
 import { ensureDocLayout } from '../docLayout';
@@ -41,6 +39,11 @@ import { updateDocAddButtons } from './toolbar';
 import { createLifecycleOwnerRegistry } from '../lifecycleOwners';
 import { runOwnedMutation, runOwnedTask } from '../ownedAsync';
 import type { DatasetTreeUiState, TreeNode, TreeUiSnapshot, VariableMeta } from './tree.types';
+import {
+  mountVariableTableView,
+  VariablePatch,
+  VariableTableView,
+} from './variableTableView';
 
 // Preserve expand/selection state across remounts
 export const treeUiState = new WeakMap<HTMLElement, TreeUiSnapshot>();
@@ -313,806 +316,336 @@ export function mountAriaTree(
       for (const timer of ownedTimers) clearTimeout(timer);
       ownedTimers.clear();
     });
+
     let varsOrder: VariableMeta[] = [...vars];
+    let visibleProbeTimer: ReturnType<typeof setTimeout> | null = null;
+    let visibleProbeInFlight = false;
+    let pauseVisibleProbeUntil = 0;
+    const visibleProbeBatchSize = 20;
+    const attemptedOneShot = new Set<string>();
+    const inFlightOneShot = new Set<string>();
+    const visibleProbeRetries = new Map<string, number>();
+    const maxVisibleProbeRetries = 3;
+
     variableAreaEl.innerHTML = '';
     variableAreaEl.classList.add('variables-table-area');
-    const table = document.createElement('div');
-    table.className = 'vars-table';
-    table.style.setProperty('--vars-grid-template', variableColumnWidths.map((w) => `${w}px`).join(' '));
 
-    const header = document.createElement('div');
-    header.className = 'vars-table__header';
-    variableColumns.forEach((col, idx) => {
-      const cell = document.createElement('div');
-      cell.className = 'vars-table__cell vars-table__cell--head';
-      cell.dataset.column = col.key;
-      cell.textContent = col.label;
-      const resizer = document.createElement('span');
-      resizer.className = 'vars-table__resizer';
-      let startX = 0;
-      let startWidth = 0;
-      const onMouseMove = (event: MouseEvent) => {
-        const delta = event.clientX - startX;
-        const next = Math.max(col.min, Math.round(startWidth + delta));
-        variableColumnWidths[idx] = next;
-        table.style.setProperty('--vars-grid-template', variableColumnWidths.map((w) => `${w}px`).join(' '));
-      };
-      const onMouseUp = () => {
-        window.removeEventListener('mousemove', onMouseMove);
-        window.removeEventListener('mouseup', onMouseUp);
-        persistColumnWidths();
-      };
-      tableOwner.onDispose(() => {
-        window.removeEventListener('mousemove', onMouseMove);
-        window.removeEventListener('mouseup', onMouseUp);
-      });
-      resizer.addEventListener('mousedown', (event) => {
-        event.preventDefault();
-        startX = event.clientX;
-        startWidth = variableColumnWidths[idx];
-        window.addEventListener('mousemove', onMouseMove);
-        window.addEventListener('mouseup', onMouseUp);
-      });
-      cell.appendChild(resizer);
-      header.appendChild(cell);
-    });
-    table.appendChild(header);
+    const typeOptions: Array<{ value: string; label: string }> = [
+      { value: 'string', label: i18n.t('page.variables.type.string') },
+      { value: 'numeric', label: i18n.t('page.variables.type.numeric') },
+      { value: 'date', label: i18n.t('page.variables.type.date') },
+    ];
+    const measureOptions: Array<{ value: string; label: string }> = [
+      { value: 'nominal', label: i18n.t('page.variables.measure.nominal') },
+      { value: 'ordinal', label: i18n.t('page.variables.measure.ordinal') },
+      { value: 'interval', label: i18n.t('page.variables.measure.interval') },
+      { value: 'ratio', label: i18n.t('page.variables.measure.ratio') },
+      { value: 'percent', label: i18n.t('page.variables.measure.percent') },
+      { value: 'other', label: i18n.t('page.variables.measure.other') },
+    ];
 
-    const body = document.createElement('div');
-    body.className = 'vars-table__body';
-
-    if (!vars.length) {
-      const empty = document.createElement('p');
-      empty.className = 'vars-table__empty';
-      empty.textContent = i18n.t('page.variables.none') || 'No variables available.';
-      body.appendChild(empty);
-    } else {
-      let varsOrder = [...vars];
-      const typeOptions: Array<{ value: string; label: string }> = [
-        { value: 'string', label: i18n.t('page.variables.type.string') },
-        { value: 'numeric', label: i18n.t('page.variables.type.numeric') },
-        { value: 'date', label: i18n.t('page.variables.type.date') },
-      ];
-      const measureOptions: Array<{ value: string; label: string }> = [
-        { value: 'nominal', label: i18n.t('page.variables.measure.nominal') },
-        { value: 'ordinal', label: i18n.t('page.variables.measure.ordinal') },
-        { value: 'interval', label: i18n.t('page.variables.measure.interval') },
-        { value: 'ratio', label: i18n.t('page.variables.measure.ratio') },
-        { value: 'percent', label: i18n.t('page.variables.measure.percent') },
-        { value: 'other', label: i18n.t('page.variables.measure.other') },
-      ];
-
-      const refreshVariableList = async (selectedName?: string) => {
-        const bodyElBefore = document.querySelector('.vars-table__body') as HTMLElement | null;
-        const prevScrollTop = bodyElBefore?.scrollTop ?? 0;
-        const metadata = await runOwnedTask(
-          tableOwner,
-          () => invokeTypedMain(IpcInvoke.variableMetadata),
-        );
-        if (metadata.status === 'completed') {
-          const variables = normalizeVariableMetadata(metadata.value);
-          if (variables.length) {
-            updateVariableCache(variables);
-            renderVariableTable(variables);
-            const bodyElAfter = document.querySelector('.vars-table__body') as HTMLElement | null;
-            if (bodyElAfter) bodyElAfter.scrollTop = prevScrollTop;
-            if (selectedName) {
-              datasetSelectionKind = 'variable';
-              datasetSelectedVariable = selectedName;
-              setRendererDatasetSelectionKind(datasetSelectionKind);
-              setRendererDatasetSelectedVariable(datasetSelectedVariable);
-              setLastRendererDatasetSelectedVariable(datasetSelectedVariable);
-              persistTreeState();
-              void loadVariableDetails(selectedName, { statsOnly: true });
-            }
+    const refreshVariableList = async (selectedName?: string) => {
+      const bodyElBefore = document.querySelector('.vars-table__body') as HTMLElement | null;
+      const prevScrollTop = bodyElBefore?.scrollTop ?? 0;
+      const metadata = await runOwnedTask(
+        tableOwner,
+        () => invokeTypedMain(IpcInvoke.variableMetadata),
+      );
+      if (metadata.status === 'completed') {
+        const variables = normalizeVariableMetadata(metadata.value);
+        if (variables.length) {
+          updateVariableCache(variables);
+          renderVariableTable(variables);
+          const bodyElAfter = document.querySelector('.vars-table__body') as HTMLElement | null;
+          if (bodyElAfter) bodyElAfter.scrollTop = prevScrollTop;
+          if (selectedName) {
+            datasetSelectionKind = 'variable';
+            datasetSelectedVariable = selectedName;
+            setRendererDatasetSelectionKind(datasetSelectionKind);
+            setRendererDatasetSelectedVariable(datasetSelectedVariable);
+            setLastRendererDatasetSelectedVariable(datasetSelectedVariable);
+            persistTreeState();
+            void loadVariableDetails(selectedName, { statsOnly: true });
           }
-        } else if (metadata.status === 'failed') {
-          const message = metadata.error instanceof Error ? metadata.error.message : String(metadata.error);
-          try { coms.sendTo('main', 'showMessageBox', 'error', 'Variable Metadata Failed', message); } catch {}
         }
-      };
+      } else if (metadata.status === 'failed') {
+        const message = metadata.error instanceof Error ? metadata.error.message : String(metadata.error);
+        try { coms.sendTo('main', 'showMessageBox', 'error', 'Variable Metadata Failed', message); } catch {}
+      }
+    };
 
-      // Allow other panes (e.g. Documentation edits) to refresh the variables list.
-      setRefreshVariableListHandler(refreshVariableList);
-      tableOwner.onDispose(() => setRefreshVariableListHandler(null));
+    setRefreshVariableListHandler(refreshVariableList);
+    tableOwner.onDispose(() => setRefreshVariableListHandler(null));
 
-      vars.forEach((v) => {
-        const row = document.createElement('div');
-        row.className = 'vars-table__row';
-        row.setAttribute('role', 'row');
-        row.tabIndex = 0;
-        row.dataset.varName = v.name;
-        row.dataset.possibleWeightHydrated = typeof v.possible_weight === 'boolean' ? 'true' : 'false';
-        if (datasetSelectionKind === 'variable' && datasetSelectedVariable === v.name) {
-          row.classList.add('is-selected');
-        }
-
-        const makeInputCell = (key: string, value: string) => {
-          const cell = document.createElement('div');
-          cell.className = 'vars-table__cell vars-table__cell--input';
-          cell.dataset.column = key;
-          const input = document.createElement('input');
-          input.type = 'text';
-          input.value = value;
-          input.dataset.committedValue = value;
-          input.className = 'vars-table__input';
-          if (key === 'label') {
-            input.title = value || '';
-            input.addEventListener('input', () => {
-              input.title = input.value || '';
-            });
-          }
-          cell.appendChild(input);
-          return cell;
-        };
-
-        const makeNumberCell = (key: string, value: string) => {
-          const cell = document.createElement('div');
-          cell.className = 'vars-table__cell vars-table__cell--input';
-          cell.dataset.column = key;
-          const input = document.createElement('input');
-          input.type = 'number';
-          input.type = 'text';
-          input.value = value;
-          input.dataset.committedValue = value;
-          input.className = 'vars-table__input vars-table__input--number';
-          inputfilters.setIntegers([input]);
-          cell.appendChild(input);
-          return cell;
-        };
-
-        const makeSelectCell = (
-          key: string,
-          value: string,
-          options: Array<{ value: string; label: string }>
-        ) => {
-          const cell = document.createElement('div');
-          cell.className = 'vars-table__cell vars-table__cell--input';
-          cell.dataset.column = key;
-          const select = document.createElement('select') as HTMLSelectElement;
-          select.className = 'custom-select';
-          select.classList.add('vars-table__select');
-          if (key === 'measure' || key === 'type') {
-            const placeholder = document.createElement('option');
-            placeholder.value = '';
-            placeholder.textContent = '---';
-            placeholder.selected = !value;
-            select.appendChild(placeholder);
-          }
-          options.forEach((opt) => {
-            const option = document.createElement('option');
-            option.value = opt.value;
-            option.textContent = opt.label;
-            if (opt.value.toLowerCase() === (value || '').toLowerCase()) option.selected = true;
-            select.appendChild(option);
-          });
-          select.dataset.committedValue = select.value;
-          cell.appendChild(select);
-          const arrow = document.createElement('span');
-          arrow.className = 'vars-select-arrow';
-          arrow.textContent = '\u25BC';
-          cell.appendChild(arrow);
-          return cell;
-        };
-
-        const rowNumCell = document.createElement('div');
-        rowNumCell.className = 'vars-table__cell vars-table__cell--rownum';
-        rowNumCell.dataset.column = 'rownum';
-        row.appendChild(rowNumCell);
-
-        row.appendChild(makeInputCell('name', v.name ?? ''));
-        row.appendChild(makeInputCell('label', v.label ?? ''));
-        const typeCell = makeSelectCell('type', v.type ?? '', typeOptions);
-        row.appendChild(typeCell);
-        const widthCell = makeNumberCell('width', v.width !== undefined && v.width !== null ? String(v.width) : '');
-        row.appendChild(widthCell);
-        const decimalsCell = makeNumberCell('decimals', v.decimals !== undefined && v.decimals !== null ? String(v.decimals) : '');
-        row.appendChild(decimalsCell);
-        row.appendChild(makeSelectCell('measure', v.measure ?? '', measureOptions));
-
-        const typeSelect = typeCell.querySelector('select') as HTMLSelectElement | null;
-        const decimalsInput = decimalsCell.querySelector('input') as HTMLInputElement | null;
-        const syncDecimalsDisabled = () => {
-          if (!typeSelect || !decimalsInput) return;
-          const t = (typeSelect.value || '').toLowerCase();
-          const isString = t === 'string';
-          decimalsInput.readOnly = isString;
-          decimalsInput.classList.toggle('vars-table__input--readonly', isString);
-        };
-        syncDecimalsDisabled();
-        if (typeSelect) {
-          typeSelect.addEventListener('change', syncDecimalsDisabled);
-        }
-
-        const weightCell = document.createElement('div');
-        weightCell.className = 'vars-table__cell vars-table__cell--weight';
-        const weightCheckbox = utils.makeCheckbox(getRendererWeightVariableName() === v.name);
-        const applyWeightAvailability = (weightAllowed: boolean) => {
-          weightCell.classList.toggle('vars-table__cell--readonly', !weightAllowed);
-          weightCheckbox.classList.toggle('custom-checkbox--disabled', !weightAllowed);
-          weightCheckbox.setAttribute('aria-disabled', weightAllowed ? 'false' : 'true');
-          weightCheckbox.tabIndex = weightAllowed ? 0 : -1;
-        };
-        applyWeightAvailability(v.possible_weight === true);
-        const toggleWeight = () => {
-          if (weightCheckbox.getAttribute('aria-disabled') === 'true') return;
-          const next = weightCheckbox.getAttribute('aria-checked') === 'true';
-          const newState = !next;
-          weightCheckbox.setAttribute('aria-checked', newState ? 'true' : 'false');
-          const currentWeightVariableName = getRendererWeightVariableName();
-          setRendererWeightVariableName(newState ? v.name : (currentWeightVariableName === v.name ? null : currentWeightVariableName));
-          const currentStatsVar = getCurrentStatsVariable();
-          if (currentStatsVar) {
-            void loadVariableDetails(currentStatsVar, { statsOnly: true });
-          }
-        };
-        weightCheckbox.addEventListener('click', (event) => {
-          if (weightCheckbox.getAttribute('aria-disabled') === 'true') {
-            // Let the row click handler treat this as a normal variable selection.
-            return;
-          }
-          event.stopPropagation();
-          toggleWeight();
-        });
-        weightCheckbox.addEventListener('keydown', (event) => {
-          if (event.key === ' ' || event.key === 'Enter') {
-            event.preventDefault();
-            event.stopPropagation();
-            toggleWeight();
-          }
-        });
-        weightCell.appendChild(weightCheckbox);
-        row.appendChild(weightCell);
-
-        const selectRow = () => {
-          if (datasetSelectionKind === 'variable' && datasetSelectedVariable === v.name) return;
-          const allRows = body.querySelectorAll('.vars-table__row');
-          allRows.forEach((r) => r.classList.remove('is-selected'));
-          row.classList.add('is-selected');
-          datasetSelectionKind = 'variable';
-          datasetSelectedVariable = v.name;
-          setRendererDatasetSelectionKind(datasetSelectionKind);
-          setRendererDatasetSelectedVariable(datasetSelectedVariable);
-          setLastRendererDatasetSelectedVariable(datasetSelectedVariable);
-          persistTreeState();
-          showDatasetView();
-          void loadVariableDetails(v.name);
-          if (isDocTabActive()) {
-            ensureDocLayout();
-            coms.send('docVarChanged');
-          }
-          updateDocAddButtons();
-        };
-
-        // No special click handler needed for the Dec. cell:
-        // clicks on a readonly input still bubble to the row and trigger selectRow().
-
-        row.addEventListener('click', (event) => {
-          const target = event.target as HTMLElement | null;
-          const weightAllowed = weightCheckbox.getAttribute('aria-disabled') !== 'true';
-          if (weightAllowed && target && target.closest('.vars-table__cell--weight')) return;
-          selectRow();
-        });
-        row.addEventListener('keydown', (event) => {
-          if (event.key === 'Enter' || event.key === ' ') {
-            event.preventDefault();
-            selectRow();
-          }
-        });
-
-        body.appendChild(row);
-
-        const applyVarPatch = async (currentName: string, patch: Record<string, unknown>) => {
-          let nextName = currentName;
-          const outcome = await runOwnedMutation(tableOwner, {
-            execute: () => invokeTypedMain(IpcInvoke.updateVariableMeta, currentName, patch),
-            isSuccess: (res) => !!res && typeof res === 'object' && (res as any).ok === true,
-            reject: (res) => {
-              const msg = (res as any)?.error || (res as any)?.reason || 'apply failed';
-              try { coms.sendTo('main', 'showMessageBox', 'error', 'Update Failed', String(msg)); } catch {}
-            },
-            fail: () => {
-              try { coms.sendTo('main', 'showMessageBox', 'error', 'Update Failed', 'apply failed'); } catch {}
-            },
-            commit: (res) => {
-              nextName = typeof (res as any).name === 'string' ? String((res as any).name) : currentName;
-            },
-          });
-          return outcome.status === 'committed'
-            ? { ok: true as const, name: nextName, stale: false }
-            : { ok: false as const, stale: outcome.status === 'stale' };
-        };
-
-        // Wire variable metadata edits -> backend updates
-        try {
-          const nameInput = row.querySelector('.vars-table__cell[data-column="name"] input') as HTMLInputElement | null;
-          const labelInput = row.querySelector('.vars-table__cell[data-column="label"] input') as HTMLInputElement | null;
-          const typeSelect = row.querySelector('.vars-table__cell[data-column="type"] select') as HTMLSelectElement | null;
-          const widthInput = row.querySelector('.vars-table__cell[data-column="width"] input') as HTMLInputElement | null;
-          const decimalsInput2 = row.querySelector('.vars-table__cell[data-column="decimals"] input') as HTMLInputElement | null;
-          const measureSelect = row.querySelector('.vars-table__cell[data-column="measure"] select') as HTMLSelectElement | null;
-
-          const originalName = v.name;
-
-          if (labelInput) {
-            let commitInFlight = false;
-            // Fast UI sync: while typing a variable label, mirror into Documentation var/labl
-            // (no backend roundtrip). The backend apply still happens on blur/change.
-            let patchTimer: any = null;
-            tableOwner.onDispose(() => { if (patchTimer) clearTimeout(patchTimer); });
-            const scheduleDocPatch = () => {
-              try {
-                if (!isDocTabActive()) return;
-                if (getRendererDatasetSelectionKind() !== 'variable' || getRendererDatasetSelectedVariable() !== originalName) return;
-                if (patchTimer) clearTimeout(patchTimer);
-                patchTimer = scheduleOwnedTimeout(() => {
-                  try { coms.send('docPatchVarLabel', { varName: originalName, label: String(labelInput.value ?? '') }); } catch {}
-                }, 40);
-              } catch {}
-            };
-            labelInput.addEventListener('input', () => scheduleDocPatch());
-            const apply = async () => {
-              if (commitInFlight) return;
-              if (shouldSuppressCommit()) return;
-              const prev = String(labelInput.dataset.committedValue ?? '');
-              const next = String(labelInput.value ?? '').trim();
-              if (next === String(prev ?? '').trim()) return;
-              commitInFlight = true;
-              try {
-                const r = await applyVarPatch(originalName, { label: next });
-                if (r.stale) return;
-                if (!r.ok) {
-                  labelInput.value = prev;
-                  labelInput.title = prev || '';
-                  try { coms.send('docPatchVarLabel', { varName: originalName, label: prev }); } catch {}
-                  return;
-                }
-                labelInput.dataset.committedValue = next;
-                void refreshVariableList(r.name);
-                // Keep Documentation view in sync immediately when editing in Variables area.
-                try { coms.send('docVarChanged'); } catch {}
-              } finally {
-                commitInFlight = false;
-              }
-            };
-            labelInput.addEventListener('blur', () => { void apply(); });
-            labelInput.addEventListener('change', () => { void apply(); });
-          }
-
-          if (typeSelect) {
-            let commitInFlight = false;
-            const apply = async () => {
-              if (commitInFlight) return;
-              const prev = String(typeSelect.dataset.committedValue ?? '');
-              const next = String(typeSelect.value ?? '').trim();
-              if (!next || next === prev) return;
-              try {
-                if (isDocTabActive()) {
-                  coms.send('docPatchVarType', { varName: originalName, type: next });
-                }
-              } catch {}
-              commitInFlight = true;
-              try {
-                const r = await applyVarPatch(originalName, { type: next });
-                if (r.stale) return;
-                if (!r.ok) {
-                  typeSelect.value = prev;
-                  syncDecimalsDisabled();
-                  try { coms.send('docPatchVarType', { varName: originalName, type: prev }); } catch {}
-                  return;
-                }
-                typeSelect.dataset.committedValue = next;
-                void refreshVariableList(r.name);
-              } finally {
-                commitInFlight = false;
-              }
-            };
-            typeSelect.addEventListener('change', () => { void apply(); });
-          }
-
-          if (measureSelect) {
-            let commitInFlight = false;
-            const apply = async () => {
-              if (commitInFlight) return;
-              const prev = String(measureSelect.dataset.committedValue ?? '');
-              const next = String(measureSelect.value ?? '').trim();
-              if (next === prev) return;
-              try {
-                if (isDocTabActive()) {
-                  coms.send('docPatchVarNature', { varName: originalName, nature: next });
-                }
-              } catch {}
-              commitInFlight = true;
-              try {
-                const r = await applyVarPatch(originalName, { measure: next });
-                if (r.stale) return;
-                if (!r.ok) {
-                  measureSelect.value = prev;
-                  try { coms.send('docPatchVarNature', { varName: originalName, nature: prev }); } catch {}
-                  return;
-                }
-                const nextName = r.name || originalName;
-                // Avoid full table reload for measure edits; patch row/cache in place.
-                try {
-                  const nextMeasure = next.toLowerCase();
-                  if (measureSelect.value !== nextMeasure) measureSelect.value = nextMeasure;
-                  measureSelect.dataset.committedValue = nextMeasure;
-                  if (cachedVariableMetadata) {
-                    const idx = cachedVariableMetadata.findIndex((x) => x.name === nextName || x.name === originalName);
-                    if (idx >= 0) {
-                      cachedVariableMetadata[idx] = { ...cachedVariableMetadata[idx], measure: nextMeasure, name: nextName };
-                      setRendererVariableMetadataCache([...cachedVariableMetadata]);
-                    }
-                  }
-                } catch {}
-              } finally {
-                commitInFlight = false;
-              }
-            };
-            measureSelect.addEventListener('change', () => { void apply(); });
-          }
-
-        const wireIntField = (input: HTMLInputElement | null, key: 'width' | 'decimals') => {
-          if (!input) return;
-            let commitInFlight = false;
-            if (key === 'width') {
-              let patchTimer: any = null;
-              tableOwner.onDispose(() => { if (patchTimer) clearTimeout(patchTimer); });
-              const scheduleDocPatch = () => {
-                try {
-                  if (!isDocTabActive()) return;
-                  if (getRendererDatasetSelectionKind() !== 'variable' || getRendererDatasetSelectedVariable() !== originalName) return;
-                  if (patchTimer) clearTimeout(patchTimer);
-                  patchTimer = scheduleOwnedTimeout(() => {
-                    try { coms.send('docPatchVarWidth', { varName: originalName, width: String(input.value ?? '') }); } catch {}
-                  }, 40);
-                } catch {}
-              };
-              input.addEventListener('input', () => scheduleDocPatch());
-            }
-            // Fast UI sync: while typing Decimals, mirror into Documentation var@dcml
-            // (no backend roundtrip). Backend commit still happens on blur/change.
-            if (key === 'decimals') {
-              let patchTimer: any = null;
-              tableOwner.onDispose(() => { if (patchTimer) clearTimeout(patchTimer); });
-              const scheduleDocPatch = () => {
-                try {
-                  if (!isDocTabActive()) return;
-                  if (getRendererDatasetSelectionKind() !== 'variable' || getRendererDatasetSelectedVariable() !== originalName) return;
-                  if (patchTimer) clearTimeout(patchTimer);
-                  patchTimer = scheduleOwnedTimeout(() => {
-                    try { coms.send('docPatchVarDcml', { varName: originalName, dcml: String(input.value ?? '') }); } catch {}
-                  }, 40);
-                } catch {}
-              };
-              input.addEventListener('input', () => scheduleDocPatch());
-            }
-            const apply = async () => {
-              if (commitInFlight) return;
-              if (shouldSuppressCommit()) return;
-              const prev = String(input.dataset.committedValue ?? '');
-              const raw = String(input.value ?? '').trim();
-              if (raw === String(prev ?? '').trim()) return;
-              const patch: Record<string, unknown> = {};
-              patch[key] = raw === '' ? '' : Number(raw);
-              commitInFlight = true;
-              try {
-                const r = await applyVarPatch(originalName, patch);
-                if (r.stale) return;
-                if (!r.ok) {
-                  input.value = prev;
-                  const eventName = key === 'width' ? 'docPatchVarWidth' : 'docPatchVarDcml';
-                  try { coms.send(eventName, { varName: originalName, [key === 'width' ? 'width' : 'dcml']: prev }); } catch {}
-                  return;
-                }
-                const nextName = r.name || originalName;
-                try {
-                  const normalizedValue = raw === '' ? '' : String(Number(raw));
-                  input.value = normalizedValue;
-                  input.dataset.committedValue = normalizedValue;
-                  if (cachedVariableMetadata) {
-                    const idx = cachedVariableMetadata.findIndex((x) => x.name === nextName || x.name === originalName);
-                    if (idx >= 0) {
-                      cachedVariableMetadata[idx] = {
-                        ...cachedVariableMetadata[idx],
-                        [key]: normalizedValue === '' ? null : Number(normalizedValue),
-                        name: nextName,
-                      } as VariableMeta;
-                      setRendererVariableMetadataCache([...cachedVariableMetadata]);
-                    }
-                  }
-                } catch {}
-              } finally {
-                commitInFlight = false;
-              }
-            };
-            input.addEventListener('blur', () => { void apply(); });
-            input.addEventListener('change', () => { void apply(); });
-          };
-          wireIntField(widthInput, 'width');
-          wireIntField(decimalsInput2, 'decimals');
-
-          if (nameInput) {
-            let commitInFlight = false;
-            // Fast UI sync: while typing a variable name, mirror into Documentation var@name
-            // (no backend roundtrip). The backend rename still happens on blur/change.
-            let patchTimer: any = null;
-            tableOwner.onDispose(() => { if (patchTimer) clearTimeout(patchTimer); });
-            const scheduleDocPatch = () => {
-              try {
-                if (!isDocTabActive()) return;
-                if (getRendererDatasetSelectionKind() !== 'variable' || getRendererDatasetSelectedVariable() !== originalName) return;
-                if (patchTimer) clearTimeout(patchTimer);
-                patchTimer = scheduleOwnedTimeout(() => {
-                  try { coms.send('docPatchVarName', { varName: originalName, name: String(nameInput.value ?? '') }); } catch {}
-                }, 40);
-              } catch {}
-            };
-            nameInput.addEventListener('input', () => scheduleDocPatch());
-            const apply = async () => {
-              if (commitInFlight) return;
-              if (shouldSuppressCommit()) return;
-              const prev = String(nameInput.dataset.committedValue ?? originalName);
-              const next = String(nameInput.value ?? '').trim();
-              if (!next || next === prev) return;
-              commitInFlight = true;
-              try {
-                const r = await applyVarPatch(originalName, { name: next });
-                if (r.stale) return;
-                if (!r.ok) {
-                  nameInput.value = prev;
-                  try { coms.send('docPatchVarName', { varName: originalName, name: prev }); } catch {}
-                  return;
-                }
-                nameInput.dataset.committedValue = r.name;
-                // Keep selection in sync with rename
-                if (getRendererWeightVariableName() === originalName) {
-                  setRendererWeightVariableName(r.name);
-                }
-                void refreshVariableList(r.name);
-              } finally {
-                commitInFlight = false;
-              }
-            };
-            nameInput.addEventListener('blur', () => { void apply(); });
-            nameInput.addEventListener('change', () => { void apply(); });
-          }
-        } catch {}
-      });
-      // Progressive hydration: if user scrolls fast and visible rows still show placeholder/incomplete
-      // metadata, trigger a throttled refresh immediately.
+    const patchDocField = (name: string, field: 'name' | 'label' | 'type' | 'width' | 'decimals', value: string) => {
       try {
-        let visibleProbeTimer: any = null;
-        let visibleProbeInFlight = false;
-        let pauseVisibleProbeUntil = 0;
-        const visibleProbeBatchSize = 20;
-        const attemptedOneShot = new Set<string>();
-        const inFlightOneShot = new Set<string>();
-        const visibleProbeRetries = new Map<string, number>();
-        const maxVisibleProbeRetries = 3;
-        const parseNumberCell = (row: HTMLElement, col: 'width' | 'decimals'): string => {
-          const input = row.querySelector(`.vars-table__cell[data-column="${col}"] input`) as HTMLInputElement | null;
-          return String(input?.value ?? '').trim();
-        };
-        const patchRowFromMeta = (row: HTMLElement, meta: VariableMeta) => {
-          const setInput = (col: string, value: string) => {
-            const input = row.querySelector(`.vars-table__cell[data-column="${col}"] input`) as HTMLInputElement | null;
-            if (!input) return;
-            input.dataset.committedValue = value;
-            if (document.activeElement !== input) input.value = value;
-          };
-          const setSelect = (col: string, value: string) => {
-            const sel = row.querySelector(`.vars-table__cell[data-column="${col}"] select`) as HTMLSelectElement | null;
-            if (!sel) return;
-            const raw = String(value ?? '').trim();
-            if (!raw) return;
-            const target = raw.toLowerCase();
-            const opt = Array.from(sel.options).find((o) => String(o.value || '').trim().toLowerCase() === target);
-            if (opt) {
-              sel.dataset.committedValue = opt.value;
-              if (document.activeElement !== sel && sel.value !== opt.value) sel.value = opt.value;
-            }
-          };
-          if (typeof meta.name === 'string' && meta.name) row.dataset.varName = meta.name;
-          if (typeof meta.label === 'string') setInput('label', meta.label);
-          if (typeof meta.type === 'string') setSelect('type', meta.type);
-          if (meta.width !== undefined && meta.width !== null) setInput('width', String(meta.width));
-          if (meta.decimals !== undefined && meta.decimals !== null) setInput('decimals', String(meta.decimals));
-          if (typeof meta.measure === 'string') setSelect('measure', meta.measure);
-          if (typeof meta.possible_weight === 'boolean') {
-            row.dataset.possibleWeightHydrated = 'true';
-            const weightCell = row.querySelector('.vars-table__cell--weight') as HTMLElement | null;
-            const weightCheckbox = weightCell?.querySelector('.custom-checkbox') as HTMLElement | null;
-            if (weightCell && weightCheckbox) {
-              const weightAllowed = meta.possible_weight === true;
-              weightCell.classList.toggle('vars-table__cell--readonly', !weightAllowed);
-              weightCheckbox.classList.toggle('custom-checkbox--disabled', !weightAllowed);
-              weightCheckbox.setAttribute('aria-disabled', weightAllowed ? 'false' : 'true');
-              weightCheckbox.tabIndex = weightAllowed ? 0 : -1;
-            }
-          }
-          // Keep Dec. readonly state aligned when type changes programmatically.
-          const typeSel = row.querySelector('.vars-table__cell[data-column="type"] select') as HTMLSelectElement | null;
-          const decInput = row.querySelector('.vars-table__cell[data-column="decimals"] input') as HTMLInputElement | null;
-          if (typeSel && decInput) {
-            const t = String(typeSel.value || '').toLowerCase();
-            const isString = t === 'string';
-            decInput.readOnly = isString;
-            decInput.classList.toggle('vars-table__input--readonly', isString);
-          }
-        };
-        const isVisibleRowIncomplete = (row: HTMLElement): boolean => {
-          if (row.dataset.possibleWeightHydrated !== 'true') return true;
-          const typeSel = row.querySelector('.vars-table__cell[data-column="type"] select') as HTMLSelectElement | null;
-          if (!typeSel) return true;
-          const t = String(typeSel.value ?? '').trim();
-          if (!t) return true;
-          const isString = t.toLowerCase() === 'string';
-          const width = parseNumberCell(row, 'width');
-          const decimals = parseNumberCell(row, 'decimals');
-          if (!width) return true;
-          if (!isString && !decimals) return true;
-          return false;
-        };
-        const probeVisibleRows = async () => {
-          if (tableOwner.signal.aborted || visibleProbeInFlight) return;
-          if (Date.now() < pauseVisibleProbeUntil) {
-            scheduleOwnedTimeout(() => { void probeVisibleRows(); }, Math.max(40, pauseVisibleProbeUntil - Date.now()));
-            return;
-          }
-          const viewportTop = body.scrollTop;
-          const viewportBottom = viewportTop + body.clientHeight;
-          const viewportGeometryAvailable = body.clientHeight > 0;
-          const rows = Array.from(body.querySelectorAll<HTMLElement>('.vars-table__row'));
-          const targets: Array<{ row: HTMLElement; name: string }> = [];
-          for (const row of rows) {
-            const top = row.offsetTop;
-            const bottom = top + row.offsetHeight;
-            const visible = !viewportGeometryAvailable || (bottom > viewportTop && top < viewportBottom);
-            if (!visible) continue;
-            const name = String(row.dataset.varName ?? '').trim();
-            if (!name) continue;
-            const retries = visibleProbeRetries.get(name) ?? 0;
-            if (isVisibleRowIncomplete(row) && retries < maxVisibleProbeRetries && !attemptedOneShot.has(name) && !inFlightOneShot.has(name)) {
-              targets.push({ row, name });
-            }
-          }
-          if (!targets.length) return;
-          visibleProbeInFlight = true;
-          let processed = 0;
-          let shouldRetry = false;
-          try {
-            const batch = targets.slice(0, visibleProbeBatchSize);
-            for (const { name } of batch) inFlightOneShot.add(name);
-            try {
-              const names = batch.map((x) => x.name);
-              const rowsPayload: unknown = await invokeTypedMain(IpcInvoke.variableMetaBatch, names);
-              if (tableOwner.signal.aborted) return;
-              const normalized = normalizeVariableMetadata(rowsPayload);
-              const byName = new Map<string, VariableMeta>();
-              normalized.forEach((m) => byName.set(String(m.name || ''), m));
-              for (const { row, name } of batch) {
-                const meta = byName.get(name);
-                if (!meta) {
-                  const retries = (visibleProbeRetries.get(name) ?? 0) + 1;
-                  visibleProbeRetries.set(name, retries);
-                  shouldRetry = shouldRetry || retries < maxVisibleProbeRetries;
-                  if (retries >= maxVisibleProbeRetries) {
-                    row.dataset.metadataState = 'error';
-                    row.title = 'Variable metadata could not be loaded.';
-                  }
-                  continue;
-                }
-                patchRowFromMeta(row, meta);
-                visibleProbeRetries.delete(name);
-                delete row.dataset.metadataState;
-                row.removeAttribute('title');
-                if (cachedVariableMetadata) {
-                  const idx = cachedVariableMetadata.findIndex((x) => x.name === name);
-                  if (idx >= 0) cachedVariableMetadata[idx] = { ...cachedVariableMetadata[idx], ...meta };
-                }
-                const orderIdx = varsOrder.findIndex((x) => x.name === name);
-                if (orderIdx >= 0) varsOrder[orderIdx] = { ...varsOrder[orderIdx], ...meta };
-                processed += 1;
-                attemptedOneShot.add(name);
-              }
-              if (cachedVariableMetadata) {
-                setRendererVariableMetadataCache([...cachedVariableMetadata]);
-              }
-            } catch {
-              for (const { row, name } of batch) {
-                visibleProbeRetries.set(name, maxVisibleProbeRetries);
+        if (!isDocTabActive()) return;
+        if (getRendererDatasetSelectionKind() !== 'variable' || getRendererDatasetSelectedVariable() !== name) return;
+        const route = field === 'name'
+          ? 'docPatchVarName'
+          : field === 'label'
+            ? 'docPatchVarLabel'
+            : field === 'type'
+              ? 'docPatchVarType'
+              : field === 'width'
+                ? 'docPatchVarWidth'
+                : 'docPatchVarDcml';
+        const key = field === 'decimals' ? 'dcml' : field;
+        scheduleOwnedTimeout(() => {
+          try { coms.send(route, { varName: name, [key]: value }); } catch {}
+        }, 40);
+      } catch {}
+    };
+
+    const applyVarPatch = async (currentName: string, patch: Record<string, unknown>) => {
+      let nextName = currentName;
+      const outcome = await runOwnedMutation(tableOwner, {
+        execute: () => invokeTypedMain(IpcInvoke.updateVariableMeta, currentName, patch),
+        isSuccess: (res) => !!res && typeof res === 'object' && (res as any).ok === true,
+        reject: (res) => {
+          const msg = (res as any)?.error || (res as any)?.reason || 'apply failed';
+          try { coms.sendTo('main', 'showMessageBox', 'error', 'Update Failed', String(msg)); } catch {}
+        },
+        fail: () => {
+          try { coms.sendTo('main', 'showMessageBox', 'error', 'Update Failed', 'apply failed'); } catch {}
+        },
+        commit: (res) => {
+          nextName = typeof (res as any).name === 'string' ? String((res as any).name) : currentName;
+        },
+      });
+      return outcome.status === 'committed'
+        ? { ok: true as const, name: nextName, stale: false }
+        : { ok: false as const, stale: outcome.status === 'stale' };
+    };
+
+    const selectVariable = (name: string) => {
+      if (datasetSelectionKind === 'variable' && datasetSelectedVariable === name) return;
+      datasetSelectionKind = 'variable';
+      datasetSelectedVariable = name;
+      setRendererDatasetSelectionKind(datasetSelectionKind);
+      setRendererDatasetSelectedVariable(datasetSelectedVariable);
+      setLastRendererDatasetSelectedVariable(datasetSelectedVariable);
+      persistTreeState();
+      showDatasetView();
+      void loadVariableDetails(name);
+      if (isDocTabActive()) {
+        ensureDocLayout();
+        coms.send('docVarChanged');
+      }
+      updateDocAddButtons();
+    };
+
+    const toggleWeight = (name: string) => {
+      const currentWeightVariableName = getRendererWeightVariableName();
+      const newState = currentWeightVariableName !== name;
+      setRendererWeightVariableName(newState ? name : null);
+      const currentStatsVar = getCurrentStatsVariable();
+      if (currentStatsVar) void loadVariableDetails(currentStatsVar, { statsOnly: true });
+    };
+
+    const updateCachedVariable = (originalName: string, nextName: string, patch: Record<string, unknown>) => {
+      if (!cachedVariableMetadata) return;
+      const idx = cachedVariableMetadata.findIndex((x) => x.name === nextName || x.name === originalName);
+      if (idx < 0) return;
+      cachedVariableMetadata[idx] = {
+        ...cachedVariableMetadata[idx],
+        ...patch,
+        name: nextName,
+      } as VariableMeta;
+      setRendererVariableMetadataCache([...cachedVariableMetadata]);
+    };
+
+    const patchVariable = async ({ name, field, value, previousValue }: VariablePatch) => {
+      if (tableOwner.signal.aborted || shouldSuppressCommit()) return;
+      const patch: Record<string, unknown> = {};
+      patch[field] = field === 'width' || field === 'decimals'
+        ? (value === '' ? '' : Number(value))
+        : value;
+      const result = await applyVarPatch(name, patch);
+      if (result.stale) return;
+      if (!result.ok) {
+        if (field === 'width') patchDocField(name, 'width', previousValue);
+        if (field === 'decimals') patchDocField(name, 'decimals', previousValue);
+        if (field === 'name') patchDocField(name, 'name', previousValue);
+        if (field === 'label') patchDocField(name, 'label', previousValue);
+        if (field === 'type') patchDocField(name, 'type', previousValue);
+        renderVariableTable(varsOrder);
+        return;
+      }
+
+      const nextName = result.name || name;
+      if (field === 'name') {
+        if (getRendererWeightVariableName() === name) setRendererWeightVariableName(nextName);
+        void refreshVariableList(nextName);
+        return;
+      }
+
+      const normalizedPatch: Record<string, unknown> = { ...patch };
+      if (field === 'width' || field === 'decimals') {
+        normalizedPatch[field] = value === '' ? null : Number(value);
+      }
+      updateCachedVariable(name, nextName, normalizedPatch);
+    };
+
+    const onVisibleProbe = (body: HTMLElement) => {
+      if (visibleProbeTimer) clearTimeout(visibleProbeTimer);
+      visibleProbeTimer = scheduleOwnedTimeout(() => { void probeVisibleRows(body); }, 90);
+    };
+
+    const patchRowFromMeta = (row: HTMLElement, meta: VariableMeta) => {
+      if (typeof meta.name === 'string' && meta.name) row.dataset.varName = meta.name;
+      if (typeof meta.possible_weight === 'boolean') row.dataset.possibleWeightHydrated = 'true';
+      const current = varsOrder.findIndex((item) => item.name === row.dataset.varName || item.name === meta.name);
+      if (current >= 0) varsOrder[current] = { ...varsOrder[current], ...meta };
+    };
+
+    const isVisibleRowIncomplete = (row: HTMLElement): boolean => {
+      if (row.dataset.possibleWeightHydrated !== 'true') return true;
+      const typeSel = row.querySelector('.vars-table__cell[data-column="type"] select') as HTMLSelectElement | null;
+      if (!typeSel) return true;
+      const t = String(typeSel.value ?? '').trim();
+      if (!t) return true;
+      const isString = t.toLowerCase() === 'string';
+      const width = String((row.querySelector('.vars-table__cell[data-column="width"] input') as HTMLInputElement | null)?.value ?? '').trim();
+      const decimals = String((row.querySelector('.vars-table__cell[data-column="decimals"] input') as HTMLInputElement | null)?.value ?? '').trim();
+      if (!width) return true;
+      if (!isString && !decimals) return true;
+      return false;
+    };
+
+    const probeVisibleRows = async (body: HTMLElement) => {
+      if (tableOwner.signal.aborted || visibleProbeInFlight) return;
+      if (Date.now() < pauseVisibleProbeUntil) {
+        scheduleOwnedTimeout(() => { void probeVisibleRows(body); }, Math.max(40, pauseVisibleProbeUntil - Date.now()));
+        return;
+      }
+      const viewportTop = body.scrollTop;
+      const viewportBottom = viewportTop + body.clientHeight;
+      const viewportGeometryAvailable = body.clientHeight > 0;
+      const rows = Array.from(body.querySelectorAll<HTMLElement>('.vars-table__row'));
+      const targets: Array<{ row: HTMLElement; name: string }> = [];
+      for (const row of rows) {
+        const top = row.offsetTop;
+        const bottom = top + row.offsetHeight;
+        const visible = !viewportGeometryAvailable || (bottom > viewportTop && top < viewportBottom);
+        if (!visible) continue;
+        const name = String(row.dataset.varName ?? '').trim();
+        if (!name) continue;
+        const retries = visibleProbeRetries.get(name) ?? 0;
+        if (isVisibleRowIncomplete(row) && retries < maxVisibleProbeRetries && !attemptedOneShot.has(name) && !inFlightOneShot.has(name)) {
+          targets.push({ row, name });
+        }
+      }
+      if (!targets.length) return;
+      visibleProbeInFlight = true;
+      let processed = 0;
+      let shouldRetry = false;
+      try {
+        const batch = targets.slice(0, visibleProbeBatchSize);
+        for (const { name } of batch) inFlightOneShot.add(name);
+        try {
+          const names = batch.map((x) => x.name);
+          const rowsPayload: unknown = await invokeTypedMain(IpcInvoke.variableMetaBatch, names);
+          if (tableOwner.signal.aborted) return;
+          const normalized = normalizeVariableMetadata(rowsPayload);
+          const byName = new Map<string, VariableMeta>();
+          normalized.forEach((m) => byName.set(String(m.name || ''), m));
+          for (const { row, name } of batch) {
+            const meta = byName.get(name);
+            if (!meta) {
+              const retries = (visibleProbeRetries.get(name) ?? 0) + 1;
+              visibleProbeRetries.set(name, retries);
+              shouldRetry = shouldRetry || retries < maxVisibleProbeRetries;
+              if (retries >= maxVisibleProbeRetries) {
                 row.dataset.metadataState = 'error';
                 row.title = 'Variable metadata could not be loaded.';
               }
-            } finally {
-              for (const { name } of batch) inFlightOneShot.delete(name);
+              continue;
             }
-          } finally {
-            visibleProbeInFlight = false;
-            // Drain viewport progressively even without additional user scroll events.
-            if (processed > 0 || shouldRetry) {
-              scheduleOwnedTimeout(() => { void probeVisibleRows(); }, shouldRetry ? 250 : 40);
+            patchRowFromMeta(row, meta);
+            visibleProbeRetries.delete(name);
+            delete row.dataset.metadataState;
+            row.removeAttribute('title');
+            if (cachedVariableMetadata) {
+              const idx = cachedVariableMetadata.findIndex((x) => x.name === name);
+              if (idx >= 0) cachedVariableMetadata[idx] = { ...cachedVariableMetadata[idx], ...meta };
             }
+            processed += 1;
+            attemptedOneShot.add(name);
           }
-        };
-        const scheduleVisibleProbe = () => {
-          if (visibleProbeTimer) clearTimeout(visibleProbeTimer);
-          visibleProbeTimer = scheduleOwnedTimeout(() => { void probeVisibleRows(); }, 90);
-        };
-        body.addEventListener('scroll', () => scheduleVisibleProbe());
-        const frame = requestAnimationFrame(() => {
-          if (!tableOwner.signal.aborted) scheduleVisibleProbe();
-        });
-        tableOwner.onDispose(() => cancelAnimationFrame(frame));
-
-        // Deprioritize visible-row hydration immediately after explicit variable selection,
-        // so describe-variable (labels + stats/frequencies) is not delayed behind one-shot reads.
-        try {
-          body.addEventListener('click', (event) => {
-            const target = event.target as HTMLElement | null;
-            if (!target) return;
-            const row = target.closest('.vars-table__row') as HTMLElement | null;
-            if (!row) return;
-            pauseVisibleProbeUntil = Date.now() + 1500;
-          }, true);
-        } catch {}
-      } catch {}
-    }
-
-    table.appendChild(body);
-    variableAreaEl.appendChild(table);
-
-    const updateRowNumbers = () => {
-      const rows = Array.from(body.querySelectorAll<HTMLElement>('.vars-table__row'));
-      rows.forEach((r, idx) => {
-        const numCell = r.querySelector<HTMLElement>('.vars-table__cell--rownum');
-        if (numCell) numCell.textContent = String(idx + 1);
-      });
+          if (cachedVariableMetadata) setRendererVariableMetadataCache([...cachedVariableMetadata]);
+        } catch {
+          for (const { row, name } of batch) {
+            visibleProbeRetries.set(name, maxVisibleProbeRetries);
+            row.dataset.metadataState = 'error';
+            row.title = 'Variable metadata could not be loaded.';
+          }
+        } finally {
+          for (const { name } of batch) inFlightOneShot.delete(name);
+        }
+      } finally {
+        visibleProbeInFlight = false;
+        if (processed > 0 || shouldRetry) {
+          scheduleOwnedTimeout(() => { void probeVisibleRows(body); }, shouldRetry ? 250 : 40);
+        }
+      }
     };
 
-    const syncOrderFromDom = async () => {
+    const reorderVariables = async (orderedNames: string[]) => {
       if (tableOwner.signal.aborted) return;
       const previousOrder = [...varsOrder];
-      const orderedNames = Array.from(body.querySelectorAll<HTMLElement>('.vars-table__row'))
-        .map((r) => r.dataset.varName)
-        .filter((n): n is string => !!n);
-      const metaByName = new Map<string, VariableMeta>(varsOrder.map((item: VariableMeta) => [item.name, item]));
+      const metaByName = new Map<string, VariableMeta>(varsOrder.map((item) => [item.name, item]));
       const reordered = orderedNames
         .map((name) => metaByName.get(name))
         .filter((meta): meta is VariableMeta => !!meta);
-      if (reordered.length === varsOrder.length) {
-        const outcome = await runOwnedMutation(tableOwner, {
-          execute: () => invokeTypedMain(IpcInvoke.variableOrderSet, reordered.map((x) => x.name)),
-          isSuccess: (result) => result?.ok === true,
-          reject: (result) => {
-            renderVariableTable(previousOrder);
-            try { coms.sendTo('main', 'showMessageBox', 'error', 'Reorder Failed', String(result?.error ?? result?.reason ?? 'apply failed')); } catch {}
-          },
-          fail: () => {
-            renderVariableTable(previousOrder);
-            try { coms.sendTo('main', 'showMessageBox', 'error', 'Reorder Failed', 'apply failed'); } catch {}
-          },
-          commit: () => {},
-        });
-        if (outcome.status !== 'committed') return;
-        varsOrder = reordered;
-        updateVariableCache(reordered);
-        persistTreeState();
-      }
-      updateRowNumbers();
+      if (reordered.length !== varsOrder.length) return;
+      const outcome = await runOwnedMutation(tableOwner, {
+        execute: () => invokeTypedMain(IpcInvoke.variableOrderSet, reordered.map((x) => x.name)),
+        isSuccess: (result) => result?.ok === true,
+        reject: (result) => {
+          renderVariableTable(previousOrder);
+          try { coms.sendTo('main', 'showMessageBox', 'error', 'Reorder Failed', String(result?.error ?? result?.reason ?? 'apply failed')); } catch {}
+        },
+        fail: () => {
+          renderVariableTable(previousOrder);
+          try { coms.sendTo('main', 'showMessageBox', 'error', 'Reorder Failed', 'apply failed'); } catch {}
+        },
+        commit: () => {},
+      });
+      if (outcome.status !== 'committed') return;
+      varsOrder = reordered;
+      updateVariableCache(reordered);
+      persistTreeState();
     };
 
-    const sortable = Sortable.create(body, {
-      handle: '.vars-table__cell--rownum',
-      draggable: '.vars-table__row',
-      animation: 120,
-      ghostClass: 'vars-table__row--ghost',
-      chosenClass: 'vars-table__row--dragging',
-      onEnd: () => { void syncOrderFromDom(); },
-    });
-    tableOwner.onDispose(() => sortable.destroy());
-    updateRowNumbers();
+    mountVariableTableView(
+      tableOwner,
+      variableAreaEl,
+      h(VariableTableView, {
+        variables: vars,
+        columns: variableColumns,
+        columnWidths: variableColumnWidths,
+        selectedVariable: datasetSelectionKind === 'variable' ? datasetSelectedVariable : null,
+        weightVariable: getRendererWeightVariableName(),
+        typeOptions,
+        measureOptions,
+        text: { empty: i18n.t('page.variables.none') || 'No variables available.' },
+        onColumnResize: (index, width) => { variableColumnWidths[index] = width; },
+        onColumnResizeEnd: persistColumnWidths,
+        onSelectVariable: selectVariable,
+        onPatchVariable: patchVariable,
+        onDraftVariable: (name, field, value) => {
+          if (field === 'measure') return;
+          if (field === 'type' || field === 'width' || field === 'decimals' || field === 'name' || field === 'label') {
+            patchDocField(name, field, value);
+          }
+        },
+        onToggleWeight: toggleWeight,
+        onVisibleProbe,
+        onPauseVisibleProbe: () => { pauseVisibleProbeUntil = Date.now() + 1500; },
+        onReorder: (orderedNames) => { void reorderVariables(orderedNames); },
+      }),
+    );
   };
 
   const root = document.createElement('ul');

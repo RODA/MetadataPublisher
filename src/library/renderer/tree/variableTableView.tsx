@@ -1,0 +1,399 @@
+import Sortable = require('sortablejs');
+import { ComponentChildren, h, render } from 'preact';
+import { useEffect, useRef, useState } from 'preact/hooks';
+import { LifecycleOwner } from '../lifecycleOwners';
+import type { VariableMeta } from './tree.types';
+
+export type VariableColumn = {
+  key: string;
+  label: string;
+  min: number;
+  default: number;
+};
+
+export type VariableOption = {
+  value: string;
+  label: string;
+};
+
+export type VariableTableText = {
+  empty: string;
+};
+
+export type VariablePatch = {
+  name: string;
+  field: 'name' | 'label' | 'type' | 'width' | 'decimals' | 'measure';
+  value: string;
+  previousValue: string;
+};
+
+export type VariableTableProps = {
+  variables: VariableMeta[];
+  columns: readonly VariableColumn[];
+  columnWidths: number[];
+  selectedVariable: string | null;
+  weightVariable: string | null;
+  typeOptions: VariableOption[];
+  measureOptions: VariableOption[];
+  text: VariableTableText;
+  onColumnResize: (index: number, width: number) => void;
+  onColumnResizeEnd: () => void;
+  onSelectVariable: (name: string) => void;
+  onPatchVariable: (patch: VariablePatch) => void;
+  onDraftVariable: (name: string, field: VariablePatch['field'], value: string) => void;
+  onToggleWeight: (name: string) => void;
+  onVisibleProbe: (body: HTMLElement) => void;
+  onPauseVisibleProbe: () => void;
+  onReorder: (orderedNames: string[]) => void;
+};
+
+export type VariableTableRender = (
+  view: ComponentChildren,
+  container: HTMLElement,
+) => void;
+
+const numberValue = (value: unknown): string => (
+  value === undefined || value === null ? '' : String(value)
+);
+
+const selectValue = (value: unknown, options: VariableOption[]): string => {
+  const raw = String(value ?? '').trim().toLowerCase();
+  const match = options.find((option) => option.value.toLowerCase() === raw);
+  return match?.value ?? '';
+};
+
+const Checkbox = ({
+  checked,
+  disabled,
+  onToggle,
+}: {
+  checked: boolean;
+  disabled: boolean;
+  onToggle: () => void;
+}) => (
+  <div
+    class={`custom-checkbox ds-labels-table__checkbox${disabled ? ' custom-checkbox--disabled' : ''}`}
+    role="checkbox"
+    tabIndex={disabled ? -1 : 0}
+    aria-checked={checked ? 'true' : 'false'}
+    aria-disabled={disabled ? 'true' : 'false'}
+    data-fill="true"
+    style="--active-color: #7bb798"
+    onClick={(event) => {
+      if (disabled) return;
+      event.stopPropagation();
+      onToggle();
+    }}
+    onKeyDown={(event) => {
+      if (event.key !== ' ' && event.key !== 'Enter') return;
+      event.preventDefault();
+      if (disabled) return;
+      event.stopPropagation();
+      onToggle();
+    }}
+  >
+    <svg
+      viewBox="0 0 100 100"
+      width="100%"
+      height="100%"
+      style="overflow: visible; position: absolute; top: -2px; left: -1px"
+    >
+      <path
+        d="M17 45 L45 80 L92 -15"
+        stroke="black"
+        fill="none"
+        class="tick-mark"
+      />
+    </svg>
+  </div>
+);
+
+export const VariableTableView = ({
+  variables,
+  columns,
+  columnWidths,
+  selectedVariable,
+  weightVariable,
+  typeOptions,
+  measureOptions,
+  text,
+  onColumnResize,
+  onColumnResizeEnd,
+  onSelectVariable,
+  onPatchVariable,
+  onDraftVariable,
+  onToggleWeight,
+  onVisibleProbe,
+  onPauseVisibleProbe,
+  onReorder,
+}: VariableTableProps) => {
+  const [rows, setRows] = useState(variables);
+  const [widths, setWidths] = useState(columnWidths);
+  const [currentSelected, setCurrentSelected] = useState(selectedVariable);
+  const [currentWeight, setCurrentWeight] = useState(weightVariable);
+  const bodyRef = useRef<HTMLDivElement | null>(null);
+  const rowsRef = useRef(rows);
+  rowsRef.current = rows;
+
+  useEffect(() => {
+    setRows(variables);
+  }, [variables]);
+
+  useEffect(() => {
+    setWidths(columnWidths);
+  }, [columnWidths]);
+
+  useEffect(() => {
+    setCurrentSelected(selectedVariable);
+  }, [selectedVariable]);
+
+  useEffect(() => {
+    setCurrentWeight(weightVariable);
+  }, [weightVariable]);
+
+  useEffect(() => {
+    const body = bodyRef.current;
+    if (!body) return undefined;
+    const sortable = Sortable.create(body, {
+      handle: '.vars-table__cell--rownum',
+      draggable: '.vars-table__row',
+      animation: 120,
+      ghostClass: 'vars-table__row--ghost',
+      chosenClass: 'vars-table__row--dragging',
+      onEnd: () => {
+        const orderedNames = Array.from(body.querySelectorAll<HTMLElement>('.vars-table__row'))
+          .map((row) => row.dataset.varName)
+          .filter((name): name is string => !!name);
+        const byName = new Map(rowsRef.current.map((row) => [row.name, row]));
+        const orderedRows = orderedNames
+          .map((name) => byName.get(name))
+          .filter((row): row is VariableMeta => !!row);
+        if (orderedRows.length === rowsRef.current.length) {
+          rowsRef.current = orderedRows;
+          setRows(orderedRows);
+          onReorder(orderedNames);
+        }
+      },
+    });
+    return () => sortable.destroy();
+  }, []);
+
+  useEffect(() => {
+    const body = bodyRef.current;
+    if (!body) return undefined;
+    const onScroll = () => onVisibleProbe(body);
+    body.addEventListener('scroll', onScroll);
+    const frame = requestAnimationFrame(() => onVisibleProbe(body));
+    return () => {
+      body.removeEventListener('scroll', onScroll);
+      cancelAnimationFrame(frame);
+    };
+  }, [onVisibleProbe]);
+
+  const gridTemplate = widths.map((width) => `${width}px`).join(' ');
+
+  const commit = (
+    variable: VariableMeta,
+    field: VariablePatch['field'],
+    previousValue: string,
+    value: string,
+  ) => {
+    const nextValue = String(value ?? '').trim();
+    if (nextValue === String(previousValue ?? '').trim()) return;
+    onPatchVariable({
+      name: variable.name,
+      field,
+      value: nextValue,
+      previousValue,
+    });
+  };
+
+  const patchLocal = (name: string, patch: Partial<VariableMeta>) => {
+    setRows((current) => current.map((row) => (
+      row.name === name ? { ...row, ...patch } : row
+    )));
+  };
+
+  return (
+    <div class="vars-table" style={{ '--vars-grid-template': gridTemplate }} data-variable-table-view="preact">
+      <div class="vars-table__header">
+        {columns.map((column, index) => (
+          <div class="vars-table__cell vars-table__cell--head" data-column={column.key} key={column.key}>
+            {column.label}
+            <span
+              class="vars-table__resizer"
+              onMouseDown={(event) => {
+                event.preventDefault();
+                const startX = event.clientX;
+                const startWidth = widths[index] ?? column.default;
+                const onMouseMove = (moveEvent: MouseEvent) => {
+                  const delta = moveEvent.clientX - startX;
+                  const next = Math.max(column.min, Math.round(startWidth + delta));
+                  setWidths((current) => current.map((width, widthIndex) => (
+                    widthIndex === index ? next : width
+                  )));
+                  onColumnResize(index, next);
+                };
+                const onMouseUp = () => {
+                  window.removeEventListener('mousemove', onMouseMove);
+                  window.removeEventListener('mouseup', onMouseUp);
+                  onColumnResizeEnd();
+                };
+                window.addEventListener('mousemove', onMouseMove);
+                window.addEventListener('mouseup', onMouseUp);
+              }}
+            />
+          </div>
+        ))}
+      </div>
+      <div class="vars-table__body" ref={bodyRef}>
+        {!rows.length ? (
+          <p class="vars-table__empty">{text.empty}</p>
+        ) : rows.map((variable, index) => {
+          const type = selectValue(variable.type, typeOptions);
+          const width = numberValue(variable.width);
+          const decimals = numberValue(variable.decimals);
+          const measure = selectValue(variable.measure, measureOptions);
+          const isString = type.toLowerCase() === 'string';
+          const weightAllowed = variable.possible_weight === true;
+          const selected = currentSelected === variable.name;
+          return (
+            <div
+              class={`vars-table__row${selected ? ' is-selected' : ''}`}
+              role="row"
+              tabIndex={0}
+              data-var-name={variable.name}
+              data-possible-weight-hydrated={typeof variable.possible_weight === 'boolean' ? 'true' : 'false'}
+              key={variable.name}
+              onClick={(event) => {
+                const target = event.target as HTMLElement | null;
+                if (weightAllowed && target?.closest('.vars-table__cell--weight')) return;
+                onPauseVisibleProbe();
+                setCurrentSelected(variable.name);
+                onSelectVariable(variable.name);
+              }}
+              onKeyDown={(event) => {
+                if (event.key === 'Enter' || event.key === ' ') {
+                  event.preventDefault();
+                  setCurrentSelected(variable.name);
+                  onSelectVariable(variable.name);
+                }
+              }}
+            >
+              <div class="vars-table__cell vars-table__cell--rownum" data-column="rownum">{index + 1}</div>
+              <div class="vars-table__cell vars-table__cell--input" data-column="name">
+                <input
+                  type="text"
+                  class="vars-table__input"
+                  defaultValue={variable.name}
+                  data-committed-value={variable.name}
+                  onInput={(event) => {
+                    onDraftVariable(variable.name, 'name', event.currentTarget.value);
+                  }}
+                  onChange={(event) => commit(variable, 'name', variable.name, event.currentTarget.value)}
+                  onBlur={(event) => commit(variable, 'name', variable.name, event.currentTarget.value)}
+                />
+              </div>
+              <div class="vars-table__cell vars-table__cell--input" data-column="label">
+                <input
+                  type="text"
+                  class="vars-table__input"
+                  defaultValue={variable.label ?? ''}
+                  title={variable.label ?? ''}
+                  data-committed-value={variable.label ?? ''}
+                  onInput={(event) => {
+                    event.currentTarget.title = event.currentTarget.value || '';
+                    onDraftVariable(variable.name, 'label', event.currentTarget.value);
+                  }}
+                  onChange={(event) => commit(variable, 'label', String(variable.label ?? ''), event.currentTarget.value)}
+                  onBlur={(event) => commit(variable, 'label', String(variable.label ?? ''), event.currentTarget.value)}
+                />
+              </div>
+              <div class="vars-table__cell vars-table__cell--input" data-column="type">
+                <select
+                  class="custom-select vars-table__select"
+                  value={type}
+                  data-committed-value={type}
+                  onChange={(event) => {
+                    patchLocal(variable.name, { type: event.currentTarget.value });
+                    commit(variable, 'type', type, event.currentTarget.value);
+                  }}
+                >
+                  <option value="">---</option>
+                  {typeOptions.map((option) => <option value={option.value} key={option.value}>{option.label}</option>)}
+                </select>
+                <span class="vars-select-arrow">{'\u25BC'}</span>
+              </div>
+              <div class="vars-table__cell vars-table__cell--input" data-column="width">
+                <input
+                  type="text"
+                  class="vars-table__input vars-table__input--number"
+                  defaultValue={width}
+                  data-committed-value={width}
+                  onInput={(event) => {
+                    const numeric = event.currentTarget.value.replace(/\D+/g, '');
+                    if (event.currentTarget.value !== numeric) event.currentTarget.value = numeric;
+                    onDraftVariable(variable.name, 'width', numeric);
+                  }}
+                  onChange={(event) => commit(variable, 'width', width, event.currentTarget.value)}
+                  onBlur={(event) => commit(variable, 'width', width, event.currentTarget.value)}
+                />
+              </div>
+              <div class="vars-table__cell vars-table__cell--input" data-column="decimals">
+                <input
+                  type="text"
+                  class={`vars-table__input vars-table__input--number${isString ? ' vars-table__input--readonly' : ''}`}
+                  readOnly={isString}
+                  defaultValue={decimals}
+                  data-committed-value={decimals}
+                  onInput={(event) => {
+                    const numeric = event.currentTarget.value.replace(/\D+/g, '');
+                    if (event.currentTarget.value !== numeric) event.currentTarget.value = numeric;
+                    onDraftVariable(variable.name, 'decimals', numeric);
+                  }}
+                  onChange={(event) => commit(variable, 'decimals', decimals, event.currentTarget.value)}
+                  onBlur={(event) => commit(variable, 'decimals', decimals, event.currentTarget.value)}
+                />
+              </div>
+              <div class="vars-table__cell vars-table__cell--input" data-column="measure">
+                <select
+                  class="custom-select vars-table__select"
+                  value={measure}
+                  data-committed-value={measure}
+                  onChange={(event) => {
+                    patchLocal(variable.name, { measure: event.currentTarget.value });
+                    commit(variable, 'measure', measure, event.currentTarget.value);
+                  }}
+                >
+                  <option value="">---</option>
+                  {measureOptions.map((option) => <option value={option.value} key={option.value}>{option.label}</option>)}
+                </select>
+                <span class="vars-select-arrow">{'\u25BC'}</span>
+              </div>
+              <div class={`vars-table__cell vars-table__cell--weight${weightAllowed ? '' : ' vars-table__cell--readonly'}`}>
+                <Checkbox
+                  checked={currentWeight === variable.name}
+                  disabled={!weightAllowed}
+                  onToggle={() => {
+                    setCurrentWeight((current) => current === variable.name ? null : variable.name);
+                    onToggleWeight(variable.name);
+                  }}
+                />
+              </div>
+            </div>
+          );
+        })}
+      </div>
+    </div>
+  );
+};
+
+export const mountVariableTableView = (
+  owner: LifecycleOwner,
+  container: HTMLElement,
+  view: ComponentChildren,
+  renderView: typeof render = render,
+): void => {
+  renderView(view, container);
+  owner.onDispose(() => renderView(null, container));
+};

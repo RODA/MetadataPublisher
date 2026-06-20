@@ -15,6 +15,9 @@ const {
 const {
     mountLabelsView,
 } = require('../dist/library/renderer/labelsView');
+const {
+    mountVariableTableView,
+} = require('../dist/library/renderer/tree/variableTableView');
 
 test('renderer lifecycle owners dispose replaced and matching components exactly once', () => {
     const registry = createLifecycleOwnerRegistry();
@@ -114,12 +117,30 @@ test('labels view replacement and disposal unmount the Preact root', () => {
     ]);
 });
 
+test('variable table view replacement and disposal unmount the Preact root', () => {
+    const registry = createLifecycleOwnerRegistry();
+    const container = { id: 'variableArea' };
+    const calls = [];
+    const renderView = (view, root) => calls.push({ view, id: root.id });
+    mountVariableTableView(registry.begin('aria-tree:1:variable-table'), container, 'first', renderView);
+    mountVariableTableView(registry.begin('aria-tree:1:variable-table'), container, 'second', renderView);
+    registry.disposeAll();
+
+    assert.deepEqual(calls, [
+        { view: 'first', id: 'variableArea' },
+        { view: null, id: 'variableArea' },
+        { view: 'second', id: 'variableArea' },
+        { view: null, id: 'variableArea' },
+    ]);
+});
+
 test('rerendered renderer components register long-lived resources with lifecycle owners', () => {
     const root = path.resolve(__dirname, '..');
     const mainApp = fs.readFileSync(path.join(root, 'src/renderer/main/mainApp.ts'), 'utf8');
     const tree = fs.readFileSync(path.join(root, 'src/library/renderer/tree/init.ts'), 'utf8');
     const labels = fs.readFileSync(path.join(root, 'src/library/renderer/labels.ts'), 'utf8');
     const labelsView = fs.readFileSync(path.join(root, 'src/library/renderer/labelsView.tsx'), 'utf8');
+    const variableTableView = fs.readFileSync(path.join(root, 'src/library/renderer/tree/variableTableView.tsx'), 'utf8');
     const stats = fs.readFileSync(path.join(root, 'src/library/renderer/stats.ts'), 'utf8');
     const ariaTree = fs.readFileSync(path.join(root, 'src/library/renderer/tree/ariaTree.ts'), 'utf8');
     const docMeta = fs.readFileSync(path.join(root, 'src/library/renderer/docMeta.ts'), 'utf8');
@@ -136,7 +157,7 @@ test('rerendered renderer components register long-lived resources with lifecycl
     assert.match(labelsView, /return \(\) => sortable\.destroy\(\)/);
     assert.match(stats, /owner\.onDispose\(coms\.on\('loadVariableDetailsStatsOnly'/);
     assert.match(ariaTree, /ariaTreeOwners\.begin\(`\$\{ownerKey\}:variable-table`\)/);
-    assert.match(ariaTree, /tableOwner\.onDispose\(\(\) => sortable\.destroy\(\)\)/);
+    assert.match(variableTableView, /return \(\) => sortable\.destroy\(\)/);
     assert.match(ariaTree, /getRendererVariablePrefetchPromise\(\) === runner/);
     assert.match(docMeta, /docMetaOwners\.begin\('doc-meta-render'\)/);
     assert.match(docMeta, /owner\.onDispose\(\(\) => \{ if \(uiTimer\) clearTimeout\(uiTimer\); \}\)/);
