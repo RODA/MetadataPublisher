@@ -643,6 +643,7 @@ export const initPickerView = () => {
       getElement: async (name) => {
         try { return await api.getElement(name) as PickerElement; } catch { return null; }
       },
+      getSelectedTreeItem: () => selectedTreeItem,
       setSelectedTreeItem: (item) => {
         selectedTreeItem = item;
       },
