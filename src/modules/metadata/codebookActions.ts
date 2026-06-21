@@ -119,6 +119,8 @@ const runtimeActions = createCodebookRuntimeActions({
     loadCodebook,
 });
 
+// Backend queries share one recovery path: if R has lost the active dataset,
+// reload it from the session source and retry the original operation once.
 const backendActions = createCodebookBackendActions({
     reloadLoadedDataset: runtimeActions.reloadCurrentDatasetIntoBackend,
 });
@@ -142,6 +144,9 @@ const exportActions = createCodebookExportActions({
     runOrRecoverLoadedDataset: runtimeActions.runOrRecoverLoadedDataset,
 });
 
+// These controllers live for the lifetime of the main process. Individual
+// windows only schedule or cancel work; replacing a window must not discard
+// the fragment index that belongs to the loaded session.
 const backgroundVarIndex = createBackgroundVarIndexController({
     getBackend,
     setVarXmlIndex,
@@ -169,6 +174,8 @@ const shadowRebuild = createShadowRebuildController({
     shouldPause: () => isUserActive(1200),
     onResult: (result) => {
         if (result.ok) return;
+        // A queued rebuild can legitimately outlive the session that queued it.
+        // Missing state is therefore a stale job, not an error shown to users.
         if (result.error === 'missing-state') {
             shadowLogger.debug('scheduled shadow rebuild skipped because state is incomplete');
             return;
@@ -198,6 +205,8 @@ export const scheduleShadowRebuild = () => {
 };
 
 export const createCodebookActions = (deps: CodebookActionsDeps) => {
+    // Resolve the window at call time. Electron may have destroyed and
+    // recreated it since this action collection was assembled.
     const getWindow = () => {
         return hostView.getLiveMainWindow(deps.getMainWindow);
     };

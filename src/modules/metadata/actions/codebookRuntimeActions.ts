@@ -20,6 +20,8 @@ export const createCodebookRuntimeActions = (deps: CodebookRuntimeActionsDeps) =
     const reloadCurrentDatasetIntoBackend = async (
         backend: Backend
     ): Promise<Types.ReloadLoadedDatasetResult> => {
+        // Recovery must use the stable session source, not the user's original
+        // drop path, which may already have disappeared.
         const sourcePath = deps.getSourcePath();
         if (!sourcePath) {
             return {
@@ -29,6 +31,8 @@ export const createCodebookRuntimeActions = (deps: CodebookRuntimeActionsDeps) =
             };
         }
         try {
+            // Check readability separately so callers can distinguish a lost
+            // source file from an R-side loading failure.
             await fs.promises.access(sourcePath, fs.constants.R_OK);
         } catch (error) {
             return {

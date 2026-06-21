@@ -62,6 +62,8 @@ export const createCodebookSessionActions = (deps: CodebookSessionActionsDeps) =
         }
 
         try {
+            // Stop work tied to the old fragment store before clearing the
+            // session. A late index result must not populate the new codebook.
             deps.abortBackgroundIndex();
             commitNewCodebookSession({
                 setLoadedCodebook,
@@ -78,6 +80,8 @@ export const createCodebookSessionActions = (deps: CodebookSessionActionsDeps) =
                 setVarXmlIndex,
             });
 
+            // Publish only after every session field has been reset, so both
+            // renderer broadcasts describe the same clean codebook state.
             broadcastMonolang();
             hostView.broadcastLoadedCodebook(getLoadedCodebook());
             return true;

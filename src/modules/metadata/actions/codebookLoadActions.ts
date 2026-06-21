@@ -74,6 +74,8 @@ const isLoadedResult = (
 const shouldRetryLoadResult = (
     result: Types.LoadCodebookResult | null
 ): boolean => {
+    // Retry only failures that a fresh backend can plausibly repair. Invalid
+    // input and other deterministic failures should be reported immediately.
     if (!result) return true;
     if (result.ok) return false;
     return result.reason === 'backend-not-ready' ||
@@ -99,6 +101,8 @@ export const createCodebookLoadActions = (deps: CodebookLoadActionsDeps) => {
         if (deps.confirmDiscardUnsavedChanges && !await deps.confirmDiscardUnsavedChanges()) {
             return { ok: false, reason: 'cancelled', error: '' };
         }
+        // Indexing reads the previous session's fragments, so stop it before
+        // any source paths or stores are replaced below.
         deps.abortBackgroundIndex();
 
         const backend = getBackend();
@@ -146,6 +150,9 @@ export const createCodebookLoadActions = (deps: CodebookLoadActionsDeps) => {
             const effectiveLoadPath = stableSourcePath;
 
             const loadOnce = async (): Promise<Types.LoadCodebookResult> => {
+                // Newer loaders preserve structured failure reasons. The
+                // fallback keeps injected legacy loaders usable in tests and
+                // turns their nullable result into the same contract.
                 if (deps.loadCodebookResult) {
                     return deps.loadCodebookResult(backend, effectiveLoadPath, {
                         onStage: () => {
@@ -200,6 +207,9 @@ export const createCodebookLoadActions = (deps: CodebookLoadActionsDeps) => {
                 return { ok: false, reason, error };
             }
             const shadowStart = deps.now();
+            // Loading the backend is not enough to publish a session. First
+            // create its shadow copy and fragment store, then switch all global
+            // state together so renderers cannot observe a half-loaded file.
             const committed = await commitLoadedCodebookSession({
                 codebook,
                 effectiveLoadPath,
@@ -240,6 +250,8 @@ export const createCodebookLoadActions = (deps: CodebookLoadActionsDeps) => {
             deps.timingLog('loadCodebookFile:done', { ms: deps.now() - totalStart });
             return { ok: true };
         } finally {
+            // A durable copy belongs to the session only after commit succeeds.
+            // Remove abandoned copies, including those left by a failed load.
             if (failedStableCopyPath) {
                 try { await fs.promises.unlink(failedStableCopyPath); } catch {}
             }
