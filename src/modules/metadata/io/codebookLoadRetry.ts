@@ -1,3 +1,5 @@
+/** Retries one load after a reconnectable backend failure, without masking other errors. */
+
 export const loadWithReconnectRetry = async <T>(opts: {
     loadOnce: () => Promise<T | null>;
     isLoaded?: (value: T | null) => boolean;

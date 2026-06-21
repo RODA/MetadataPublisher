@@ -1,3 +1,5 @@
+/** Resolves source, temporary, and derived file paths for a codebook session. */
+
 import * as fs from 'fs';
 import * as path from 'path';
 

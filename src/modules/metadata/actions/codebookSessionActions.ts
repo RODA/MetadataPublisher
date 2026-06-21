@@ -1,3 +1,5 @@
+/** Creates new sessions and exposes session-level state changes to renderer windows. */
+
 import { i18n } from '../../../i18n';
 import { createLogger } from '../../../library/logger';
 import {

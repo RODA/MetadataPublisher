@@ -1,3 +1,5 @@
+/** Coordinates open-file selection, backend readiness, loading, and renderer notifications. */
+
 import * as fs from 'fs';
 import * as path from 'path';
 

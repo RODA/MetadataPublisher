@@ -1,3 +1,5 @@
+/** Streams selected DDI sections and variable fragments without materializing the full XML. */
+
 import { prefixXmlFragment } from '../fragments/shadowXml';
 
 export type XmlChunkSource = Iterable<string> | AsyncIterable<string>;

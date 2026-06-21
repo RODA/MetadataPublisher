@@ -1,3 +1,5 @@
+/** Builds variable-fragment indexes incrementally without competing with foreground work. */
+
 import type { Backend } from '../../backend';
 import { createLogger } from '../../../library/logger';
 import { runMetadataCommandOrThrowNoUi } from '../runtime/rBackend';
@@ -111,6 +113,8 @@ export const createBackgroundVarIndexController = (deps: BackgroundVarIndexDeps)
 
         const run = async (): Promise<BackgroundVarIndexResult> => {
             const backend = deps.getBackend();
+            // Prime enough variables for the initial UI quickly, then switch to
+            // larger, less frequent batches and yield whenever the user is active.
             const eagerCount = 60;
             let eagerProcessed = 0;
             let processed = 0;

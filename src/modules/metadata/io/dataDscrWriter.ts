@@ -1,3 +1,5 @@
+/** Streams variable metadata into a namespace-correct DDI data-description section. */
+
 import * as fs from 'fs';
 import * as path from 'path';
 import { normalizeVarXmlFragmentJs } from '../mutations/codebookMutations';

@@ -1,3 +1,5 @@
+/** High-level typed operations implemented through the metadata backend command protocol. */
+
 import type { Backend } from '../../backend';
 import type { BackendRunOptions, BackendRunResult } from '../../backend/types';
 import type { DDIBundle } from '../dditree.types';

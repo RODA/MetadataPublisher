@@ -1,3 +1,5 @@
+/** Derives lightweight variable metadata signals from DDI XML fragments. */
+
 import {
     type AnyNode,
     getFirstChildByName,

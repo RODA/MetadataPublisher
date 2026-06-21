@@ -1,3 +1,5 @@
+/** Reconstructs a shadow DDI document from source sections and edited variable fragments. */
+
 import * as fs from 'fs';
 import * as path from 'path';
 

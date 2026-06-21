@@ -1,3 +1,5 @@
+/** Runs backend metadata queries and normalizes their results for codebook consumers. */
+
 import * as Types from '../codebook.types';
 import * as metadataRBackend from '../runtime/rBackend';
 

@@ -1,3 +1,5 @@
+/** Host-neutral decision flow for saving, discarding, or canceling destructive actions. */
+
 export type UnsavedChangesDecision = 'save' | 'discard' | 'cancel';
 
 export type ConfirmUnsavedChangesOptions = {

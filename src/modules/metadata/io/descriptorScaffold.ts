@@ -1,3 +1,5 @@
+/** Builds the initial DDI document scaffold and fills descriptor-level metadata. */
+
 import * as path from 'path';
 import type { Backend } from '../../backend';
 import type { ElementIndexEntry } from '../codebook.types';

@@ -1,3 +1,5 @@
+/** Builds R expressions and structured worker requests for metadata operations. */
+
 import { escapeForR } from '../../backend/rUtils';
 
 type VariableName = string;

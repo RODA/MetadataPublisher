@@ -1,3 +1,5 @@
+/** Locates and decodes datasets embedded as Base64 content inside DDI XML. */
+
 import * as fs from 'fs';
 
 export const extractEmbeddedDatasetBase64FromXmlText = (xml: string): string | null => {

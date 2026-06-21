@@ -1,3 +1,5 @@
+/** Applies generic documentation commands to codebook trees or isolated variable XML. */
+
 import {
     type AnyNode,
     ensureAttributes,

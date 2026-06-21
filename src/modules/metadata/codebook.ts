@@ -1,3 +1,5 @@
+/** Public facade over codebook state, DDI indexes, fragments, and lifecycle signals. */
+
 import * as Types from './codebook.types';
 import { createLogger } from '../../library/logger';
 import type { VarXmlIndex } from './fragments/varXmlIndex';

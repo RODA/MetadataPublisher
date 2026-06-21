@@ -1,3 +1,5 @@
+/** Writes best-effort diagnostic snapshots for failed codebook operations. */
+
 import * as utils from '../../../library/utils';
 import type { JsonValue } from '../dditree.types';
 
