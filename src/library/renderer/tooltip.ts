@@ -1,3 +1,5 @@
+/** Initializes translated field and option tooltips with consistent interaction rules. */
+
 import tippy, { type Instance, type Props } from 'tippy.js';
 import * as Types from './tooltip.types';
 

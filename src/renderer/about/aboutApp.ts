@@ -1,3 +1,5 @@
+/** Boots the About renderer and populates it from host-provided application metadata. */
+
 import { createLogger } from '../../library/logger';
 import { invokeTypedMain, onMain } from '../../transport/appClient';
 import { IpcEvent, IpcInvoke } from '../../transport/ipcRoutes';

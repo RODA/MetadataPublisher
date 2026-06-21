@@ -1,3 +1,5 @@
+/** Loads and caches DDI tree, element, and global-attribute data for the picker. */
+
 import * as pickerBridge from './pickerBridge';
 import type { PickerTreeLabelMode } from './pickerTypes';
 

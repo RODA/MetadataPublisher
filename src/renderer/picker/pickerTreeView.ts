@@ -1,3 +1,5 @@
+/** Renders and navigates the hierarchical DDI picker tree. */
+
 import { normalizeName } from './pickerHelpers';
 import { renderTreeLabel } from './pickerResultsView';
 import type { PickerElement, PickerTreeLabelMode } from './pickerTypes';

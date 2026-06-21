@@ -1,3 +1,5 @@
+/** Boots the DDI picker renderer and reports initialization failures visibly. */
+
 import { createLogger } from '../../library/logger';
 import { installRendererAppClientBridgeTransport } from '../shared/appClientBridgeTransport';
 import { disposePickerView, initPickerView } from './pickerView';

@@ -1,3 +1,5 @@
+/** Minimal in-memory event target used when renderer code runs without Electron IPC. */
+
 type Listener = (...args: unknown[]) => void;
 
 export class EventEmitter {

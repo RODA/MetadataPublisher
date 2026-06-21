@@ -1,3 +1,5 @@
+/** Composes the main tree controllers, views, host events, and document navigation flows. */
+
 import { invokeTypedMain, onMain } from '../../../transport/appClient';
 import { IpcEvent, IpcInvoke } from '../../../transport/ipcRoutes';
 import { h } from 'preact';

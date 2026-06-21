@@ -1,3 +1,5 @@
+/** DOM reference contracts for documentation layout and toolbar controls. */
+
 export type ToolbarButtonRefs = {
   toolbar: HTMLElement | null;
   slot: HTMLElement | null;

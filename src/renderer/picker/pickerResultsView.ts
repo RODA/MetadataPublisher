@@ -1,3 +1,5 @@
+/** Renders searchable picker results with keyboard and pointer selection. */
+
 import {
     escapeHTML,
     isRepeatableElement,

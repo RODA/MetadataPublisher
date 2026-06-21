@@ -1,3 +1,5 @@
+/** Preact view for editable DDI element attributes, text, and controlled child values. */
+
 import { ComponentChildren, Fragment, render } from 'preact';
 import { LifecycleOwner } from './lifecycleOwners';
 

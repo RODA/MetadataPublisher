@@ -1,3 +1,5 @@
+/** Maintains documentation-tree navigation, selection, expansion, and mutation state. */
+
 import type * as DT from './docTree.types';
 import type * as DocMetaTypes from './docMeta.types';
 import { h } from 'preact';

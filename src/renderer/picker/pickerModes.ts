@@ -1,3 +1,5 @@
+/** Configures picker behavior for elements, attributes, and global-attribute modes. */
+
 import { createLogger } from '../../library/logger';
 import { normalizeAttr } from './pickerHelpers';
 import type { PickerElement } from './pickerTypes';

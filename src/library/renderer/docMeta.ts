@@ -1,3 +1,5 @@
+/** Coordinates documentation metadata forms, validation, commit commands, and rerendering. */
+
 import {
   RenderDocMeta,
   AttributeSpec,

@@ -1,3 +1,5 @@
+/** Shared picker element, mode, option, and selection contracts. */
+
 export type PickerAttribute = { name: string; description?: string };
 
 export type PickerElement = {

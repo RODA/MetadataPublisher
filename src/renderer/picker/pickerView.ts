@@ -1,3 +1,5 @@
+/** Composes picker modes, data requests, tree/results views, and insertion actions. */
+
 import i18n from '../../i18n';
 import { setBrowserLocale } from '../main/browserI18n';
 import { createLogger } from '../../library/logger';

@@ -1,3 +1,5 @@
+/** Typed renderer commands for mutating codebook and variable documentation state. */
+
 import { invokeTypedMain } from '../../transport/appClient';
 import { createLogger } from '../logger';
 import type { ApplyCodebookCommandResult } from '../../transport/ipcContracts';

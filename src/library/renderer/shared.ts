@@ -1,3 +1,5 @@
+/** Shared DOM controls, value readers, and documentation form helpers. */
+
 import * as utils from '../utils';
 import {
   NormalizeName,

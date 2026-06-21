@@ -1,3 +1,5 @@
+/** Installs the context-bridge API as the host-neutral renderer transport. */
+
 import { installAppClientTransport } from '../../transport/appClient';
 import type { AppClientTransport } from '../../transport/appClient';
 

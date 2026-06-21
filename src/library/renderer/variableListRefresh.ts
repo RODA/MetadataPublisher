@@ -1,3 +1,5 @@
+/** Decouples variable-list refresh requests from the tree implementation. */
+
 export type RefreshVariableListHandler = (selectedName?: string) => Promise<void>;
 
 let refreshVariableListHandler: RefreshVariableListHandler | null = null;

@@ -1,3 +1,5 @@
+/** Callable contracts for input filtering helpers. */
+
 export type SetInputFilter = (textbox: HTMLInputElement | null, inputFilter: (value: string) => boolean) => void;
 
 export type SetIntegers = (items: string[] | HTMLInputElement[], prefix?: string) => void;

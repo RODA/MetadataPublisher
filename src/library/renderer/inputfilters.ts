@@ -1,3 +1,5 @@
+/** Installs reversible input filters and numeric editing constraints on text controls. */
+
 import * as utils from '../utils';
 import * as Types from './inputfilters.types';
 

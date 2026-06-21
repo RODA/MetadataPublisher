@@ -1,3 +1,5 @@
+/** Preact view for the top-level codebook structure and dataset entry point. */
+
 import { Fragment, render } from 'preact';
 import type { ComponentChildren } from 'preact';
 import type { LifecycleOwner } from '../lifecycleOwners';

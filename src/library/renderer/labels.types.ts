@@ -1,3 +1,5 @@
+/** Variable category and labels-editor state contracts. */
+
 export type VariableCategories = {
   values?: unknown;
   labels?: unknown;

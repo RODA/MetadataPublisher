@@ -1,3 +1,5 @@
+/** Installs the preload-backed transport before starting the main renderer application. */
+
 import { installRendererAppClientBridgeTransport } from '../shared/appClientBridgeTransport';
 
 try {

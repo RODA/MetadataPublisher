@@ -1,3 +1,5 @@
+/** Preact view for summaries, frequency tables, and statistics configuration controls. */
+
 import { ComponentChildren, render } from 'preact';
 import * as utils from '../utils';
 import type { LifecycleOwner } from './lifecycleOwners';

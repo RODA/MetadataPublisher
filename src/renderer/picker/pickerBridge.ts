@@ -1,3 +1,5 @@
+/** Typed host bridge used by picker data, insertion, and lifecycle flows. */
+
 import { invokeTypedMain, onMain, sendMain } from '../../transport/appClient';
 import { IpcEvent, IpcInvoke, IpcSend } from '../../transport/ipcRoutes';
 import type {
