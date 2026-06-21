@@ -51,9 +51,31 @@ foreach ($pattern in $patterns) {
     }
 }
 
-# Hide all files in win-unpacked except the executable, resources, and licenses
-$unpackedDir = "build/output/win-unpacked"
-if (Test-Path -LiteralPath $unpackedDir) {
+# Stage win-unpacked under the public archive name. Copying is deliberate: Windows
+# can retain short-lived handles after the packaged smoke, which prevents renaming
+# the directory even though its files remain readable.
+$sourceUnpackedDir = "build/output/win-unpacked"
+$finalDirName = "${nameForFile}_${version}_intel"
+$finalDirPath = Join-Path -Path "build/output" -ChildPath $finalDirName
+
+if (-not (Test-Path -LiteralPath $sourceUnpackedDir)) {
+    Write-Error "Unpacked directory not found: $sourceUnpackedDir"
+    exit 1
+}
+
+try {
+    if (Test-Path -LiteralPath $finalDirPath) {
+        Remove-Item -LiteralPath $finalDirPath -Recurse -Force -ErrorAction Stop
+    }
+    Copy-Item -LiteralPath $sourceUnpackedDir -Destination $finalDirPath -Recurse -Force -ErrorAction Stop
+    Write-Host "Staged unpacked directory as: $finalDirName"
+} catch {
+    Write-Error "Failed to stage unpacked directory: $($_.Exception.Message)"
+    exit 1
+}
+
+# Hide all staged files except the executable, resources, and licenses.
+if (Test-Path -LiteralPath $finalDirPath) {
     # Items to keep visible
     $exeName = "${name}.exe"
     $keep = @(
@@ -74,7 +96,7 @@ if (Test-Path -LiteralPath $unpackedDir) {
             $attrs = $item.Attributes
             $newAttrs = $attrs -bor [IO.FileAttributes]::Hidden
             if ($attrs -ne $newAttrs) {
-                Set-ItemProperty -LiteralPath $Path -Name Attributes -Value $newAttrs -ErrorAction Stop
+                [System.IO.File]::SetAttributes($item.FullName, $newAttrs)
             }
             Write-Host "Hidden: $Path"
         } catch {
@@ -82,8 +104,8 @@ if (Test-Path -LiteralPath $unpackedDir) {
         }
     }
 
-    # Hide everything in win-unpacked except the allowed items
-    $children = Get-ChildItem -LiteralPath $unpackedDir -Force -ErrorAction SilentlyContinue
+    # Hide everything in the staged directory except the allowed items.
+    $children = Get-ChildItem -LiteralPath $finalDirPath -Force -ErrorAction SilentlyContinue
     foreach ($child in $children) {
         if ($keep -notcontains $child.Name) {
             Set-Hidden -Path $child.FullName
@@ -91,7 +113,7 @@ if (Test-Path -LiteralPath $unpackedDir) {
     }
 
     # Additionally hide resources/assets and resources/page if present
-    $resourcesDir = Join-Path -Path $unpackedDir -ChildPath "resources"
+    $resourcesDir = Join-Path -Path $finalDirPath -ChildPath "resources"
     foreach ($sub in @("assets", "page")) {
         $subPath = Join-Path -Path $resourcesDir -ChildPath $sub
         if (Test-Path -LiteralPath $subPath) {
@@ -99,51 +121,34 @@ if (Test-Path -LiteralPath $unpackedDir) {
         }
     }
 } else {
-    Write-Warning "Unpacked directory not found: $unpackedDir"
+    Write-Error "Staged directory not found: $finalDirPath"
+    exit 1
 }
 
-# Finally, rename win-unpacked to NAME_VERSION_intel (NAME from build.productName or package name)
-$finalDirName = "${nameForFile}_${version}_intel"
-$finalDirPath = Join-Path -Path "build/output" -ChildPath $finalDirName
-
-if (Test-Path -LiteralPath $unpackedDir) {
-    if (Test-Path -LiteralPath $finalDirPath) {
-        Write-Warning "Target directory already exists: $finalDirPath"
-    } else {
-        try {
-            Rename-Item -LiteralPath $unpackedDir -NewName $finalDirName -ErrorAction Stop
-            Write-Host "Renamed directory to: $finalDirName"
-        } catch {
-            Write-Error "Failed to rename directory: $($_.Exception.Message)"
-            exit 1
-        }
-    }
-}
-
-# Zip the renamed directory (NAME_VERSION) as NAME_VERSION.zip in build/output
+# Zip the staged directory as NAME_VERSION.zip in build/output.
 if (Test-Path -LiteralPath $finalDirPath) {
     $zipPath = Join-Path -Path "build/output" -ChildPath ("{0}.zip" -f $finalDirName)
     try {
         if (Test-Path -LiteralPath $zipPath) {
-            try {
-                Remove-Item -LiteralPath $zipPath -Force -ErrorAction Stop
-                Write-Host "Removed existing archive: $zipPath"
-            } catch {
-                Write-Warning "Could not remove existing archive: $zipPath - $($_.Exception.Message)"
-            }
+            Remove-Item -LiteralPath $zipPath -Force -ErrorAction Stop
+            Write-Host "Removed existing archive: $zipPath"
         }
 
-        # Create the archive so that the top-level folder inside the zip is NAME_VERSION
-        Push-Location "build/output"
-        try {
-            Compress-Archive -Path $finalDirName -DestinationPath ("{0}.zip" -f $finalDirName) -Force -ErrorAction Stop
-        } finally {
-            Pop-Location
-        }
+        # Compress-Archive omits hidden files. Use the .NET API so the Electron
+        # runtime stays complete and include the named staging directory as root.
+        Add-Type -AssemblyName System.IO.Compression.FileSystem
+        [System.IO.Compression.ZipFile]::CreateFromDirectory(
+            $finalDirPath,
+            $zipPath,
+            [System.IO.Compression.CompressionLevel]::Optimal,
+            $true
+        )
         Write-Host "Created archive: $zipPath"
     } catch {
-        Write-Warning "Failed to create zip archive: $($_.Exception.Message)"
+        Write-Error "Failed to create zip archive: $($_.Exception.Message)"
+        exit 1
     }
 } else {
-    Write-Warning "Final directory not found for zipping: $finalDirPath"
+    Write-Error "Final directory not found for zipping: $finalDirPath"
+    exit 1
 }
