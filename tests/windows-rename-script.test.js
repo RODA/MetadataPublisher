@@ -1,4 +1,4 @@
-/** Verifies Windows packaging stages the unpacked app without renaming a potentially locked directory. */
+/** Verifies Windows packaging publishes renamed executables without a ZIP wrapper. */
 
 const assert = require('node:assert/strict');
 const fs = require('node:fs');
@@ -9,18 +9,22 @@ const script = fs.readFileSync(
     path.resolve(__dirname, '../scripts/rename-binaries-windows.ps1'),
     'utf8'
 );
+const workflows = [
+    '.github/workflows/build-binaries.yml',
+    '.github/workflows/build-windows-intel.yml',
+].map((file) => fs.readFileSync(path.resolve(__dirname, '..', file), 'utf8'));
 
-test('copies win-unpacked into the public archive directory', () => {
-    assert.match(script, /Copy-Item\s+-LiteralPath\s+\$sourceUnpackedDir\s+-Destination\s+\$finalDirPath/);
-    assert.doesNotMatch(script, /Rename-Item\s+-LiteralPath\s+\$sourceUnpackedDir/);
+test('renames both Windows executables without staging or archiving win-unpacked', () => {
+    assert.match(script, /Rename-ArtifactFile -OriginalPath \$installerOriginalFile/);
+    assert.match(script, /Rename-ArtifactFile -OriginalPath \$portableOriginalFile/);
+    assert.doesNotMatch(script, /win-unpacked/);
+    assert.doesNotMatch(script, /\.zip/);
+    assert.doesNotMatch(script, /Compress-Archive|CreateFromDirectory/);
 });
 
-test('sets hidden attributes without the PowerShell provider attribute setter', () => {
-    assert.match(script, /\[System\.IO\.File\]::SetAttributes/);
-    assert.doesNotMatch(script, /Set-ItemProperty[^\r\n]+-Name\s+Attributes/);
-});
-
-test('archives hidden runtime files through the .NET ZIP API', () => {
-    assert.match(script, /\[System\.IO\.Compression\.ZipFile\]::CreateFromDirectory/);
-    assert.doesNotMatch(script, /^\s*Compress-Archive\b/m);
+test('Windows release uploads contain executables only', () => {
+    for (const workflow of workflows) {
+        assert.match(workflow, /files=\(build\/output\/\*\.exe\)/);
+        assert.doesNotMatch(workflow, /build\/output\/\*\.zip/);
+    }
 });

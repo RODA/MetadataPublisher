@@ -167,7 +167,7 @@ jobs:
           GH_TOKEN: ${{ secrets.RELEASE_UPLOAD_TOKEN != '' && secrets.RELEASE_UPLOAD_TOKEN || github.token }}
         run: |
           set -euo pipefail
-          files=(build/output/*.exe build/output/*.zip)
+          files=(build/output/*.exe)
           cmd=(gh release upload "$RELEASE_TAG" --repo "$TARGET_REPO")
           if [ "$OVERWRITE_RELEASE_ASSETS" = "true" ]; then
             cmd+=(--clobber)
