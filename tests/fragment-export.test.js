@@ -1,4 +1,5 @@
 #!/usr/bin/env node
+/** Verifies fragment overrides and shadow XML during codebook export. */
 
 const assert = require('node:assert/strict');
 const fs = require('node:fs');

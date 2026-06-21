@@ -1,3 +1,5 @@
+/** Verifies dataset-variable loading, caching, selection, and reordering. */
+
 const assert = require('node:assert/strict');
 const test = require('node:test');
 

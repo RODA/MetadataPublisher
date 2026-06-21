@@ -1,3 +1,5 @@
+/** Verifies picker mode configuration and insertion behavior. */
+
 const assert = require('node:assert/strict');
 const test = require('node:test');
 

@@ -1,3 +1,5 @@
+/** Verifies save, discard, and cancel branches of the unsaved-changes flow. */
+
 const assert = require('node:assert/strict');
 const test = require('node:test');
 

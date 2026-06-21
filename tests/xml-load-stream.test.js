@@ -1,3 +1,5 @@
+/** Verifies incremental XML parsing from Node and web streams. */
+
 const assert = require('node:assert/strict');
 const test = require('node:test');
 

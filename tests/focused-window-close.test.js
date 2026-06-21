@@ -1,3 +1,5 @@
+/** Verifies that close commands target auxiliary windows but not the main window. */
+
 const assert = require('node:assert/strict');
 const test = require('node:test');
 

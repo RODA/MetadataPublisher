@@ -1,4 +1,5 @@
 #!/usr/bin/env node
+/** Verifies scope filtering, levels, and safe structured log serialization. */
 
 const assert = require('node:assert/strict');
 const test = require('node:test');

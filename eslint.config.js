@@ -1,3 +1,5 @@
+/** Defines TypeScript linting and generated/vendor exclusions for the repository. */
+
 const typescriptEslint = require('@typescript-eslint/eslint-plugin');
 
 module.exports = [

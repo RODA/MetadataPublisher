@@ -1,4 +1,5 @@
 #!/usr/bin/env node
+/** Verifies renderer state stores, defensive copies, and reset behavior. */
 
 const assert = require('node:assert/strict');
 const test = require('node:test');

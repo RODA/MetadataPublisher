@@ -1,3 +1,5 @@
+/** Verifies streaming extraction and decoding of XML-embedded datasets. */
+
 const assert = require('node:assert/strict');
 const test = require('node:test');
 

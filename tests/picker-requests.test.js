@@ -1,3 +1,5 @@
+/** Verifies stale picker requests are ignored when newer requests win. */
+
 const assert = require('node:assert/strict');
 const test = require('node:test');
 

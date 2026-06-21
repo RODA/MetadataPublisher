@@ -1,3 +1,5 @@
+/** Verifies labels/category view models, payloads, and rendering behavior. */
+
 const assert = require('node:assert/strict');
 const test = require('node:test');
 

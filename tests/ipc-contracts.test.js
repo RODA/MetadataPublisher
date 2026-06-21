@@ -1,3 +1,5 @@
+/** Verifies route coverage and runtime expectations of typed IPC contracts. */
+
 const assert = require('node:assert/strict');
 const test = require('node:test');
 

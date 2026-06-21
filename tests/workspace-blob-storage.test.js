@@ -1,3 +1,5 @@
+/** Verifies workspace blob handles and stream-based storage operations. */
+
 const assert = require('node:assert/strict');
 const test = require('node:test');
 

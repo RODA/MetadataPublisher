@@ -1,3 +1,5 @@
+/** Verifies browser backend capabilities and injected command runners. */
+
 const assert = require('node:assert/strict');
 const test = require('node:test');
 

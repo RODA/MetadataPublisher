@@ -1,3 +1,5 @@
+/** Verifies chunked XML generation and incremental export behavior. */
+
 const assert = require('node:assert/strict');
 const fs = require('node:fs');
 const os = require('node:os');

@@ -1,3 +1,5 @@
+/** Verifies stale asynchronous work cannot update disposed renderer owners. */
+
 const assert = require('node:assert/strict');
 const test = require('node:test');
 
