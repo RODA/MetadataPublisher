@@ -1,3 +1,5 @@
+/** Builds the native application menu and routes commands to the active host services. */
+
 import { BrowserWindow } from 'electron';
 import type { Dialog, MenuItemConstructorOptions } from 'electron';
 import { IpcEvent } from '../../transport/ipcRoutes';

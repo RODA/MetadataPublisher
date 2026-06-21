@@ -1,3 +1,5 @@
+/** Persists the renderer font scale and broadcasts bounded changes to every window. */
+
 import { BrowserWindow } from 'electron';
 import type { IpcMain } from 'electron';
 import { IpcEvent, IpcInvoke } from '../../transport/ipcRoutes';

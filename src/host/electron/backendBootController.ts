@@ -1,3 +1,8 @@
+/**
+ * Coordinates asynchronous backend startup with renderer readiness and the startup
+ * cover, while allowing cached DDI metadata to shorten the critical path.
+ */
+
 import { BrowserWindow } from 'electron';
 import { createLogger } from '../../library/logger';
 import type { Backend } from '../../modules/backend';

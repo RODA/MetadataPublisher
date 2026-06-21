@@ -1,3 +1,5 @@
+/** Adapts the shared unsaved-changes decision flow to Electron's native prompt. */
+
 import type { BrowserWindow, Dialog, MessageBoxSyncOptions } from 'electron';
 import { confirmUnsavedChanges, type UnsavedChangesDecision } from '../../modules/metadata/unsavedChanges';
 

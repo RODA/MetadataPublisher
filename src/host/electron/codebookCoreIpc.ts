@@ -1,3 +1,5 @@
+/** Registers whole-codebook IPC operations and commits validated mutation batches atomically. */
+
 import type { IpcMain } from 'electron';
 import { IpcInvoke } from '../../transport/ipcRoutes';
 import { createLogger } from '../../library/logger';
@@ -28,6 +30,8 @@ export const createApplyCodebookMutations = (): ApplyCodebookMutations => {
             return { ok: false as const, reason: 'no-codebook' as const };
         }
 
+        // Apply the complete batch to a clone so a failed command cannot leave the
+        // live codebook half-mutated.
         const working = JSON.parse(JSON.stringify(loaded));
         for (const payload of payloads) {
             const result = applyCodebookCommandJs(working, payload);

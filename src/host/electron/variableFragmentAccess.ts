@@ -1,3 +1,8 @@
+/**
+ * Resolves variable XML through the memory, override, shadow-store, source-index,
+ * and backend layers, and derives lightweight metadata without loading a full book.
+ */
+
 import * as fs from 'fs';
 import * as path from 'path';
 import type { Backend } from '../../modules/backend';
@@ -25,6 +30,8 @@ export const readVarXmlFragmentFast = async (
     const entry = index?.vars.get(name) ?? null;
     const xmlns = index?.xmlns || '';
 
+    // The order is intentional: prefer the cheapest and most recently edited
+    // representation before reading persisted or immutable source data.
     const mem = cdb.getVarXmlFragment(name);
     if (mem?.xml) return { xml: mem.xml, prefix: mem.prefix || entry?.prefix || '', xmlns };
 

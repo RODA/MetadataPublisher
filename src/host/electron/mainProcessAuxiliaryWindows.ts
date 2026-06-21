@@ -1,3 +1,8 @@
+/**
+ * Owns picker and About window lifecycles, including modal-style main-window
+ * covering, focus restoration, and external-link navigation guards.
+ */
+
 import { BrowserWindow, shell } from 'electron';
 import * as path from 'path';
 import { IpcEvent } from '../../transport/ipcRoutes';
@@ -59,6 +64,8 @@ export const createAuxiliaryWindowManager = (
     const createPickerWindow = (): void => {
         const mainWindow = options.getMainWindow();
         if (pickerWindow && !pickerWindow.isDestroyed()) {
+            // Reuse the existing picker so repeated requests update its context
+            // instead of creating competing auxiliary windows.
             coverMainWindow();
             if (pendingPickerOptions) {
                 try { pickerWindow.webContents.send(IpcEvent.pickerOptions, pendingPickerOptions); } catch (error) {
@@ -177,6 +184,8 @@ export const createAuxiliaryWindowManager = (
         });
 
         try {
+            // About content is local, but its links must leave the sandbox through
+            // the system browser rather than navigating the Electron window.
             aboutWindow.webContents.setWindowOpenHandler(({ url }) => {
                 void shell.openExternal(url).catch((error) => {
                     log.warn('failed to open external About link', { url, error });

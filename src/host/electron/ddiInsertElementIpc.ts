@@ -1,3 +1,5 @@
+/** Handles DDI element insertion requests and computes the renderer path to the new node. */
+
 import type { BrowserWindow, IpcMain } from 'electron';
 import { IpcInvoke } from '../../transport/ipcRoutes';
 import * as cdb from '../../modules/metadata/codebook';
@@ -28,6 +30,8 @@ const mutationFailure = (result: ReturnType<ApplyCodebookMutations>): { ok: fals
 const computeExpandIdx = (book: any, namePath: string[]): number[] | null => {
     try {
         if (!book || typeof book !== 'object') return null;
+        // Repeated sibling names receive numeric suffixes in the UI tree; DDI name
+        // paths do not, so compare their stable base names.
         const norm = (s: string) => String(s || '').replace(/\.\d+$/u, '').toLowerCase();
         const segs = Array.isArray(namePath) ? namePath.filter(Boolean) : [];
         if (segs.length < 2) return null;

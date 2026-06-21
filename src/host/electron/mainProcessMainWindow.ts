@@ -1,3 +1,5 @@
+/** Creates the hardened main BrowserWindow and reports renderer startup failures. */
+
 import { BrowserWindow } from 'electron';
 import * as path from 'path';
 import { createLogger } from '../../library/logger';

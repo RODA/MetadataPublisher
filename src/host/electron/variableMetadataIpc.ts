@@ -1,3 +1,5 @@
+/** Exposes variable ordering, metadata, and batched fragment-derived reads over IPC. */
+
 import type { IpcMain } from 'electron';
 import type { Backend } from '../../modules/backend';
 import { IpcInvoke } from '../../transport/ipcRoutes';

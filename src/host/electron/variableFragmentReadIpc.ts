@@ -1,3 +1,8 @@
+/**
+ * Serves variable XML fragments and background cache priming while yielding to
+ * foreground statistics work and recent user activity.
+ */
+
 import type { IpcMain } from 'electron';
 import type { Backend } from '../../modules/backend';
 import { IpcInvoke } from '../../transport/ipcRoutes';
@@ -39,6 +44,7 @@ export const registerVariableFragmentReadIpc = (options: RegisterVariableFragmen
             let deferredReason: 'foreground' | 'user-active' | null = null;
             const missingForBatch: string[] = [];
             for (let i = 0; i < names.length; i += 1) {
+                // Priming is opportunistic; foreground work must remain responsive.
                 if (foregroundStatsRequests > 0) {
                     stopAt = i;
                     deferredReason = 'foreground';
