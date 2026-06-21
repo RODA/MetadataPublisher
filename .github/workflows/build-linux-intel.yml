@@ -63,16 +63,6 @@ jobs:
       - name: Rename Linux artifacts
         run: npm run rename:linux
 
-      - name: Upload Linux artifacts
-        uses: actions/upload-artifact@v4
-        with:
-          name: linux-intel-build
-          path: |
-            build/output/*.AppImage
-            build/output/*.deb
-          if-no-files-found: error
-          retention-days: 1
-
       - name: Confirm target release exists
         if: ${{ inputs.release_tag != '' }}
         shell: bash
@@ -88,7 +78,7 @@ jobs:
             gh release create "$RELEASE_TAG" --repo "$TARGET_REPO" --prerelease --latest=false --title "$RELEASE_TAG" --notes ""
           fi
 
-      - name: Upload artifacts to GitHub release
+      - name: Upload files to GitHub release
         if: ${{ inputs.release_tag != '' }}
         shell: bash
         env:
