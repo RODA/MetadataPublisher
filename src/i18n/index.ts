@@ -1,3 +1,5 @@
+/** Loads locale dictionaries and provides fallback-aware translation and interpolation. */
+
 import * as fs from 'fs';
 import * as path from 'path';
 import type { I18N, Dictionary } from './i18n.types';

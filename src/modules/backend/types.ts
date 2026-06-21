@@ -1,3 +1,5 @@
+/** Host-neutral backend capabilities shared by native R and browser implementations. */
+
 export type BackendMode = 'nativer' | 'web';
 export type BackendInitStatus = 'ready' | 'refused';
 

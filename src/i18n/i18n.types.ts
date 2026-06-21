@@ -1,3 +1,4 @@
+/** Public dictionary and translation-service contracts. */
 
 export type Dictionary = Record<string, string>;
 

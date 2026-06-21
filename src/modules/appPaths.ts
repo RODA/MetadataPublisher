@@ -1,3 +1,5 @@
+/** Resolves bundled R helpers and runtimes across source, packaged, and ASAR layouts. */
+
 import * as fs from 'fs';
 import * as os from 'os';
 import * as path from 'path';
@@ -45,6 +47,8 @@ const preferExistingDir = (
   requiredFiles: readonly string[],
   allowAsar: boolean
 ): string | null => {
+  // Prefer complete payloads, but retain the legacy directory-only fallback so a
+  // caller can report missing files with the resolved location in hand.
   for (const candidate of candidates) {
     if (!candidate) continue;
     if (!allowAsar && isAsarPath(candidate)) continue;
@@ -67,6 +71,8 @@ export function resolveBundledRDir(options: BundledRDirOptions = {}): string {
   const resourcesPath = (process as any).resourcesPath as string | undefined;
 
   if (isHostPackaged()) {
+    // Electron normally unpacks runtime resources beside app.asar; ASAR lookup is
+    // opt-in because native R cannot execute resources from the archive directly.
     const packaged = preferExistingDir(
       [
         resourcesPath ? path.resolve(resourcesPath, 'library/R') : '',

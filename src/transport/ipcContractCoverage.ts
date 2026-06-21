@@ -1,3 +1,5 @@
+/** Compile-time assertions that every invoke route has matching argument and result types. */
+
 import { IpcInvoke } from './ipcRoutes';
 import type { IpcInvokeArgs, IpcInvokeResult } from './ipcContracts';
 

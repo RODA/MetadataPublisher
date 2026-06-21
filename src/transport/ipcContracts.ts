@@ -1,3 +1,5 @@
+/** Defines the typed request and response contract for every main-process invocation. */
+
 import { IpcInvoke } from './ipcRoutes';
 
 export type IpcResult = {

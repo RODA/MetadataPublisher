@@ -1,3 +1,5 @@
+/** Defines the host-neutral text and stream storage contract used by codebook I/O. */
+
 export type StoredTextFile = {
     name: string;
     text: string;

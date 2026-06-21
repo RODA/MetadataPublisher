@@ -1,3 +1,5 @@
+/** Provides a renderer-facing client whose transport is installed by the active host. */
+
 import type { IpcInvokeArgs, IpcInvokeResult, TypedIpcInvokeRoute } from './ipcContracts';
 import type { IpcEventRoute, IpcInvokeRoute, IpcSendRoute } from './ipcRoutes';
 

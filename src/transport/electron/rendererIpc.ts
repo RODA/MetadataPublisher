@@ -1,3 +1,5 @@
+/** Adapts the preload bridge to the host-neutral application client transport contract. */
+
 import { ipcRenderer } from 'electron';
 import type { IpcInvokeArgs, IpcInvokeResult, TypedIpcInvokeRoute } from '../ipcContracts';
 import type { IpcEventRoute, IpcInvokeRoute, IpcSendRoute } from '../ipcRoutes';

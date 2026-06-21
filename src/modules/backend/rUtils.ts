@@ -1,3 +1,5 @@
+/** Escapes R string literals and decodes the worker's JSON command envelope. */
+
 import type { BackendRunResult } from './types';
 
 export const escapeForR = (text: string): string => {

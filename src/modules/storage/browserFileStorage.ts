@@ -1,3 +1,8 @@
+/**
+ * Uses the browser File System Access API when available, with input and download
+ * fallbacks for less capable browsers.
+ */
+
 import type {
     FileStorage,
     FileStorageResult,
@@ -97,6 +102,8 @@ const saveViaAnchorDownload = (
     deps: BrowserFileStorageDeps,
     opts: SaveTextFileOptions
 ): FileStorageResult<{ handle?: unknown }> => {
+    // Downloads cannot return a reusable file handle, so a later save must ask for
+    // a destination again rather than silently overwriting this file.
     const doc = deps.document;
     const urlApi = deps.url;
     if (!doc || !urlApi) {

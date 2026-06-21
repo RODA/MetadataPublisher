@@ -1,3 +1,5 @@
+/** Callable type contracts for the shared utility module. */
+
 export type Missing = (x: unknown) => boolean;
 export type Exists = (x: unknown) => boolean;
 

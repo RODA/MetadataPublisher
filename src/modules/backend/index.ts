@@ -1,3 +1,5 @@
+/** Selects the active metadata backend and re-exports its host-neutral contract. */
+
 import { nativeBackend } from './nativeR';
 import type { Backend } from './types';
 

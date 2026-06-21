@@ -1,3 +1,5 @@
+/** Shared readiness, error-reporting, and result-normalization helpers for backend callers. */
+
 import { i18n } from '../../i18n';
 import * as hostDialogs from '../../host/electron/codebookFileDialogs';
 import type { Backend, BackendRunResult } from './types';

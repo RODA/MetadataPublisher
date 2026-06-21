@@ -1,3 +1,4 @@
+/** Type signatures for the renderer communication facade. */
 
 // https://blog.logrocket.com/electron-ipc-response-request-architecture-with-typescript/
 
