@@ -79,16 +79,6 @@ jobs:
           timestamp-rfc3161: http://timestamp.acs.microsoft.com
           timestamp-digest: SHA256
 
-      - name: Upload Windows artifacts
-        uses: actions/upload-artifact@v4
-        with:
-          name: windows-intel-build
-          path: |
-            build/output/*.exe
-            build/output/*.zip
-          if-no-files-found: error
-          retention-days: 1
-
       - name: Confirm target release exists
         if: ${{ inputs.release_tag != '' }}
         shell: bash
@@ -104,7 +94,7 @@ jobs:
             gh release create "$RELEASE_TAG" --repo "$TARGET_REPO" --prerelease --latest=false --title "$RELEASE_TAG" --notes ""
           fi
 
-      - name: Upload artifacts to GitHub release
+      - name: Upload files to GitHub release
         if: ${{ inputs.release_tag != '' }}
         shell: bash
         env:

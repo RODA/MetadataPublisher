@@ -25,7 +25,27 @@ permissions:
   id-token: write
 
 jobs:
+  prepare-release:
+    runs-on: ubuntu-24.04
+    env:
+      RELEASE_TAG: ${{ inputs.release_tag }}
+      TARGET_REPO: ${{ inputs.release_repository != '' && inputs.release_repository || github.repository }}
+      GH_TOKEN: ${{ secrets.RELEASE_UPLOAD_TOKEN != '' && secrets.RELEASE_UPLOAD_TOKEN || github.token }}
+
+    steps:
+      - name: Confirm target release exists
+        if: ${{ inputs.release_tag != '' }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          if gh release view "$RELEASE_TAG" --repo "$TARGET_REPO" >/dev/null 2>&1; then
+            gh release edit "$RELEASE_TAG" --repo "$TARGET_REPO" --prerelease --latest=false
+          else
+            gh release create "$RELEASE_TAG" --repo "$TARGET_REPO" --prerelease --latest=false --title "$RELEASE_TAG" --notes ""
+          fi
+
   linux-intel:
+    needs: prepare-release
     runs-on: ubuntu-24.04
     env:
       FORCE_JAVASCRIPT_ACTIONS_TO_NODE24: true
@@ -64,17 +84,26 @@ jobs:
       - name: Rename Linux artifacts
         run: npm run rename:linux
 
-      - name: Upload Linux artifacts
-        uses: actions/upload-artifact@v4
-        with:
-          name: linux-intel-build
-          path: |
-            build/output/*.AppImage
-            build/output/*.deb
-          if-no-files-found: error
-          retention-days: 1
+      - name: Upload Linux files to GitHub release
+        if: ${{ inputs.release_tag != '' }}
+        shell: bash
+        env:
+          RELEASE_TAG: ${{ inputs.release_tag }}
+          TARGET_REPO: ${{ inputs.release_repository != '' && inputs.release_repository || github.repository }}
+          OVERWRITE_RELEASE_ASSETS: ${{ inputs.overwrite_release_assets }}
+          GH_TOKEN: ${{ secrets.RELEASE_UPLOAD_TOKEN != '' && secrets.RELEASE_UPLOAD_TOKEN || github.token }}
+        run: |
+          set -euo pipefail
+          files=(build/output/*.AppImage build/output/*.deb)
+          cmd=(gh release upload "$RELEASE_TAG" --repo "$TARGET_REPO")
+          if [ "$OVERWRITE_RELEASE_ASSETS" = "true" ]; then
+            cmd+=(--clobber)
+          fi
+          cmd+=("${files[@]}")
+          "${cmd[@]}"
 
   windows-intel:
+    needs: prepare-release
     runs-on: windows-latest
     environment: signing
     env:
@@ -128,17 +157,26 @@ jobs:
           timestamp-rfc3161: http://timestamp.acs.microsoft.com
           timestamp-digest: SHA256
 
-      - name: Upload Windows artifacts
-        uses: actions/upload-artifact@v4
-        with:
-          name: windows-intel-build
-          path: |
-            build/output/*.exe
-            build/output/*.zip
-          if-no-files-found: error
-          retention-days: 1
+      - name: Upload Windows files to GitHub release
+        if: ${{ inputs.release_tag != '' }}
+        shell: bash
+        env:
+          RELEASE_TAG: ${{ inputs.release_tag }}
+          TARGET_REPO: ${{ inputs.release_repository != '' && inputs.release_repository || github.repository }}
+          OVERWRITE_RELEASE_ASSETS: ${{ inputs.overwrite_release_assets }}
+          GH_TOKEN: ${{ secrets.RELEASE_UPLOAD_TOKEN != '' && secrets.RELEASE_UPLOAD_TOKEN || github.token }}
+        run: |
+          set -euo pipefail
+          files=(build/output/*.exe build/output/*.zip)
+          cmd=(gh release upload "$RELEASE_TAG" --repo "$TARGET_REPO")
+          if [ "$OVERWRITE_RELEASE_ASSETS" = "true" ]; then
+            cmd+=(--clobber)
+          fi
+          cmd+=("${files[@]}")
+          "${cmd[@]}"
 
   macos-intel:
+    needs: prepare-release
     runs-on: macos-15-intel
     env:
       FORCE_JAVASCRIPT_ACTIONS_TO_NODE24: true
@@ -195,75 +233,17 @@ jobs:
       - name: Rename macOS artifacts
         run: npm run rename:mac
 
-      - name: Upload macOS artifacts
-        uses: actions/upload-artifact@v4
-        with:
-          name: macos-intel-build
-          path: build/output/*.dmg
-          if-no-files-found: error
-          retention-days: 1
-
-  publish-release-assets:
-    runs-on: ubuntu-24.04
-    needs:
-      - linux-intel
-      - windows-intel
-      - macos-intel
-    if: ${{ inputs.release_tag != '' }}
-    env:
-      RELEASE_TAG: ${{ inputs.release_tag }}
-      TARGET_REPO: ${{ inputs.release_repository != '' && inputs.release_repository || github.repository }}
-      OVERWRITE_RELEASE_ASSETS: ${{ inputs.overwrite_release_assets }}
-      GH_TOKEN: ${{ secrets.RELEASE_UPLOAD_TOKEN != '' && secrets.RELEASE_UPLOAD_TOKEN || github.token }}
-
-    steps:
-      - name: Download Linux artifacts
-        uses: actions/download-artifact@v5
-        with:
-          name: linux-intel-build
-          path: release-assets/linux
-
-      - name: Download Windows artifacts
-        uses: actions/download-artifact@v5
-        with:
-          name: windows-intel-build
-          path: release-assets/windows
-
-      - name: Download macOS artifacts
-        uses: actions/download-artifact@v5
-        with:
-          name: macos-intel-build
-          path: release-assets/macos
-
-      - name: Confirm target release exists
+      - name: Upload macOS files to GitHub release
+        if: ${{ inputs.release_tag != '' }}
         shell: bash
+        env:
+          RELEASE_TAG: ${{ inputs.release_tag }}
+          TARGET_REPO: ${{ inputs.release_repository != '' && inputs.release_repository || github.repository }}
+          OVERWRITE_RELEASE_ASSETS: ${{ inputs.overwrite_release_assets }}
+          GH_TOKEN: ${{ secrets.RELEASE_UPLOAD_TOKEN != '' && secrets.RELEASE_UPLOAD_TOKEN || github.token }}
         run: |
           set -euo pipefail
-          if gh release view "$RELEASE_TAG" --repo "$TARGET_REPO" >/dev/null 2>&1; then
-            gh release edit "$RELEASE_TAG" --repo "$TARGET_REPO" --prerelease --latest=false
-          else
-            gh release create "$RELEASE_TAG" --repo "$TARGET_REPO" --prerelease --latest=false --title "$RELEASE_TAG" --notes ""
-          fi
-
-      - name: Upload artifacts to GitHub release
-        shell: bash
-        run: |
-          set -euo pipefail
-
-          files=()
-          while IFS= read -r -d '' file; do
-            files+=("$file")
-          done < <(
-            find release-assets -type f \
-              \( -name '*.AppImage' -o -name '*.deb' -o -name '*.exe' -o -name '*.zip' -o -name '*.dmg' \) \
-              -print0
-          )
-
-          if [ "${#files[@]}" -eq 0 ]; then
-            echo "No release files found to upload."
-            exit 1
-          fi
-
+          files=(build/output/*.dmg)
           cmd=(gh release upload "$RELEASE_TAG" --repo "$TARGET_REPO")
           if [ "$OVERWRITE_RELEASE_ASSETS" = "true" ]; then
             cmd+=(--clobber)
