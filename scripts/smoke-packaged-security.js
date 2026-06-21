@@ -10,6 +10,16 @@ const asar = require('@electron/asar');
 
 const rootDir = path.resolve(__dirname, '..');
 
+const normalizeAsarEntry = (entry) => {
+    // @electron/asar uses the host path separator when listing an archive, even
+    // though the package contents are logically platform-independent paths.
+    return String(entry).replace(/^[/\\]+/, '').replace(/\\/g, '/');
+};
+
+const toAsarLookupPath = (relativePath, separator = path.sep) => {
+    return String(relativePath).split('/').join(separator);
+};
+
 const packageCandidates = () => {
     if (process.platform === 'darwin') {
         const archDir = process.arch === 'arm64' ? 'mac-arm64' : 'mac';
@@ -55,11 +65,13 @@ const resolveAsarPath = (target) => {
 };
 
 const readAsarText = (asarPath, relativePath) => {
-    return asar.extractFile(asarPath, relativePath).toString('utf8');
+    // extractFile traverses archive metadata with the host separator, unlike the
+    // canonical forward-slash paths used by the assertions below.
+    return asar.extractFile(asarPath, toAsarLookupPath(relativePath)).toString('utf8');
 };
 
 const auditAsar = (asarPath) => {
-    const files = new Set(asar.listPackage(asarPath).map((entry) => entry.replace(/^[/\\]/, '')));
+    const files = new Set(asar.listPackage(asarPath).map(normalizeAsarEntry));
     const required = [
         'dist/main.js',
         'dist/host/electron/mainProcessMainWindow.js',
@@ -211,8 +223,12 @@ const main = async () => {
     );
 };
 
-main().catch((error) => {
-    console.error('[smoke-packaged-security] Failed.');
-    console.error(error instanceof Error ? error.stack || error.message : String(error));
-    process.exit(1);
-});
+if (require.main === module) {
+    main().catch((error) => {
+        console.error('[smoke-packaged-security] Failed.');
+        console.error(error instanceof Error ? error.stack || error.message : String(error));
+        process.exit(1);
+    });
+}
+
+module.exports = { normalizeAsarEntry, toAsarLookupPath };
