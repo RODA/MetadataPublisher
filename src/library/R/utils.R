@@ -1,3 +1,5 @@
+# Implements the persistent R worker protocol and metadata/dataset operations.
+
 # Attach a dedicated helper environment to keep functions off .GlobalEnv
 if (!is.element("MetadataPublisher", search())) {
     attach(NULL, name = "MetadataPublisher")

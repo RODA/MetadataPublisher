@@ -1,4 +1,6 @@
 #!/usr/bin/env electron
+/** Loads, edits, saves, and reloads a codebook to verify renderer round-trip behavior. */
+
 const fs = require('fs');
 const os = require('os');
 const path = require('path');

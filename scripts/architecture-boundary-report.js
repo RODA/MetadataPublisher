@@ -1,4 +1,6 @@
 #!/usr/bin/env node
+/** Reports forbidden Electron and Node dependencies that cross renderer boundaries. */
+
 const fs = require('fs');
 const path = require('path');
 

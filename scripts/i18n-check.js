@@ -1,4 +1,6 @@
 #!/usr/bin/env node
+/** Checks locale dictionaries for missing, extra, and structurally invalid translations. */
+
 const fs = require('fs');
 const path = require('path');
 
@@ -64,4 +66,3 @@ function main() {
 }
 
 main();
-

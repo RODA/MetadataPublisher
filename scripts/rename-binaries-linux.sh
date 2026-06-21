@@ -1,5 +1,6 @@
-
 #!/usr/bin/env bash
+# Renames Linux packages to stable product, version, architecture, and format names.
+
 set -euo pipefail
 
 VERSION=$(node -p "require('./package.json').version")

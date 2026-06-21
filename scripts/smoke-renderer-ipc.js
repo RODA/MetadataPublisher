@@ -1,3 +1,5 @@
+/** Registers deterministic host responses shared by renderer smoke harnesses. */
+
 const registerSmokeRendererIpc = function(ipcMain, options = {}) {
     const omittedRoutes = new Set(Array.isArray(options.omitRoutes) ? options.omitRoutes : []);
     const handlers = {

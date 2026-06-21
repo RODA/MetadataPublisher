@@ -1,4 +1,6 @@
 #!/usr/bin/env bash
+# Prepares the Chromium sandbox and launches an unpacked Linux application build.
+
 set -euo pipefail
 
 ROOT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"

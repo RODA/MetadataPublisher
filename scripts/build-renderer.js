@@ -1,3 +1,5 @@
+/** Bundles hardened main, picker, and About renderer entry points with browser-safe aliases. */
+
 const path = require('path');
 const esbuild = require('esbuild');
 
@@ -6,6 +8,8 @@ const root = path.resolve(__dirname, '..');
 const aliasPlugin = {
     name: 'metadata-publisher-renderer-aliases',
     setup(build) {
+        // Shared modules have desktop dependencies; resolve their renderer imports
+        // to browser-safe implementations rather than leaking Node into the bundle.
         const i18nPath = path.join(root, 'src/i18n/index.ts');
         const browserI18nPath = path.join(root, 'src/renderer/main/browserI18n.ts');
         const utilsPath = path.join(root, 'src/library/utils.ts');

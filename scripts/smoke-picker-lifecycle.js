@@ -1,4 +1,6 @@
 #!/usr/bin/env electron
+/** Verifies picker lifecycle behavior and guards against repeated application-menu setup. */
+
 const { app, BrowserWindow, ipcMain, Menu } = require('electron');
 const path = require('path');
 

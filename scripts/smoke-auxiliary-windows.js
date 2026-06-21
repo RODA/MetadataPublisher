@@ -1,4 +1,6 @@
 #!/usr/bin/env electron
+/** Exercises picker/About creation, reuse, focus, and teardown in a real Electron process. */
+
 const path = require('path');
 const { app, BrowserWindow, ipcMain } = require('electron');
 const { createAuxiliaryWindowManager } = require('../dist/host/electron/mainProcessAuxiliaryWindows');

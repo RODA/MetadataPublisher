@@ -1,5 +1,6 @@
-
 #!/usr/bin/env bash
+# Renames macOS disk images to stable product, version, and architecture names.
+
 set -euo pipefail
 
 VERSION=$(node -p "require('./package.json').version")
