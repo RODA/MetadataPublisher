@@ -1,3 +1,5 @@
+/** Verifies codebook saves through host-neutral storage destinations. */
+
 const assert = require('node:assert/strict');
 const test = require('node:test');
 

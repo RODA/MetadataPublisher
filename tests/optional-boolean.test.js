@@ -1,3 +1,5 @@
+/** Verifies permissive external values normalize to tri-state booleans. */
+
 const assert = require('node:assert/strict');
 const test = require('node:test');
 

@@ -1,3 +1,5 @@
+/** Verifies DDI insertion IPC results and renderer expansion paths. */
+
 const assert = require('node:assert/strict');
 const test = require('node:test');
 

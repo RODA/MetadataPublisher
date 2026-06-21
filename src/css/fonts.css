@@ -1,4 +1,5 @@
-/* App font: Inter (embedded) */
+/* Embedded font-face declarations used by application renderers. */
+
 @font-face {
     font-family: 'Inter';
     src: url('../assets/fonts/Inter/Inter-Regular.ttf') format('truetype');

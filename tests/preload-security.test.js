@@ -1,3 +1,5 @@
+/** Verifies the preload bridge exposes only the intended sandbox-safe surface. */
+
 const assert = require('node:assert/strict');
 const fs = require('node:fs');
 const path = require('node:path');

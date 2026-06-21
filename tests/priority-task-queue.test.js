@@ -1,3 +1,5 @@
+/** Verifies backend task priorities, barriers, and serialization. */
+
 const assert = require('node:assert/strict');
 const test = require('node:test');
 

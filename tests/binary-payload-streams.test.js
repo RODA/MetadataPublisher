@@ -1,3 +1,5 @@
+/** Verifies binary dataset streaming across backend and storage boundaries. */
+
 const assert = require('node:assert/strict');
 const test = require('node:test');
 

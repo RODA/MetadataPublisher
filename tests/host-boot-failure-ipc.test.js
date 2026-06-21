@@ -1,3 +1,5 @@
+/** Verifies IPC failure reporting while the metadata backend boots. */
+
 const assert = require('node:assert/strict');
 const test = require('node:test');
 

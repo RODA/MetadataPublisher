@@ -1,3 +1,5 @@
+/** Verifies accessible keyboard reordering for variable and label tables. */
+
 const assert = require('node:assert/strict');
 const test = require('node:test');
 

@@ -1,3 +1,5 @@
+/** Verifies metadata requests serialize safely into the R worker protocol. */
+
 const assert = require('node:assert/strict');
 const test = require('node:test');
 

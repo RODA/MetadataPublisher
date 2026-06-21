@@ -1,3 +1,5 @@
+/** Verifies browser file-picker capabilities, fallbacks, and cancellation semantics. */
+
 const assert = require('node:assert/strict');
 const test = require('node:test');
 

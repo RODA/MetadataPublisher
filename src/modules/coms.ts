@@ -3,8 +3,6 @@
  * duplicating IPC listeners.
  */
 
-// encapsulation
-
 import { onMain, sendMain } from '../transport/appClient';
 import { IpcSend } from '../transport/ipcRoutes';
 import { createLogger } from '../library/logger';

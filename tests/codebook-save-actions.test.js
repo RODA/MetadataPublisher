@@ -1,3 +1,5 @@
+/** Verifies Save and Save As action behavior and dirty-state handling. */
+
 const assert = require('node:assert/strict');
 const test = require('node:test');
 

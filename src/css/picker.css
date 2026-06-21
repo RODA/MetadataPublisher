@@ -1,3 +1,5 @@
+/* Layout and interaction states for the DDI picker window. */
+
 .picker {
   display: flex;
   flex-direction: column;
