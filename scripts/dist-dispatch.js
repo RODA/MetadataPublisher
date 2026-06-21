@@ -86,7 +86,8 @@ function run(cmd, args, opts = {}) {
   const builderCli = require.resolve('electron-builder/out/cli/cli.js', { paths: [root] });
   const builderArgs = ['--publish', 'never'];
   if (isMac) {
-    builderArgs.unshift('--mac', process.arch === 'arm64' ? '--arm64' : '--x64');
+    // GitHub Actions owns the x64 lane; local macOS builds only emit Apple Silicon.
+    builderArgs.unshift('--mac', '--arm64');
     if (skipCodeSign) {
       process.env.CSC_IDENTITY_AUTO_DISCOVERY = 'false';
       builderArgs.push('-c.mac.identity=null');
