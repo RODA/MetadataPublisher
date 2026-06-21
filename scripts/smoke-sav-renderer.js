@@ -1,4 +1,6 @@
 #!/usr/bin/env electron
+/** Loads a SAV dataset and verifies renderer metadata and statistics integration. */
+
 const os = require('os');
 const path = require('path');
 const fs = require('fs');

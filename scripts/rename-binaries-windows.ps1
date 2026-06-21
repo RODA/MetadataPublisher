@@ -1,3 +1,5 @@
+# Renames and validates Windows installers after packaging and code signing.
+
 # Get name and version from package.json
 $packageJson = Get-Content "./package.json" -Raw | ConvertFrom-Json
 $version = $packageJson.version

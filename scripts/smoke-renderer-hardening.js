@@ -1,4 +1,6 @@
 #!/usr/bin/env electron
+/** Runs broad renderer lifecycle, isolation, navigation, and editing regression checks. */
+
 const path = require('path');
 const { app, BrowserWindow, ipcMain } = require('electron');
 const { registerSmokeRendererIpc } = require('./smoke-renderer-ipc');

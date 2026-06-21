@@ -1,4 +1,5 @@
 #!/usr/bin/env node
+/** Downloads, verifies, and stages the platform-specific portable R runtime for packaging. */
 
 const fs = require('fs');
 const os = require('os');

@@ -1,8 +1,8 @@
 #!/usr/bin/env node
-/*
-  Generates a Linux-only electron-builder config from package.json build,
-  runs electron-builder for arm64 only, and leaves package.json untouched.
-*/
+/**
+ * Generates a temporary Linux electron-builder configuration, packages arm64,
+ * and leaves package.json untouched.
+ */
 
 const fs = require('fs');
 const path = require('path');

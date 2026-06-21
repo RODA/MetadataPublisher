@@ -1,3 +1,5 @@
+# Initializes MetadataPublisher's R dependencies and emits the worker readiness envelope.
+
 packages <- c(
     "jsonlite",
     "DDIwR",

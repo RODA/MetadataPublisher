@@ -1,4 +1,6 @@
 #!/usr/bin/env electron
+/** Loads a real codebook through the renderer and verifies its initial visible state. */
+
 const path = require('path');
 const { app, BrowserWindow, ipcMain } = require('electron');
 const { registerSmokeRendererIpc } = require('./smoke-renderer-ipc');

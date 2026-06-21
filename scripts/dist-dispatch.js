@@ -1,5 +1,5 @@
 #!/usr/bin/env node
-// Cross-platform build dispatcher that picks the right build + rename flow per OS.
+/** Selects the platform-specific Electron packaging, signing, and rename workflow. */
 
 const path = require('path');
 const fs = require('fs');
