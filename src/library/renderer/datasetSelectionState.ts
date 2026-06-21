@@ -1,3 +1,5 @@
+/** Owns the selected variable and table row across dataset view rerenders. */
+
 type DatasetSelectionState = {
   datasetMissing: boolean;
   datasetSelectionKind: RendererDatasetSelectionKind;

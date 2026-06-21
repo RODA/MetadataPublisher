@@ -1,3 +1,5 @@
+/** Renders picker element descriptions, attributes, and insertion controls. */
+
 import {
     escapeHTML,
     normalizeAttrName,

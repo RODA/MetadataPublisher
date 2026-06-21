@@ -1,3 +1,5 @@
+/** Preact view for a selected metadata leaf and its documentation panels. */
+
 import { ComponentChildren, Fragment, render } from 'preact';
 import { LifecycleOwner } from '../lifecycleOwners';
 

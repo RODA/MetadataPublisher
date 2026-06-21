@@ -1,3 +1,5 @@
+/** Runs asynchronous work only while its renderer lifecycle owner remains current. */
+
 import type { LifecycleOwner } from './lifecycleOwners';
 
 export type OwnedTaskResult<T> =

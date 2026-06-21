@@ -1,3 +1,5 @@
+/** Preact variable table with selection, weight controls, and drag reordering. */
+
 import Sortable = require('sortablejs');
 import { ComponentChildren, h, render } from 'preact';
 import { useEffect, useRef, useState } from 'preact/hooks';
@@ -178,6 +180,8 @@ export const VariableTableView = ({
   useEffect(() => {
     const body = bodyRef.current;
     if (!body) return undefined;
+    // Keep drag-and-drop as an imperative enhancement, then hand the new order
+    // back to application state before Preact renders again.
     const sortable = Sortable.create(body, {
       handle: '.vars-table__cell--rownum',
       draggable: '.vars-table__row',

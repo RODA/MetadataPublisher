@@ -1,3 +1,5 @@
+/** Public initialization contracts for renderer splitters. */
+
 export type InitSplitter = () => void;
 
 export type InitDatasetSplitters = () => void;

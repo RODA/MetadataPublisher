@@ -1,3 +1,5 @@
+/** Preact labels and categories editor with drag sorting and commit controls. */
+
 import Sortable = require('sortablejs');
 import { ComponentChildren, render } from 'preact';
 import { useEffect, useRef, useState } from 'preact/hooks';
@@ -212,6 +214,8 @@ export const LabelsTable = ({
   useEffect(() => {
     const tbody = tbodyRef.current;
     if (!tbody) return undefined;
+    // Sortable mutates DOM order outside Preact; commit the resulting model order
+    // immediately so the next render agrees with the DOM.
     const sortable = Sortable.create(tbody, {
       handle: '.ds-labels-drag',
       draggable: 'tr.ds-labels-data-row',

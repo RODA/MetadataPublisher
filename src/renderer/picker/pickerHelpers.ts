@@ -1,3 +1,5 @@
+/** Normalization, filtering, and tree-path helpers shared by picker views. */
+
 import type { PickerElement } from './pickerTypes';
 
 export const escapeHTML = (text: string): string =>

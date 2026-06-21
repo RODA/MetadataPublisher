@@ -1,3 +1,5 @@
+/** Applies persisted font scaling and follows host broadcasts in auxiliary renderers. */
+
 type FontScaleBridge = {
     getFontScale: () => Promise<unknown>;
     onFontScaleChanged: (listener: (value: unknown) => void) => unknown;

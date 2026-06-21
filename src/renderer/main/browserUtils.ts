@@ -1,3 +1,5 @@
+/** Browser-only implementation of the utility surface used by the renderer bundle. */
+
 import type * as Types from '../../library/utils.types';
 
 const TRUE_SET = new Set(['true', 't', '1']);

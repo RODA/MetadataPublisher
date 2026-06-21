@@ -1,3 +1,5 @@
+/** Decouples dataset-loading visibility from the view that renders it. */
+
 type DatasetLoadingHandler = (visible: boolean) => void;
 
 let datasetLoadingHandler: DatasetLoadingHandler = () => {};

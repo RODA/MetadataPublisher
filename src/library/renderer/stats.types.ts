@@ -1,3 +1,5 @@
+/** Statistics request, response, control, and renderer-state contracts. */
+
 import type { CheckboxControl } from './shared.types';
 
 export type StatsColumnKey = 'cpd';

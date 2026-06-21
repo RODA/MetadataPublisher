@@ -1,3 +1,5 @@
+/** Adds keyboard navigation, focus management, and ARIA semantics to tree widgets. */
+
 import { i18n } from '../../../i18n';
 import { h } from 'preact';
 import { I18N_BASE } from '../constants';

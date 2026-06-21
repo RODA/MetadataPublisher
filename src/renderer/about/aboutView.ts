@@ -1,3 +1,5 @@
+/** Renders the About profile and translates its static document chrome. */
+
 import i18n from '../main/browserI18n';
 
 export type AboutInfo = {

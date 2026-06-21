@@ -1,3 +1,5 @@
+/** Coordinates variable labels, categories, missing values, and their editor view. */
+
 import { h } from 'preact';
 import { invokeTypedMain } from '../../transport/appClient';
 import { IpcInvoke } from '../../transport/ipcRoutes';

@@ -1,3 +1,5 @@
+/** Shares resolved panel DOM references without repeated document queries. */
+
 type RendererPanelRefs = {
   docArea: HTMLElement | null;
   metaArea: HTMLElement | null;

@@ -1,3 +1,5 @@
+/** Tracks the shared Enter-to-commit listener and the controls it currently governs. */
+
 let enterCommitListenerInstalled = false;
 let suppressCommitUntil = 0;
 

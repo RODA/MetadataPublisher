@@ -1,3 +1,5 @@
+/** Guards picker requests so stale asynchronous responses cannot replace newer state. */
+
 import type { PickerElement } from './pickerTypes';
 
 export type PickerRequestTracker = {

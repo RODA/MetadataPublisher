@@ -1,3 +1,5 @@
+/** Boots the main renderer, installs host event handlers, and initializes the editor UI. */
+
 import { createLogger } from '../../library/logger';
 import { cover } from '../../modules/cover';
 import { renderer } from '../../library/renderer';
@@ -35,6 +37,8 @@ const scheduleInitialUI = (owner: LifecycleOwner) => {
 
     const schedule = () => {
         if (owner.signal.aborted) return;
+        // Defer expensive tree setup until after the first paint, but cap idle
+        // waiting so a busy renderer still becomes interactive promptly.
         if (typeof ric === 'function') {
             const idleId = ric(run, { timeout: 800 }) as unknown as number;
             owner.onDispose(() => (window as any).cancelIdleCallback?.(idleId));

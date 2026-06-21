@@ -1,3 +1,5 @@
+/** State and operation contracts for the documentation tree controller. */
+
 import type { DocMetaContext } from './docMeta.types';
 
 export type DocTreeNode = {

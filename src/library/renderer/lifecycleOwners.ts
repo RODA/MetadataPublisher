@@ -1,3 +1,5 @@
+/** Creates disposable ownership scopes for listeners, views, and asynchronous work. */
+
 export type LifecycleOwner = {
   signal: AbortSignal;
   onDispose: (cleanup: () => void) => void;

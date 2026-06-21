@@ -1,3 +1,5 @@
+/** Preserves documentation navigation, scroll positions, and rerender epochs. */
+
 export type DocScrollRestore = { top: number; desc: number; right: number; tree: number };
 
 let pendingDocScrollRestore: DocScrollRestore | null = null;

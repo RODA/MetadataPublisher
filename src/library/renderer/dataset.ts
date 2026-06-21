@@ -1,3 +1,5 @@
+/** Loads dataset metadata and switches the main renderer into dataset-oriented views. */
+
 import {
   ShowDatasetView,
   ShowDataEditorView,

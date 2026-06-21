@@ -1,3 +1,5 @@
+/** Preact renderer for the navigable documentation element tree. */
+
 import { h, render } from 'preact';
 import { useEffect, useMemo, useRef, useState } from 'preact/hooks';
 import type { LifecycleOwner } from './lifecycleOwners';

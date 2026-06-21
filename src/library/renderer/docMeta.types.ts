@@ -1,3 +1,5 @@
+/** State and callback contracts shared by documentation metadata controllers and views. */
+
 export type AttributeSpec = {
   name: string;
   description: string;

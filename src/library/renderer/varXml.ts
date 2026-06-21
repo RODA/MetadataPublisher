@@ -1,3 +1,5 @@
+/** Parses and normalizes renderer-facing variable metadata from isolated DDI XML. */
+
 import type { VariableCategories } from './labels.types';
 
 const parseXml = (xml: string): Document | null => {

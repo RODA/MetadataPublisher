@@ -1,3 +1,5 @@
+/** Common renderer control and value-reader contracts. */
+
 export type CheckboxControl = {
   wrapper: HTMLElement;
   setChecked: (next: boolean) => void;

@@ -1,3 +1,5 @@
+/** Browser-safe locale loader and translator for renderer-only deployments. */
+
 import type { Dictionary, I18N } from '../../i18n/i18n.types';
 import * as de from '../../i18n/locales/de.json';
 import * as en from '../../i18n/locales/en.json';

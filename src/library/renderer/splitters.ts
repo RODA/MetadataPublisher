@@ -1,3 +1,5 @@
+/** Implements draggable panel splitters and persists normalized layout fractions. */
+
 import { invokeTypedMain, sendMain } from '../../transport/appClient';
 import { IpcInvoke, IpcSend } from '../../transport/ipcRoutes';
 

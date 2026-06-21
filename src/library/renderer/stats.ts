@@ -1,3 +1,5 @@
+/** Coordinates variable statistics requests, option state, and statistics rendering. */
+
 import { h } from 'preact';
 import { invokeTypedMain } from '../../transport/appClient';
 import { IpcInvoke } from '../../transport/ipcRoutes';

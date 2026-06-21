@@ -1,3 +1,5 @@
+/** Coordinates dataset-variable loading, selection, reordering, and metadata caches. */
+
 import { invokeTypedMain, sendMain } from '../../../transport/appClient';
 import { IpcInvoke, IpcSend } from '../../../transport/ipcRoutes';
 import { h } from 'preact';

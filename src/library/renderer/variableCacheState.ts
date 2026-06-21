@@ -1,3 +1,5 @@
+/** Owns defensive copies of variable metadata and category caches. */
+
 const copyCacheRow = <T = unknown>(row: T): T => {
   if (row && typeof row === 'object' && !Array.isArray(row)) {
     return { ...(row as Record<string, unknown>) } as T;

@@ -1,3 +1,5 @@
+/** Centralizes active documentation tabs and the currently rendered metadata state. */
+
 import type { DocMetaState } from './docMeta.types';
 
 export type MetaUiFieldState = { height?: number };

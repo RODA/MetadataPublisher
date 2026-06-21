@@ -1,3 +1,5 @@
+/** Stores and applies the renderer font scale independently of its host persistence. */
+
 import { FONT_SCALE_DEFAULT } from './constants';
 
 type FontScaleListener = (fontScale: number) => void;
