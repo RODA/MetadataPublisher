@@ -1,3 +1,5 @@
+/** Coordinates user-facing export commands and their backend/file-storage dependencies. */
+
 import type { Backend } from '../../backend';
 import * as appEnvironment from '../../../host/electron/appEnvironment';
 import {

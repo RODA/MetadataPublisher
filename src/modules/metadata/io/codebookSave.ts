@@ -1,3 +1,5 @@
+/** Writes codebook XML to desktop paths or host-neutral storage destinations. */
+
 import * as path from 'path';
 import type { FileStorage } from '../../storage/fileStorage.types';
 

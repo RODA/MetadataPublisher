@@ -1,3 +1,5 @@
+/** Chooses desktop or host-provided storage and bridges backend binary streams to it. */
+
 import type { Backend } from '../../backend';
 import type {
     FileStorage,

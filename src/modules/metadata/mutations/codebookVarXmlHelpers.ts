@@ -1,3 +1,5 @@
+/** Namespace-aware helpers for locating and editing common variable XML children. */
+
 import { type AnyNode, getFirstChildByName } from './codebookXmlTree';
 
 const VAR_CHILD_ORDER = [

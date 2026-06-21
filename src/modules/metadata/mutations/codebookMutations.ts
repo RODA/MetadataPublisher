@@ -1,3 +1,5 @@
+/** Stable mutation facade consumed by host IPC and legacy callers. */
+
 export { applyCodebookCommandJs, applyCommandToVarXmlJs } from './codebookCommandMutations';
 export {
     applyVariableCategoriesPatchToVarXmlJs,

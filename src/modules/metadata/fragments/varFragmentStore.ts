@@ -1,3 +1,5 @@
+/** Persists individual variable XML fragments and their ordering in a session store. */
+
 import * as fs from 'fs';
 import * as path from 'path';
 

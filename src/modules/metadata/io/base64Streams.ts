@@ -1,3 +1,5 @@
+/** Streaming Base64 encoder used when embedding binary datasets in XML exports. */
+
 const alphabet = 'ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/';
 
 const decodeValue = (char: string): number => {

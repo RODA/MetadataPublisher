@@ -1,3 +1,5 @@
+/** Scans DDI XML byte ranges so variable fragments can be read without parsing the full file. */
+
 import * as fs from 'fs';
 export type VarXmlIndexEntry = {
     start: number; // byte offset inclusive

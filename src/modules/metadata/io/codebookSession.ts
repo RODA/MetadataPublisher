@@ -1,3 +1,5 @@
+/** Creates and clears temporary resources owned by the current codebook session. */
+
 import * as fs from 'fs';
 import * as path from 'path';
 import type { JsonValue } from '../dditree.types';

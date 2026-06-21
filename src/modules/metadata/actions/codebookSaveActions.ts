@@ -1,3 +1,5 @@
+/** Coordinates Save and Save As targets, export staging, and dirty-state updates. */
+
 import * as os from 'os';
 import * as path from 'path';
 

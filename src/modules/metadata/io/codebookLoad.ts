@@ -1,3 +1,5 @@
+/** Detects input formats, loads codebooks and datasets, and initializes session state. */
+
 import * as fs from 'fs';
 import * as os from 'os';
 import * as path from 'path';

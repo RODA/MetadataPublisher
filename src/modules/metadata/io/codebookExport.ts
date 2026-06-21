@@ -1,3 +1,5 @@
+/** Exports complete codebooks by combining metadata XML with optional dataset payloads. */
+
 import * as fs from 'fs';
 import * as path from 'path';
 import type { Backend } from '../../backend';

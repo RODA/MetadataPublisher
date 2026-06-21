@@ -1,3 +1,5 @@
+/** Derives stable display and extension data from an opaque save destination. */
+
 import * as path from 'path';
 import type { CodebookImportSource } from '../core/codebook.store';
 

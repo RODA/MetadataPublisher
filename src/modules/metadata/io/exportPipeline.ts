@@ -1,3 +1,5 @@
+/** Orchestrates staged XML/data export with cleanup and atomic destination replacement. */
+
 import * as fs from 'fs';
 import { spliceTopLevelSection } from './ddiXmlSplice';
 import { rebuildShadowXml, type VarOverride } from '../fragments/shadowXml';
@@ -211,6 +213,8 @@ export const readBaseExportXml = async function(params: {
     } = params;
 
     if ((!sourcePath && !shadowPath) || (isForeignSource && !shadowPath)) {
+        // Newly created and foreign documents may have no source XML to preserve;
+        // their in-memory tree is therefore the authoritative export base.
         try {
             const xml = serializeJsonNodeToXml(loadedCodebook, 0);
             if (!xml) return { ok: false, error: 'missing-xml' };
@@ -255,6 +259,8 @@ export const prepareBaseExportPath = async function(params: {
         }
 
         try {
+            // Rebuild immediately before export so late fragment overrides cannot
+            // be omitted by a stale background shadow.
             const sourceForRebuild = sourcePath || shadowPath;
             if (!sourceForRebuild) return { ok: false, error: 'missing-source' };
             await rebuildShadowXml({

@@ -1,3 +1,5 @@
+/** Holds mutable codebook session state behind explicit getters and reset operations. */
+
 import type { JsonValue } from '../dditree.types';
 import type { ElementIndex } from '../codebook.types';
 import type { VarXmlIndex } from '../fragments/varXmlIndex';

@@ -1,3 +1,5 @@
+/** Applies metadata and category patches to variable XML while preserving DDI structure. */
+
 import {
     type AnyNode,
     ensureAttributes,

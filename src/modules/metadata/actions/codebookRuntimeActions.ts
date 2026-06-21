@@ -1,3 +1,5 @@
+/** Manages backend restart and runtime-library diagnostics exposed to the UI. */
+
 import * as fs from 'fs';
 
 import type { Backend } from '../../backend';

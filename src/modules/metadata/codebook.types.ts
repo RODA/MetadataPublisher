@@ -1,3 +1,5 @@
+/** Shared state, metadata, fragment, and search types for an open codebook. */
+
 import { DDIBundle, JsonValue } from "./dditree.types";
 import type { Backend, BackendRunOptions } from '../backend';
 

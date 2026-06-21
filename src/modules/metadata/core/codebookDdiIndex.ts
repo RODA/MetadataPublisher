@@ -1,3 +1,5 @@
+/** Builds and queries lookup indexes over DDI elements and global attributes. */
+
 import * as Types from '../codebook.types';
 
 export const normalizeAttrName: Types.NormalizeAttrName = (name) => {

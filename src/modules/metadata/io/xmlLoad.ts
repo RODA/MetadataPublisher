@@ -1,3 +1,5 @@
+/** Loads DDI XML through indexed, shadow, and backend-assisted paths. */
+
 import * as fs from 'fs';
 import type { JsonValue } from '../dditree.types';
 

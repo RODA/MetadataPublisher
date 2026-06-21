@@ -1,3 +1,5 @@
+/** Re-exports the variable-fragment persistence operations used by host actions. */
+
 import {
     ensureVarFragmentStoreComplete,
     persistVarFragmentAndOrder,

@@ -1,3 +1,5 @@
+/** Minimal namespace-preserving XML tree parser, editor, and serializer for mutations. */
+
 export type AnyNode = {
     name: string;
     attributes?: Record<string, string>;

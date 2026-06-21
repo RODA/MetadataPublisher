@@ -1,3 +1,5 @@
+/** Normalizes permissive external values to a tri-state boolean. */
+
 export const normalizeOptionalBoolean = (value: unknown): boolean | undefined => {
     if (typeof value === 'boolean') return value;
     if (typeof value === 'number') {

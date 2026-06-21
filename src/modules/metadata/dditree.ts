@@ -1,3 +1,5 @@
+/** Loads, caches, indexes, and searches the DDI schema bundle used by the editor tree. */
+
 import * as fs from 'fs';
 import * as path from 'path';
 import * as crypto from 'crypto';

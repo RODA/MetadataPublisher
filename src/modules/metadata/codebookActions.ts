@@ -1,3 +1,5 @@
+/** Compatibility facade that composes the focused codebook action modules. */
+
 import { getBackend } from '../backend';
 import type { Backend } from '../backend';
 import { createLogger } from '../../library/logger';
