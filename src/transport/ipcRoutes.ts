@@ -1,3 +1,5 @@
+/** Central registry of invoke, send, and host-to-renderer event channel names. */
+
 export const IpcInvoke = {
     applyCodebookCommand: 'apply-codebook-command',
     applyVariableDocCommand: 'apply-variable-doc-command',

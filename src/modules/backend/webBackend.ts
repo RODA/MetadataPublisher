@@ -1,3 +1,5 @@
+/** Creates a browser backend whose command runners are supplied by the embedding host. */
+
 import type {
     Backend,
     BackendBinaryResult,

@@ -1,3 +1,5 @@
+/** Adapts an embedding portal's file API to the shared storage contract. */
+
 import type {
     FileStorage,
     OpenReadableFileOptions,

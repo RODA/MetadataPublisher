@@ -1,3 +1,5 @@
+/** Adapts opaque workspace blob handles and streams to the shared storage contract. */
+
 import type {
     FileStorage,
     FileStorageResult,

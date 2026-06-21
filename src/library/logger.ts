@@ -1,3 +1,5 @@
+/** Structured, scope-filtered logging that safely serializes diagnostic values. */
+
 type LogLevel = 'debug' | 'info' | 'warn' | 'error';
 
 type LogDetails = Record<string, unknown>;

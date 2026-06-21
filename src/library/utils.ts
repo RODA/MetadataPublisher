@@ -1,7 +1,4 @@
-
-// PURE utilities functions, no side effects, no dependencies
-// these do not depend on browser-only APIs, so can be imported
-// in both renderer AND main process.
+/** General validation, coercion, DOM, filename, drop-file, and window-state utilities. */
 
 import * as path from 'path';
 import * as fs from "fs";

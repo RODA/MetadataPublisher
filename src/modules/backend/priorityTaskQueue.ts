@@ -1,3 +1,5 @@
+/** Serializes backend work while allowing urgent tasks to overtake queued work. */
+
 export type TaskPriority = 'control' | 'foreground' | 'normal' | 'background';
 
 type QueuedTask<T> = {
@@ -26,6 +28,8 @@ export const createPriorityTaskQueue = () => {
         running = true;
         try {
             while (pending.length) {
+                // A barrier fences off later tasks; priorities are considered only
+                // within the work that is allowed to run before that fence.
                 const firstBarrier = pending.findIndex((task) => task.barrier);
                 const eligibleCount = firstBarrier < 0
                     ? pending.length

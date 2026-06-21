@@ -1,3 +1,8 @@
+/**
+ * Provides the renderer event bus and forwards subscribed channels without
+ * duplicating IPC listeners.
+ */
+
 // encapsulation
 
 import { onMain, sendMain } from '../transport/appClient';

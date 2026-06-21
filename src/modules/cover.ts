@@ -1,3 +1,4 @@
+/** Reference-counted renderer cover that balances overlapping blocking operations. */
 
 export const cover = {
 

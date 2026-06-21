@@ -1,3 +1,8 @@
+/**
+ * Supervises the persistent R worker, prioritized commands, and binary dataset
+ * streaming that implement the desktop metadata backend.
+ */
+
 import * as fs from 'fs';
 import * as os from 'os';
 import * as path from 'path';
@@ -134,6 +139,8 @@ class NativeRWorker {
 
     start(rscript: string, _scriptPath: string, libraryDir: string, runtimeLibraryDir?: string): Promise<void> {
         if (this.readyPromise && !this.stopping) return this.readyPromise;
+        // A long-lived worker avoids paying R startup and package-loading costs
+        // for every metadata operation.
         this.nextId = 1;
         this.rejectAllPending(new Error('Native R session restarted'));
         this.stopping = false;
