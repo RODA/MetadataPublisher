@@ -1,3 +1,5 @@
+/** Closes a focused auxiliary window without treating the main window as a dialog. */
+
 type ClosableWindow = {
     close: () => void;
 };

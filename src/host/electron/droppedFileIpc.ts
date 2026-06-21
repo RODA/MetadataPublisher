@@ -1,3 +1,5 @@
+/** Receives sandboxed drag-and-drop bytes, stages them safely, and starts codebook loading. */
+
 import type { BrowserWindow, IpcMain } from 'electron';
 import * as fs from 'fs';
 import { IpcInvoke } from '../../transport/ipcRoutes';

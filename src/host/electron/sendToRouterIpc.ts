@@ -1,3 +1,5 @@
+/** Routes legacy one-way renderer messages to host services and auxiliary windows. */
+
 import { BrowserWindow } from 'electron';
 import type { Dialog, IpcMain, MessageBoxOptions, MessageBoxSyncOptions } from 'electron';
 import { IpcEvent, IpcSend } from '../../transport/ipcRoutes';

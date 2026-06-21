@@ -1,3 +1,5 @@
+/** Centralizes native open/save dialogs and normalizes cancellation to null. */
+
 import { BrowserWindow, dialog } from 'electron';
 
 export const showErrorBox = (

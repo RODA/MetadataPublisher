@@ -1,3 +1,5 @@
+/** Applies documentation-editor commands to variable XML and reconciles derived metadata. */
+
 import type { IpcMain } from 'electron';
 import type { Backend } from '../../modules/backend';
 import { createLogger } from '../../library/logger';

@@ -1,3 +1,8 @@
+/**
+ * Defines the only Electron capabilities exposed to sandboxed renderers. Keeping
+ * this bridge narrow prevents page code from acquiring direct Node.js access.
+ */
+
 import { contextBridge, ipcRenderer } from 'electron';
 import { IpcSend } from '../transport/ipcRoutes';
 import type { IpcEventRoute, IpcInvokeRoute, IpcSendRoute } from '../transport/ipcRoutes';

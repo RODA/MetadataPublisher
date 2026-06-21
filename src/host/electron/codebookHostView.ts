@@ -1,3 +1,5 @@
+/** Sends codebook state and UI cover events from the host to live renderer windows. */
+
 import { BrowserWindow } from 'electron';
 import { createLogger } from '../../library/logger';
 

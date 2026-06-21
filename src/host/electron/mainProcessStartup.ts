@@ -1,3 +1,5 @@
+/** Applies platform startup safeguards and installs main-process failure diagnostics. */
+
 import type { App, Dialog } from 'electron';
 import * as fs from 'fs';
 import { createLogger } from '../../library/logger';

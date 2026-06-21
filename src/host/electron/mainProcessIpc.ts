@@ -1,3 +1,5 @@
+/** Composes all main-process IPC feature registrars behind one lifecycle boundary. */
+
 import type { App, BrowserWindow, Dialog, IpcMain } from 'electron';
 import type { Backend } from '../../modules/backend';
 import { registerAboutInfoIpc } from './aboutInfoIpc';

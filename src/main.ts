@@ -1,3 +1,8 @@
+/**
+ * Electron main-process composition root. It wires application lifecycle, windows,
+ * backend startup, menus, IPC registration, and orderly shutdown.
+ */
+
 const development = process.env.NODE_ENV === 'development';
 
 import { app, BrowserWindow, dialog, ipcMain, Menu } from 'electron';

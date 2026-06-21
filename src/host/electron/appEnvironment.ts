@@ -1,3 +1,5 @@
+/** Exposes Electron-owned environment values without leaking Electron into shared modules. */
+
 import { app } from 'electron';
 
 export const getHostAppVersion = (): string => {

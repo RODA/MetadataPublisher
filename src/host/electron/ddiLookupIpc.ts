@@ -1,3 +1,5 @@
+/** Exposes read-only DDI schema lookup and search operations to renderers. */
+
 import type { IpcMain } from 'electron';
 import { IpcInvoke } from '../../transport/ipcRoutes';
 import type { SearchOptions } from '../../modules/metadata/codebook.types';

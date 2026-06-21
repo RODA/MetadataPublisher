@@ -1,3 +1,5 @@
+/** Validates and persists renderer split-pane layout settings through IPC. */
+
 import type { IpcMain } from 'electron';
 import { IpcInvoke, IpcSend } from '../../transport/ipcRoutes';
 import { createLogger } from '../../library/logger';

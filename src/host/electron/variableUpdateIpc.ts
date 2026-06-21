@@ -1,3 +1,5 @@
+/** Applies variable metadata/category edits and keeps XML shadow state synchronized. */
+
 import type { IpcMain } from 'electron';
 import type { Backend } from '../../modules/backend';
 import { createLogger } from '../../library/logger';

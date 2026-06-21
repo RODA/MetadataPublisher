@@ -1,3 +1,5 @@
+/** Builds and serves the About-window profile from packaged application metadata. */
+
 import type { App, IpcMain } from 'electron';
 import * as fs from 'fs';
 import * as path from 'path';

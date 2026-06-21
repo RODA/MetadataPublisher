@@ -1,3 +1,8 @@
+/**
+ * Runs the in-app half of the packaged security smoke: it inspects every window's
+ * isolation settings and bridge availability, then writes a report for CI.
+ */
+
 import { app, BrowserWindow } from 'electron';
 import * as fs from 'fs';
 import * as path from 'path';
