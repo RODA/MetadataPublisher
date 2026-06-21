@@ -8,6 +8,9 @@ type CodebookBackendActionsDeps = {
 };
 
 export const createCodebookBackendActions = (deps: CodebookBackendActionsDeps) => {
+    // Keep the recovery policy outside the R adapter. This thin facade gives
+    // every dataset-dependent query the same reload callback without making
+    // callers know how an interrupted backend session is repaired.
     const loadDDIBundle: Types.LoadDDIBundle = (backend) => {
         return metadataRBackend.loadDDIBundle(backend);
     };

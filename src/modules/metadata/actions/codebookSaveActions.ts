@@ -49,6 +49,9 @@ export const createCodebookSaveActions = (deps: CodebookSaveActionsDeps) => {
             } catch {
                 hostView.sendCover(win, i18n.t('page.main.loader'));
             }
+            // The exporter can splice untouched variables from the fragment
+            // store, but that store may still be filling in the background.
+            // Complete it here before writing the final document.
             const res = await saveDdiXmlDocument({
                 filePath,
                 getLoadedCodebook,
@@ -84,6 +87,8 @@ export const createCodebookSaveActions = (deps: CodebookSaveActionsDeps) => {
         if (!win) return false;
         const sourcePath = getLoadedCodebookExportHintPath() || getLoadedCodebookSourcePath();
         const currentSave = getLoadedCodebookSavePath();
+        // Imported XML, converted datasets, and an existing Save As target have
+        // different safe defaults; keep that policy out of the dialog wrapper.
         const saveDefaults = resolveDdiSaveDialogDefaults({
             sourcePath,
             importSource: getLoadedCodebookImportSource(),

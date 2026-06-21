@@ -47,6 +47,8 @@ type CodebookExportActionsDeps = {
 
 export const createCodebookExportActions = (deps: CodebookExportActionsDeps) => {
     const makeExportDeps = () => ({
+        // Read session state for each export instead of capturing a snapshot
+        // here; the same action object survives open, edit, and save cycles.
         appVersion: appEnvironment.getHostAppVersion(),
         getDdiElement: getDDIElement,
         getLoadedCodebook,
@@ -71,6 +73,8 @@ export const createCodebookExportActions = (deps: CodebookExportActionsDeps) => 
     });
 
     const exportDdiXmlText = async (backend: Backend) => {
+        // Text and stream exports intentionally enter the same pipeline. That
+        // keeps fragment ordering and backend-recovery behavior identical.
         return buildDdiXmlForExportWithDeps(backend, makeExportDeps());
     };
 
