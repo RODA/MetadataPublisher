@@ -136,6 +136,14 @@ export const describeVariableStats = backendActions.describeVariableStats;
 export const updateVariableMeta = backendActions.updateVariableMeta;
 export const updateVariableCategories = backendActions.updateVariableCategories;
 export const updateVariableDocState = backendActions.updateVariableDocState;
+export const getDatasetContent = backendActions.getDatasetContent;
+export const updateDatasetCell = backendActions.updateDatasetCell;
+export const addDatasetColumn = backendActions.addDatasetColumn;
+export const removeDatasetColumn = backendActions.removeDatasetColumn;
+export const insertRow = backendActions.insertRow;
+export const removeRow = backendActions.removeRow;
+export const updateRowName = backendActions.updateRowName;
+export const sortRows = backendActions.sortRows;
 
 const exportActions = createCodebookExportActions({
     listVariableNames,

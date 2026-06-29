@@ -16,6 +16,7 @@ import { initTree } from './tree';
 import { refreshTreeLabelsForLocale } from './docLayout';
 import { rerenderLabelsAreaContent } from './labels';
 import { rerenderStatsAreaContent } from './stats';
+import { initDataEditor } from './dataEditor';
 
 export const renderer = {
   refreshTreeLabelsForLocale,
@@ -24,4 +25,5 @@ export const renderer = {
   initSplitter,
   initTree,
   initDatasetSplitters,
+  initDataEditor,
 };

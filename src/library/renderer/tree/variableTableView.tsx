@@ -330,7 +330,7 @@ export const VariableTableView = ({
           </div>
         ))}
       </div>
-      <div class="vars-table__body" role="rowgroup" ref={bodyRef}>
+      <div class="vars-table__body" id="varsTableBody" role="rowgroup" ref={bodyRef}>
         {!rows.length ? (
           <p class="vars-table__empty">{text.empty}</p>
         ) : rows.map((variable, index) => {

@@ -444,5 +444,18 @@
   "codebook.description": "--",
   "codebook.digitalFingerprintValue": "--",
   "codebook.outcome": "--",
-  "codebook.otherQualityStatement": "--"
+  "codebook.otherQualityStatement": "--",
+  "editor.sort_asc": "Sortare crescătoare",
+  "editor.sort_desc": "Sortare descrescătoare",
+  "editor.add_var_before": "Introducere variabilă înainte",
+  "editor.add_var_after": "Introducere variabilă după",
+  "editor.delete_var": "Ștergere variabilă",
+  "editor.insert_row_above": "Introducere rând deasupra",
+  "editor.insert_row_below": "Introducere rând dedesubt",
+  "editor.delete_row": "Ștergere rând",
+  "editor.edit_cell": "Editare celulă",
+  "editor.add_var_title": "Adăugare variabilă nouă",
+  "editor.add_var_desc": "Introduceți un nume unic pentru noua variabilă:",
+  "editor.cancel": "Anulă",
+  "editor.create": "Creează"
 }

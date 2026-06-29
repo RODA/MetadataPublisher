@@ -61,6 +61,7 @@ export type DocSplitValue = {
 export type TreeLabelMode = 'name' | 'title' | 'both';
 
 export type IpcInvokeArgs = {
+    [IpcInvoke.addDatasetColumn]: [columnName: string, positionOverride: string, targetColumn: string | null];
     [IpcInvoke.applyCodebookCommand]: [cmdJson: string];
     [IpcInvoke.applyVariableDocCommand]: [variableName: string, cmdJson: string];
     [IpcInvoke.ddiElements]: [];
@@ -80,14 +81,21 @@ export type IpcInvokeArgs = {
     [IpcInvoke.fontScaleGet]: [];
     [IpcInvoke.fontScaleSet]: [value: number];
     [IpcInvoke.getAboutInfo]: [];
+    [IpcInvoke.getDatasetContent]: [rowStart: number, rowCount: number, colStart: number, colCount: number];
     [IpcInvoke.getTreeLabelMode]: [];
     [IpcInvoke.getXmlCodebook]: [];
+    [IpcInvoke.insertRow]: [rowIdx: number, positionOverride: string];
     [IpcInvoke.loadDroppedFile]: [name: string, data: Uint8Array];
     [IpcInvoke.monolangGet]: [];
     [IpcInvoke.primeVariableFragmentsBatch]: [variableNames: string[]];
+    [IpcInvoke.removeDatasetColumn]: [columnName: string];
+    [IpcInvoke.removeRow]: [rowIdx: number];
+    [IpcInvoke.sortRows]: [columnName: string, decreasing: boolean];
     [IpcInvoke.splitDatasetGet]: [];
     [IpcInvoke.splitDocGet]: [];
     [IpcInvoke.splitMetaGet]: [];
+    [IpcInvoke.updateDatasetCell]: [row: number, column: string, value: string];
+    [IpcInvoke.updateRowName]: [rowIdx: number, newName: string];
     [IpcInvoke.updateVariableCategories]: [variableName: string, payload: unknown];
     [IpcInvoke.updateVariableDocState]: [variableName: string, docState: unknown];
     [IpcInvoke.updateVariableMeta]: [variableName: string, patch: Record<string, unknown>];
@@ -100,6 +108,7 @@ export type IpcInvokeArgs = {
 };
 
 export type IpcInvokeResult = {
+    [IpcInvoke.addDatasetColumn]: IpcResult & { name?: string };
     [IpcInvoke.applyCodebookCommand]: ApplyCodebookCommandResult;
     [IpcInvoke.applyVariableDocCommand]: ApplyCodebookCommandResult;
     [IpcInvoke.ddiElements]: unknown;
@@ -113,14 +122,21 @@ export type IpcInvokeResult = {
     [IpcInvoke.fontScaleGet]: number;
     [IpcInvoke.fontScaleSet]: number;
     [IpcInvoke.getAboutInfo]: AboutInfoResult;
+    [IpcInvoke.getDatasetContent]: IpcResult & { data?: any };
     [IpcInvoke.getTreeLabelMode]: TreeLabelMode;
     [IpcInvoke.getXmlCodebook]: unknown;
+    [IpcInvoke.insertRow]: IpcResult;
     [IpcInvoke.loadDroppedFile]: IpcResult;
     [IpcInvoke.monolangGet]: boolean;
     [IpcInvoke.primeVariableFragmentsBatch]: PrimeVariableFragmentsResult;
+    [IpcInvoke.removeDatasetColumn]: IpcResult;
+    [IpcInvoke.removeRow]: IpcResult;
+    [IpcInvoke.sortRows]: IpcResult;
     [IpcInvoke.splitDatasetGet]: DatasetSplitValue;
     [IpcInvoke.splitDocGet]: DocSplitValue;
     [IpcInvoke.splitMetaGet]: MetaSplitValue;
+    [IpcInvoke.updateDatasetCell]: IpcResult;
+    [IpcInvoke.updateRowName]: IpcResult;
     [IpcInvoke.updateVariableCategories]: IpcResult;
     [IpcInvoke.updateVariableDocState]: IpcResult;
     [IpcInvoke.updateVariableMeta]: UpdateVariableMetaResult;

@@ -16,6 +16,7 @@ const sortedValues = (routes) => Object.values(routes).slice().sort();
 
 test('keeps invoke route surface explicit', () => {
     assert.deepEqual(sortedValues(IpcInvoke), [
+        'add-dataset-column',
         'apply-codebook-command',
         'apply-variable-doc-command',
         'ddi-get-element',
@@ -24,6 +25,7 @@ test('keeps invoke route surface explicit', () => {
         'describe-variable',
         'describe-variable-stats',
         'get-about-info',
+        'get-dataset-content',
         'get-dataset-split',
         'get-ddi-elements',
         'get-ddi-global-attributes',
@@ -39,10 +41,16 @@ test('keeps invoke route surface explicit', () => {
         'get-variable-names',
         'get-variable-xml-fragment',
         'get-xmlcodebook',
+        'insert-row',
         'load-dropped-file',
         'prime-variable-fragments-batch',
+        'remove-dataset-column',
+        'remove-row',
         'set-font-scale',
         'set-variable-order',
+        'sort-rows',
+        'update-dataset-cell',
+        'update-row-name',
         'update-variable-categories',
         'update-variable-doc-state',
         'update-variable-meta',

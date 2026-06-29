@@ -89,6 +89,38 @@ export const createCodebookBackendActions = (deps: CodebookBackendActionsDeps) =
         );
     };
 
+    const getDatasetContent = (backend: any, rowStart: number, rowCount: number, colStart: number, colCount: number) => {
+        return metadataRBackend.getDatasetContent(backend, rowStart, rowCount, colStart, colCount, deps.reloadLoadedDataset);
+    };
+
+    const updateDatasetCell = (backend: any, row: number, column: string, value: string) => {
+        return metadataRBackend.updateDatasetCell(backend, row, column, value, deps.reloadLoadedDataset);
+    };
+
+    const addDatasetColumn = (backend: any, columnName: string, positionOverride: string, targetColumn: string | null) => {
+        return metadataRBackend.addDatasetColumn(backend, columnName, positionOverride, targetColumn, deps.reloadLoadedDataset);
+    };
+
+    const removeDatasetColumn = (backend: any, columnName: string) => {
+        return metadataRBackend.removeDatasetColumn(backend, columnName, deps.reloadLoadedDataset);
+    };
+
+    const insertRow = (backend: any, rowIdx: number, positionOverride: string) => {
+        return metadataRBackend.insertRow(backend, rowIdx, positionOverride, deps.reloadLoadedDataset);
+    };
+
+    const removeRow = (backend: any, rowIdx: number) => {
+        return metadataRBackend.removeRow(backend, rowIdx, deps.reloadLoadedDataset);
+    };
+
+    const updateRowName = (backend: any, rowIdx: number, newName: string) => {
+        return metadataRBackend.updateRowName(backend, rowIdx, newName, deps.reloadLoadedDataset);
+    };
+
+    const sortRows = (backend: any, columnName: string, decreasing: boolean) => {
+        return metadataRBackend.sortRows(backend, columnName, decreasing, deps.reloadLoadedDataset);
+    };
+
     return {
         describeVariable,
         describeVariableStats,
@@ -101,5 +133,13 @@ export const createCodebookBackendActions = (deps: CodebookBackendActionsDeps) =
         updateVariableCategories,
         updateVariableDocState,
         updateVariableMeta,
+        getDatasetContent,
+        updateDatasetCell,
+        addDatasetColumn,
+        removeDatasetColumn,
+        insertRow,
+        removeRow,
+        updateRowName,
+        sortRows,
     };
 };
