@@ -4,10 +4,11 @@ import { i18n } from '../../../i18n';
 import { h } from 'preact';
 import { I18N_BASE } from '../constants';
 import { showDataEditorView, showDatasetView } from '../dataset';
-import { ensureDocLayout } from '../docLayout';
-import { getDocSelectedElementName, isDocTabActive } from '../docTree';
+import { ensureDocLayout, isDocLayoutInitialized } from '../docLayout';
+import { getDocSelectedElementName, isDocTabActive, renderDocTree } from '../docTree';
 import { renderDocMeta } from '../docMeta';
 import { getCurrentStatsVariable, loadVariableDetails } from '../stats';
+import { captureDocScrollRestore, restorePendingDocScroll, getLastDocVarName } from '../docRenderState';
 import {
   getLastRendererDatasetSelectedVariable,
   getRendererDatasetSelectedVariable,
@@ -23,6 +24,7 @@ import {
 } from '../variableCacheState';
 import { updateDocAddButtons } from './toolbar';
 import { createLifecycleOwnerRegistry } from '../lifecycleOwners';
+import { coms } from '../../../modules/coms';
 import type { DatasetTreeUiState, TreeNode, TreeUiSnapshot, VariableMeta } from './tree.types';
 import {
   buildVariableColumns,
@@ -220,6 +222,7 @@ export function mountAriaTree(
   };
 
   const selectDataEditor = () => {
+    captureDocScrollRestore();
     clearDatasetSelection();
     if (clearTreeSelectionDom) clearTreeSelectionDom();
     datasetSelectionKind = 'editor';
@@ -268,6 +271,15 @@ export function mountAriaTree(
           const rowMatch = rows.find((r) => r.dataset.varName === datasetSelectedVariable);
           if (rowMatch) rowMatch.classList.add('is-selected');
         }
+        void loadVariableDetails(datasetSelectedVariable);
+        const prevVarName = getLastDocVarName();
+        const sameVar = !!(datasetSelectedVariable && prevVarName && String(prevVarName) === String(datasetSelectedVariable));
+        if (!sameVar) {
+          coms.emit('docVarChanged');
+        } else {
+          const docTreeRoot = document.getElementById('docTreeArea') as HTMLElement | null;
+          if (docTreeRoot) renderDocTree(docTreeRoot);
+        }
       }
       persistTreeState();
       // Enable bottom segmented button once Variables is selected
@@ -280,6 +292,10 @@ export function mountAriaTree(
       if (isDocTabActive()) {
         ensureDocLayout();
         renderDocMeta(getDocSelectedElementName() || 'var');
+        restorePendingDocScroll();
+      }
+      if (!isDocLayoutInitialized()) {
+        restorePendingDocScroll();
       }
     };
 

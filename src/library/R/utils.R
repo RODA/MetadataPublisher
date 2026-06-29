@@ -430,11 +430,31 @@ env$mp_get_fast_payload <- function(var_names = NULL, force = FALSE) {
         ns_ddi <- asNamespace("DDIwR")
         if (!exists("makeXMLvars", envir = ns_ddi, inherits = FALSE)) return(NULL)
         mk <- get("makeXMLvars", envir = ns_ddi, inherits = FALSE)
+        round_sumstats <- function(xml_str) {
+            m <- gregexpr("<sumStat[^>]*>\\s*-?\\d+\\.\\d+\\s*</sumStat>", xml_str, perl = TRUE)
+            regmatches(xml_str, m) <- lapply(regmatches(xml_str, m), function(matches) {
+                if (length(matches) == 0) return(matches)
+                sapply(matches, function(match) {
+                    val <- gsub("<sumStat[^>]*>\\s*|\\s*</sumStat>", "", match, perl = TRUE)
+                    num <- suppressWarnings(as.numeric(val))
+                    if (!is.na(num)) {
+                        rounded_str <- sprintf("%.3f", num)
+                        rounded_str <- gsub("(?<=\\.\\d)0+$", "", rounded_str, perl = TRUE)
+                        rounded_str <- gsub("\\.0+$", "", rounded_str, perl = TRUE)
+                        tag_start <- regmatches(match, regexpr("<sumStat[^>]*>", match, perl = TRUE))
+                        return(paste0(tag_start, rounded_str, "</sumStat>"))
+                    }
+                    match
+                })
+            })
+            xml_str
+        }
         build_payload <- function(ds_use) {
             out <- mk(data = ds_use, MetadataPublisher = TRUE)
             if (is.null(out) || !is.list(out)) return(NULL)
             var_xml <- as.character(out$xml)
             if (!length(var_xml)) return(NULL)
+            var_xml <- sapply(var_xml, round_sumstats, USE.NAMES = FALSE)
             nm <- names(ds_use)
             n <- min(length(var_xml), length(nm))
             stats <- out$stats
@@ -507,6 +527,10 @@ env$mp_get_fast_payload <- function(var_names = NULL, force = FALSE) {
             list(vars = rows, stats = stats)
         }
         if (!is.null(req_names) && length(req_names) > 1) {
+            tc_all <- try(build_payload(ds[req_names]), silent = TRUE)
+            if (!inherits(tc_all, "try-error") && !is.null(tc_all)) {
+                return(tc_all)
+            }
             payloads <- lapply(req_names, function(nm) build_payload(ds[nm]))
             payloads <- payloads[!vapply(payloads, is.null, logical(1))]
             rows <- unlist(lapply(payloads, function(x) x$vars), recursive = FALSE)
@@ -1668,6 +1692,478 @@ env$get_embedded_dataset_b64 <- function() {
     as.character(tc$value)[1]
 }
 
+env$mp_get_dataset_content <- function(row_start, row_count, col_start, col_count) {
+    if (!exists("dataset", envir = .GlobalEnv)) {
+        return(list(
+            rowStart = 1,
+            rowCount = 0,
+            totalRowCount = 0,
+            colStart = 1,
+            colCount = 0,
+            totalColumnCount = 0,
+            columns = list(),
+            rowNames = list(),
+            rows = list()
+        ))
+    }
+    ds <- get("dataset", envir = .GlobalEnv)
+    if (!(is.list(ds) || is.data.frame(ds))) {
+        return(list(
+            rowStart = 1,
+            rowCount = 0,
+            totalRowCount = 0,
+            colStart = 1,
+            colCount = 0,
+            totalColumnCount = 0,
+            columns = list(),
+            rowNames = list(),
+            rows = list()
+        ))
+    }
+
+    total_rows <- nrow(ds)
+    total_cols <- ncol(ds)
+
+    row_start <- max(1L, min(as.integer(row_start), total_rows))
+    row_count <- max(0L, as.integer(row_count))
+    row_end <- min(total_rows, row_start + row_count - 1L)
+    actual_row_count <- if (total_rows == 0) 0L else max(0L, row_end - row_start + 1L)
+
+    col_start <- max(1L, min(as.integer(col_start), total_cols))
+    col_count <- max(0L, as.integer(col_count))
+    col_end <- min(total_cols, col_start + col_count - 1L)
+    actual_col_count <- if (total_cols == 0) 0L else max(0L, col_end - col_start + 1L)
+
+    col_names <- names(ds)
+    row_names <- rownames(ds)
+    if (is.null(row_names) || length(row_names) == 0) {
+        row_names <- as.character(seq_len(total_rows))
+    }
+
+    selected_cols <- if (actual_col_count > 0) col_names[col_start:col_end] else character(0)
+    selected_rows <- if (actual_row_count > 0) row_names[row_start:row_end] else character(0)
+
+    columns_meta <- list()
+    if (actual_col_count > 0) {
+        columns_meta <- lapply(selected_cols, function(nm) {
+            col_obj <- ds[[nm]]
+            ctype <- DDIwR::checkType(col_obj)
+            dec <- attr(col_obj, "decimals", exact = TRUE)
+            if (is.null(dec) || length(dec) == 0 || is.na(dec)) {
+                if (is.numeric(col_obj)) {
+                    non_na <- col_obj[!is.na(col_obj)]
+                    if (length(non_na) > 0 && any(abs(non_na - round(non_na)) > .Machine$double.eps^0.5, na.rm = TRUE)) {
+                        dec <- 3L
+                    } else {
+                        dec <- 0L
+                    }
+                } else {
+                    dec <- 0L
+                }
+            }
+            list(
+                name = nm,
+                type = ctype,
+                decimals = as.integer(dec)
+            )
+        })
+    }
+
+    rows_data <- list()
+    if (actual_row_count > 0 && actual_col_count > 0) {
+        # Vectorized pre-formatting per column
+        formatted_cols <- lapply(seq_along(selected_cols), function(col_idx) {
+            nm <- selected_cols[col_idx]
+            col_meta <- columns_meta[[col_idx]]
+            col_obj <- ds[[nm]]
+            col_slice <- col_obj[row_start:row_end]
+
+            is_num <- is.numeric(col_obj)
+            dec <- col_meta$decimals
+            is_decl <- inherits(col_obj, "declared")
+
+            na_map <- rep("", actual_row_count)
+            is_miss_vec <- rep(FALSE, actual_row_count)
+            if (is_decl) {
+                missing_index <- attr(col_obj, "na_index", exact = TRUE)
+                if (!is.null(missing_index) && length(missing_index) > 0) {
+                    in_range <- missing_index >= row_start & missing_index <= row_end
+                    in_range[is.na(in_range)] <- FALSE
+                    if (any(in_range)) {
+                        matched_indices <- missing_index[in_range]
+                        matched_names <- names(missing_index)[in_range]
+                        slice_pos <- matched_indices - row_start + 1L
+                        na_map[slice_pos] <- matched_names
+                        is_miss_vec[slice_pos] <- TRUE
+                    }
+                }
+            }
+
+            # Format raw values
+            if (is.factor(col_slice)) {
+                raw_val <- as.character(as.integer(col_slice))
+            } else {
+                raw_val <- as.character(as.vector(col_slice))
+            }
+            raw_val[is.na(col_slice)] <- ""
+            if (is_decl) {
+                raw_val[is_miss_vec] <- na_map[is_miss_vec]
+            }
+
+            # Format display values
+            if (is_num) {
+                disp_val <- sprintf(paste0("%.", as.integer(dec), "f"), as.numeric(col_slice))
+                disp_val[is.na(col_slice)] <- ""
+            } else {
+                disp_val <- as.character(col_slice)
+                disp_val[is.na(col_slice)] <- ""
+            }
+            if (is_decl) {
+                disp_val[is_miss_vec] <- na_map[is_miss_vec]
+            }
+
+            # Missing flag
+            is_missing_vec <- rep(FALSE, actual_row_count)
+            if (is_decl) {
+                empty_checked <- declared::is.empty(col_slice)
+                empty_checked[is.na(empty_checked)] <- FALSE
+                is_missing_vec <- empty_checked
+                is_na_val <- is.na(col_slice)
+                is_missing_vec[is_na_val] <- is_miss_vec[is_na_val]
+            }
+
+            list(
+                display = disp_val,
+                raw = raw_val,
+                declaredMissing = is_missing_vec
+            )
+        })
+
+    }
+
+    list(
+        rowStart = row_start,
+        rowCount = actual_row_count,
+        totalRowCount = total_rows,
+        colStart = col_start,
+        colCount = actual_col_count,
+        totalColumnCount = total_cols,
+        columns = columns_meta,
+        rowNames = selected_rows,
+        columnsData = formatted_cols
+    )
+}
+
+env$mp_update_dataset_cell <- function(row, column, value) {
+    if (!exists("dataset", envir = .GlobalEnv)) {
+        admisc::stopError("No dataset loaded.")
+    }
+    ds <- get("dataset", envir = .GlobalEnv)
+    if (!(is.list(ds) || is.data.frame(ds))) {
+        admisc::stopError("Invalid dataset.")
+    }
+    row_idx <- suppressWarnings(as.integer(row))
+    if (is.na(row_idx) || row_idx < 1 || row_idx > nrow(ds)) {
+        admisc::stopError("Invalid row index.")
+    }
+    col_nm <- as.character(column)[1]
+    if (!col_nm %in% names(ds)) {
+        admisc::stopError("Column not found.")
+    }
+
+    col_obj <- ds[[col_nm]]
+    meta_attrs <- list(
+        label = attr(col_obj, "label", exact = TRUE),
+        labels = attr(col_obj, "labels", exact = TRUE),
+        na_values = attr(col_obj, "na_values", exact = TRUE),
+        na_range = attr(col_obj, "na_range", exact = TRUE),
+        measurement = attr(col_obj, "measurement", exact = TRUE),
+        nature = attr(col_obj, "nature", exact = TRUE),
+        width = attr(col_obj, "width", exact = TRUE),
+        decimals = attr(col_obj, "decimals", exact = TRUE),
+        mp_doc_state = attr(col_obj, "mp_doc_state", exact = TRUE)
+    )
+
+    raw_val <- value
+    if (is.numeric(col_obj)) {
+        if (value == "" || tolower(value) == "na") {
+            raw_val <- NA_real_
+        } else {
+            num_val <- suppressWarnings(as.numeric(value))
+            if (is.na(num_val)) {
+                admisc::stopError("Value must be numeric.")
+            }
+            raw_val <- num_val
+        }
+    } else if (is.integer(col_obj)) {
+        if (value == "" || tolower(value) == "na") {
+            raw_val <- NA_integer_
+        } else {
+            int_val <- suppressWarnings(as.integer(value))
+            if (is.na(int_val)) {
+                admisc::stopError("Value must be an integer.")
+            }
+            raw_val <- int_val
+        }
+    } else if (is.logical(col_obj)) {
+        if (value == "" || tolower(value) == "na") {
+            raw_val <- NA
+        } else {
+            raw_val <- as.logical(value)
+        }
+    } else {
+        if (value == "NA") {
+            raw_val <- NA_character_
+        } else {
+            raw_val <- value
+        }
+    }
+
+    if (inherits(col_obj, "declared")) {
+        missing_index <- attr(col_obj, "na_index", exact = TRUE)
+        if (!is.null(missing_index)) {
+            missing_index <- missing_index[missing_index != row_idx]
+        }
+
+        # Check if the new value matches declared na_values or na_range
+        is_declared_missing <- FALSE
+        na_values <- attr(col_obj, "na_values", exact = TRUE)
+        if (!is.null(na_values) && !is.na(raw_val) && raw_val %in% na_values) {
+            is_declared_missing <- TRUE
+        }
+        na_range <- attr(col_obj, "na_range", exact = TRUE)
+        if (!is.null(na_range) && !is.na(raw_val)) {
+            if (length(na_range) == 2) {
+                if (raw_val >= na_range[1] && raw_val <= na_range[2]) {
+                    is_declared_missing <- TRUE
+                }
+            }
+        }
+
+        if (is_declared_missing) {
+            new_item <- row_idx
+            names(new_item) <- as.character(raw_val)
+            if (is.null(missing_index)) {
+                missing_index <- new_item
+            } else {
+                missing_index <- c(missing_index, new_item)
+            }
+        }
+
+        class(col_obj) <- setdiff(class(col_obj), "declared")
+        col_obj[row_idx] <- raw_val
+        class(col_obj) <- c("declared", class(col_obj))
+
+        if (!is.null(missing_index) && length(missing_index) > 0) {
+            attr(col_obj, "na_index") <- missing_index
+        } else {
+            attr(col_obj, "na_index") <- NULL
+        }
+    } else {
+        col_obj[row_idx] <- raw_val
+    }
+
+    for (nm in names(meta_attrs)) {
+        val <- meta_attrs[[nm]]
+        if (!is.null(val)) {
+            attr(col_obj, nm) <- val
+        }
+    }
+
+    ds[[col_nm]] <- col_obj
+    assign("dataset", ds, envir = .GlobalEnv)
+    mp_clear_fast_cache()
+
+    return(list(ok = TRUE))
+}
+
+env$mp_insert_column <- function(column_name, position_override = "after", target_column = NULL) {
+    if (!exists("dataset", envir = .GlobalEnv)) {
+        admisc::stopError("No dataset loaded.")
+    }
+    ds <- get("dataset", envir = .GlobalEnv)
+    if (!(is.list(ds) || is.data.frame(ds))) {
+        admisc::stopError("Invalid dataset.")
+    }
+
+    base_name <- if (is.null(column_name) || !nzchar(trimws(column_name))) "V1" else trimws(column_name)
+    cand_name <- base_name
+    idx <- 1
+    while (cand_name %in% names(ds)) {
+        cand_name <- paste0(base_name, "_", idx)
+        idx <- idx + 1
+    }
+    column_name <- cand_name
+
+    insert_idx <- ncol(ds) + 1L
+    if (!is.null(target_column) && nzchar(target_column) && target_column %in% names(ds)) {
+        t_idx <- which(names(ds) == target_column)[1]
+        if (position_override == "before") {
+            insert_idx <- t_idx
+        } else {
+            insert_idx <- t_idx + 1L
+        }
+    }
+
+    new_col <- rep(NA_real_, nrow(ds))
+    attr(new_col, "label") <- paste("Variable", column_name)
+    attr(new_col, "measurement") <- "nominal"
+    attr(new_col, "decimals") <- 0L
+
+    ds[[column_name]] <- new_col
+
+    appended_idx <- ncol(ds)
+    if (insert_idx < appended_idx) {
+        before <- if (insert_idx > 1L) seq_len(insert_idx - 1L) else integer(0)
+        after <- seq.int(insert_idx, appended_idx - 1L)
+        order_idx <- c(before, appended_idx, after)
+        ds <- ds[, order_idx, drop = FALSE]
+    }
+
+    assign("dataset", ds, envir = .GlobalEnv)
+    mp_clear_fast_cache()
+
+    return(list(ok = TRUE, name = column_name))
+}
+
+env$mp_remove_column <- function(column_name) {
+    if (!exists("dataset", envir = .GlobalEnv)) {
+        admisc::stopError("No dataset loaded.")
+    }
+    ds <- get("dataset", envir = .GlobalEnv)
+    if (!(is.list(ds) || is.data.frame(ds))) {
+        admisc::stopError("Invalid dataset.")
+    }
+    col_nm <- as.character(column_name)[1]
+    if (!col_nm %in% names(ds)) {
+        admisc::stopError("Column not found.")
+    }
+
+    ds[[col_nm]] <- NULL
+    assign("dataset", ds, envir = .GlobalEnv)
+    mp_clear_fast_cache()
+
+    return(list(ok = TRUE))
+}
+
+env$mp_insert_row <- function(row_idx, position_override = "after") {
+    if (!exists("dataset", envir = .GlobalEnv)) {
+        admisc::stopError("No dataset loaded.")
+    }
+    ds <- get("dataset", envir = .GlobalEnv)
+    if (!(is.list(ds) || is.data.frame(ds))) {
+        admisc::stopError("Invalid dataset.")
+    }
+
+    row_idx <- suppressWarnings(as.integer(row_idx))
+    if (is.na(row_idx) || row_idx < 1 || row_idx > nrow(ds) + 1L) {
+        row_idx <- nrow(ds)
+    }
+
+    insert_idx <- if (position_override == "before") row_idx else row_idx + 1L
+    insert_idx <- max(1L, min(insert_idx, nrow(ds) + 1L))
+
+    new_row <- lapply(ds, function(col) {
+        if (is.character(col)) NA_character_
+        else if (is.integer(col)) NA_integer_
+        else if (is.logical(col)) NA
+        else NA_real_
+    })
+    new_row_df <- as.data.frame(new_row, stringsAsFactors = FALSE)
+    names(new_row_df) <- names(ds)
+
+    row_count <- nrow(ds)
+    before_df <- if (insert_idx > 1L) ds[seq_len(insert_idx - 1L), , drop = FALSE] else ds[0, , drop = FALSE]
+    after_df <- if (insert_idx <= row_count) ds[seq.int(insert_idx, row_count), , drop = FALSE] else ds[0, , drop = FALSE]
+
+    new_ds <- rbind(before_df, new_row_df, after_df)
+    for (nm in names(ds)) {
+        attributes(new_ds[[nm]]) <- attributes(ds[[nm]])
+    }
+    rownames(new_ds) <- NULL
+
+    assign("dataset", new_ds, envir = .GlobalEnv)
+    mp_clear_fast_cache()
+
+    return(list(ok = TRUE))
+}
+
+env$mp_remove_row <- function(row_idx) {
+    if (!exists("dataset", envir = .GlobalEnv)) {
+        admisc::stopError("No dataset loaded.")
+    }
+    ds <- get("dataset", envir = .GlobalEnv)
+    if (!(is.list(ds) || is.data.frame(ds))) {
+        admisc::stopError("Invalid dataset.")
+    }
+
+    row_idx <- suppressWarnings(as.integer(row_idx))
+    if (is.na(row_idx) || row_idx < 1 || row_idx > nrow(ds)) {
+        admisc::stopError("Invalid row index.")
+    }
+
+    new_ds <- ds[-row_idx, , drop = FALSE]
+    for (nm in names(ds)) {
+        attributes(new_ds[[nm]]) <- attributes(ds[[nm]])
+    }
+    rownames(new_ds) <- NULL
+
+    assign("dataset", new_ds, envir = .GlobalEnv)
+    mp_clear_fast_cache()
+
+    return(list(ok = TRUE))
+}
+
+env$mp_sort_rows <- function(column_name, decreasing = FALSE) {
+    if (!exists("dataset", envir = .GlobalEnv)) {
+        admisc::stopError("No dataset loaded.")
+    }
+    ds <- get("dataset", envir = .GlobalEnv)
+    if (!(is.list(ds) || is.data.frame(ds))) {
+        admisc::stopError("Invalid dataset.")
+    }
+
+    col_nm <- as.character(column_name)[1]
+    if (!col_nm %in% names(ds)) {
+        admisc::stopError("Column not found.")
+    }
+
+    ord <- order(ds[[col_nm]], decreasing = isTRUE(decreasing), na.last = TRUE)
+    new_ds <- ds[ord, , drop = FALSE]
+    for (nm in names(ds)) {
+        attributes(new_ds[[nm]]) <- attributes(ds[[nm]])
+    }
+    rownames(new_ds) <- NULL
+
+    assign("dataset", new_ds, envir = .GlobalEnv)
+    mp_clear_fast_cache()
+
+    return(list(ok = TRUE))
+}
+
+env$mp_update_row_name <- function(row_idx, new_name) {
+    if (!exists("dataset", envir = .GlobalEnv)) {
+        admisc::stopError("No dataset loaded.")
+    }
+    ds <- get("dataset", envir = .GlobalEnv)
+    if (!(is.list(ds) || is.data.frame(ds))) {
+        admisc::stopError("Invalid dataset.")
+    }
+    row_idx <- suppressWarnings(as.integer(row_idx))
+    if (is.na(row_idx) || row_idx < 1 || row_idx > nrow(ds)) {
+        admisc::stopError("Invalid row index.")
+    }
+    rn <- rownames(ds)
+    if (is.null(rn) || length(rn) == 0) {
+        rn <- as.character(seq_len(nrow(ds)))
+    }
+    rn[row_idx] <- as.character(new_name)[1]
+    rownames(ds) <- rn
+    assign("dataset", ds, envir = .GlobalEnv)
+    mp_clear_fast_cache()
+    return(list(ok = TRUE))
+}
+
 env$get_dataDscr_payload_batch <- function(var_names_json = NULL) {
     if (!exists("dataset", envir = .GlobalEnv)) {
         return(list(vars = list()))
@@ -1769,6 +2265,40 @@ env$run_metadata_command <- local({
                 json_arg(list(vars = request$items))
             ),
             "get-embedded-dataset-b64" = get_embedded_dataset_b64(),
+            "get-dataset-content" = mp_get_dataset_content(
+                row_start = as.integer(request$rowStart),
+                row_count = as.integer(request$rowCount),
+                col_start = as.integer(request$colStart),
+                col_count = as.integer(request$colCount)
+            ),
+            "update-dataset-cell" = mp_update_dataset_cell(
+                row = as.integer(request$row),
+                column = scalar_string(request$column),
+                value = scalar_string(request$value)
+            ),
+            "add-dataset-column" = mp_insert_column(
+                column_name = scalar_string(request$columnName),
+                position_override = scalar_string(request$positionOverride),
+                target_column = optional_string(request$targetColumn)
+            ),
+            "remove-dataset-column" = mp_remove_column(
+                column_name = scalar_string(request$columnName)
+            ),
+            "insert-row" = mp_insert_row(
+                row_idx = as.integer(request$rowIdx),
+                position_override = scalar_string(request$positionOverride)
+            ),
+            "remove-row" = mp_remove_row(
+                row_idx = as.integer(request$rowIdx)
+            ),
+            "update-row-name" = mp_update_row_name(
+                row_idx = as.integer(request$rowIdx),
+                new_name = scalar_string(request$newName)
+            ),
+            "sort-rows" = mp_sort_rows(
+                column_name = scalar_string(request$columnName),
+                decreasing = isTRUE(request$decreasing)
+            ),
             admisc::stopError(paste("Unknown metadata command kind:", kind))
         )
     }

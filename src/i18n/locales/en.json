@@ -444,5 +444,18 @@
   "codebook.description": "--",
   "codebook.digitalFingerprintValue": "--",
   "codebook.outcome": "--",
-  "codebook.otherQualityStatement": "--"
+  "codebook.otherQualityStatement": "--",
+  "editor.sort_asc": "Sort Ascending",
+  "editor.sort_desc": "Sort Descending",
+  "editor.add_var_before": "Insert Variable Before",
+  "editor.add_var_after": "Insert Variable After",
+  "editor.delete_var": "Delete Variable",
+  "editor.insert_row_above": "Insert Row Above",
+  "editor.insert_row_below": "Insert Row Below",
+  "editor.delete_row": "Delete Row",
+  "editor.edit_cell": "Edit Cell",
+  "editor.add_var_title": "Add New Variable",
+  "editor.add_var_desc": "Enter a unique name for the new variable:",
+  "editor.cancel": "Cancel",
+  "editor.create": "Create"
 }

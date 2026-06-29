@@ -354,4 +354,8 @@ try {
     const varName = typeof name === 'string' ? name : '';
     if (varName) void loadVariableDetails(varName, { statsOnly: true });
   }));
+  owner.onDispose(coms.on('reloadVariableDetails', (name: unknown) => {
+    const varName = typeof name === 'string' ? name : '';
+    if (varName) void loadVariableDetails(varName, { statsOnly: false });
+  }));
 } catch {}

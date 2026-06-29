@@ -4,6 +4,7 @@ import * as Types from './codebook.types';
 import { createLogger } from '../../library/logger';
 import type { VarXmlIndex } from './fragments/varXmlIndex';
 import { codebookStore } from './core/codebook.store';
+export { codebookStore };
 import type { CodebookImportSource } from './core/codebook.store';
 import { buildChildOrder, buildElementIndex, normalizeAttrName } from './core/codebookDdiIndex';
 

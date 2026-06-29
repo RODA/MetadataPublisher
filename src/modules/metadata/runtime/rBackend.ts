@@ -6,6 +6,16 @@ import type { DDIBundle } from '../dditree.types';
 import { normalizeOptionalBoolean } from '../core/optionalBoolean';
 import * as Types from '../codebook.types';
 import {
+    getDatasetContentRequest,
+    updateDatasetCellRequest,
+    addDatasetColumnRequest,
+    removeDatasetColumnRequest,
+    insertRowRequest,
+    removeRowRequest,
+    updateRowNameRequest,
+    sortRowsRequest,
+} from './rCommands';
+import {
     describeVariableRequest,
     describeVariableCommand,
     describeVariableStatsRequest,
@@ -286,23 +296,25 @@ export const listVariableMetadata = async (
     backend: Backend,
     reloadLoadedDataset: LoadedDatasetReloader
 ): Promise<unknown[]> => {
-    const names = await listVariableNames(backend, reloadLoadedDataset);
-    return names.map((name) => ({ name }));
+    return getVariableMetadataBatch(backend, null, reloadLoadedDataset);
 };
 
 export const getVariableMetadataBatch = async (
     backend: Backend,
-    names: string[],
+    names: string[] | null,
     reloadLoadedDataset: LoadedDatasetReloader,
     opts?: { priority?: 'foreground' | 'normal' | 'background' }
 ): Promise<unknown[]> => {
     await ensureMetadataBackendReady(backend);
 
-    const list = Array.isArray(names)
-        ? names.map((x) => String(x ?? '').trim()).filter(Boolean)
-        : [];
+    const isAll = names === null;
+    const list = isAll
+        ? null
+        : (Array.isArray(names)
+            ? names.map((x) => String(x ?? '').trim()).filter(Boolean)
+            : []);
 
-    if (!list.length) return [];
+    if (!isAll && !list?.length) return [];
 
     const payload = await runMetadataCommandOrRecoverLoadedDataset(
         backend,
@@ -470,4 +482,150 @@ export const updateVariableDocState = async (
         const message = err instanceof Error ? err.message : String(err);
         return { ok: false, error: message };
     }
+};
+
+export const getDatasetContent = async (
+    backend: Backend,
+    rowStart: number,
+    rowCount: number,
+    colStart: number,
+    colCount: number,
+    reloadLoadedDataset: LoadedDatasetReloader
+): Promise<any> => {
+    const ready = await ensureBackendReadyNoUi(backend);
+    if (!ready) throw new Error('backend-not-ready');
+
+    const result = await runMetadataCommandOrRecoverLoadedDataset(
+        backend,
+        getDatasetContentRequest(rowStart, rowCount, colStart, colCount),
+        `mp_get_dataset_content(${rowStart}, ${rowCount}, ${colStart}, ${colCount})`,
+        reloadLoadedDataset
+    );
+    return result;
+};
+
+export const updateDatasetCell = async (
+    backend: Backend,
+    row: number,
+    column: string,
+    value: string,
+    reloadLoadedDataset: LoadedDatasetReloader
+): Promise<any> => {
+    const ready = await ensureBackendReadyNoUi(backend);
+    if (!ready) throw new Error('backend-not-ready');
+
+    const result = await runMetadataCommandOrRecoverLoadedDataset(
+        backend,
+        updateDatasetCellRequest(row, column, value),
+        `mp_update_dataset_cell(${row}, "${column}", "${value}")`,
+        reloadLoadedDataset
+    );
+    return result;
+};
+
+export const addDatasetColumn = async (
+    backend: Backend,
+    columnName: string,
+    positionOverride: string,
+    targetColumn: string | null,
+    reloadLoadedDataset: LoadedDatasetReloader
+): Promise<any> => {
+    const ready = await ensureBackendReadyNoUi(backend);
+    if (!ready) throw new Error('backend-not-ready');
+
+    const result = await runMetadataCommandOrRecoverLoadedDataset(
+        backend,
+        addDatasetColumnRequest(columnName, positionOverride, targetColumn),
+        `mp_insert_column("${columnName}", "${positionOverride}", ${targetColumn ? `"${targetColumn}"` : 'NULL'})`,
+        reloadLoadedDataset
+    );
+    return result;
+};
+
+export const removeDatasetColumn = async (
+    backend: Backend,
+    columnName: string,
+    reloadLoadedDataset: LoadedDatasetReloader
+): Promise<any> => {
+    const ready = await ensureBackendReadyNoUi(backend);
+    if (!ready) throw new Error('backend-not-ready');
+
+    const result = await runMetadataCommandOrRecoverLoadedDataset(
+        backend,
+        removeDatasetColumnRequest(columnName),
+        `mp_remove_column("${columnName}")`,
+        reloadLoadedDataset
+    );
+    return result;
+};
+
+export const insertRow = async (
+    backend: Backend,
+    rowIdx: number,
+    positionOverride: string,
+    reloadLoadedDataset: LoadedDatasetReloader
+): Promise<any> => {
+    const ready = await ensureBackendReadyNoUi(backend);
+    if (!ready) throw new Error('backend-not-ready');
+
+    const result = await runMetadataCommandOrRecoverLoadedDataset(
+        backend,
+        insertRowRequest(rowIdx, positionOverride),
+        `mp_insert_row(${rowIdx}, "${positionOverride}")`,
+        reloadLoadedDataset
+    );
+    return result;
+};
+
+export const removeRow = async (
+    backend: Backend,
+    rowIdx: number,
+    reloadLoadedDataset: LoadedDatasetReloader
+): Promise<any> => {
+    const ready = await ensureBackendReadyNoUi(backend);
+    if (!ready) throw new Error('backend-not-ready');
+
+    const result = await runMetadataCommandOrRecoverLoadedDataset(
+        backend,
+        removeRowRequest(rowIdx),
+        `mp_remove_row(${rowIdx})`,
+        reloadLoadedDataset
+    );
+    return result;
+};
+
+export const updateRowName = async (
+    backend: Backend,
+    rowIdx: number,
+    newName: string,
+    reloadLoadedDataset: LoadedDatasetReloader
+): Promise<any> => {
+    const ready = await ensureBackendReadyNoUi(backend);
+    if (!ready) throw new Error('backend-not-ready');
+
+    const result = await runMetadataCommandOrRecoverLoadedDataset(
+        backend,
+        updateRowNameRequest(rowIdx, newName),
+        `mp_update_row_name(${rowIdx}, "${newName}")`,
+        reloadLoadedDataset
+    );
+    return result;
+};
+
+export const sortRows = async (
+    backend: Backend,
+    columnName: string,
+    decreasing: boolean,
+    reloadLoadedDataset: LoadedDatasetReloader
+): Promise<any> => {
+    const ready = await ensureBackendReadyNoUi(backend);
+    if (!ready) throw new Error('backend-not-ready');
+
+    const result = await runMetadataCommandOrRecoverLoadedDataset(
+        backend,
+        sortRowsRequest(columnName, decreasing),
+        `mp_sort_rows("${columnName}", ${decreasing ? 'TRUE' : 'FALSE'})`,
+        reloadLoadedDataset
+    );
+    return result;
 };

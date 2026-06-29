@@ -24,6 +24,7 @@ import {
 import {
   getRendererDatasetSelectedVariable,
   getRendererDatasetSelectionKind,
+  getLastRendererDatasetSelectedVariable,
   setLastRendererDatasetSelectedVariable,
   setRendererDatasetSelectedVariable,
   setRendererDatasetSelectionKind,
@@ -2131,14 +2132,13 @@ export const initTree: InitTree = () => {
         if (owner.signal.aborted || !isDocLayoutInitialized()) return;
         await ensureDdiElementsLoaded();
         if (owner.signal.aborted || requestNonce !== docVariableLoadNonce) return;
-        const varName = getRendererDatasetSelectedVariable();
+        const varName = getRendererDatasetSelectedVariable() || getLastRendererDatasetSelectedVariable();
         const selectionStillCurrent = () => (
           !owner.signal.aborted &&
           requestNonce === docVariableLoadNonce &&
-          getRendererDatasetSelectionKind() === 'variable' &&
-          getRendererDatasetSelectedVariable() === varName
+          (getRendererDatasetSelectedVariable() === varName || getLastRendererDatasetSelectedVariable() === varName)
         );
-        const key = getRendererDatasetSelectionKind() === 'variable' && varName ? String(varName) : '__default__';
+        const key = varName ? String(varName) : '__default__';
         const prevVarName = getLastDocVarName() as string | undefined;
         const sameVar = !!(varName && prevVarName && String(prevVarName) === String(varName));
         // Preserve scroll only when refreshing the same variable (e.g. after edits).
@@ -2148,7 +2148,7 @@ export const initTree: InitTree = () => {
           clearPendingDocScrollRestore();
         }
 
-        if (getRendererDatasetSelectionKind() === 'variable' && varName) {
+        if (varName) {
           try {
             const res = await invokeTypedMain(IpcInvoke.variableXmlFragment, String(varName));
             if (!selectionStillCurrent()) return;
@@ -2164,7 +2164,7 @@ export const initTree: InitTree = () => {
 
         setLastDocVar(
           key,
-          (getRendererDatasetSelectionKind() === 'variable' && varName) ? String(varName) : undefined
+          varName ? String(varName) : undefined
         );
 
         // When switching to a different variable, default selection in the documentation tree to "var".

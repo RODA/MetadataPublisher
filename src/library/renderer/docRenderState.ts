@@ -7,6 +7,25 @@ let pendingMetaLeafScroll: number | null = null;
 let lastDocVarKey: string | undefined;
 let lastDocVarName: string | undefined;
 
+const scrollMemory = new Map<string, { top: number; left: number }>();
+let isRestoringScroll = false;
+
+if (typeof window !== 'undefined') {
+  window.addEventListener('scroll', (event) => {
+    // Ignore scroll events while restoration is pending or active.
+    if (pendingDocScrollRestore !== null || isRestoringScroll) return;
+
+    const target = event.target as HTMLElement;
+    if (target && target.id) {
+      const top = target.scrollTop;
+      const left = target.scrollLeft;
+      if (target.offsetHeight > 0) {
+        scrollMemory.set(target.id, { top, left });
+      }
+    }
+  }, true);
+}
+
 export const getPendingDocScrollRestore = () => pendingDocScrollRestore;
 
 export const setPendingDocScrollRestore = (value: DocScrollRestore | null) => {
@@ -15,15 +34,32 @@ export const setPendingDocScrollRestore = (value: DocScrollRestore | null) => {
 
 export const captureDocScrollRestore = () => {
   try {
-    const topEl = document.getElementById('docMetaTop') as HTMLElement | null;
-    const descEl = document.getElementById('docMetaDesc') as HTMLElement | null;
-    const rightEl = document.getElementById('docMetaBottomRight') as HTMLElement | null;
-    const treeEl = document.getElementById('docTreeArea') as HTMLElement | null;
+    if (pendingDocScrollRestore) return;
+    const ids = ['docMetaTop', 'docMetaDesc', 'docMetaBottomRight', 'docTreeArea', 'varsTableBody'];
+    let treeVal = 0;
+    let topVal = 0;
+    let descVal = 0;
+    let rightVal = 0;
+
+    ids.forEach((id) => {
+      const el = document.getElementById(id);
+      if (el && el.offsetHeight > 0) {
+        scrollMemory.set(id, { top: el.scrollTop, left: el.scrollLeft });
+      }
+      const saved = scrollMemory.get(id);
+      if (saved) {
+        if (id === 'docTreeArea') treeVal = saved.top;
+        if (id === 'docMetaTop') topVal = saved.top;
+        if (id === 'docMetaDesc') descVal = saved.top;
+        if (id === 'docMetaBottomRight') rightVal = saved.top;
+      }
+    });
+
     pendingDocScrollRestore = {
-      top: topEl?.scrollTop ?? 0,
-      desc: descEl?.scrollTop ?? 0,
-      right: rightEl?.scrollTop ?? 0,
-      tree: treeEl?.scrollTop ?? 0,
+      top: topVal,
+      desc: descVal,
+      right: rightVal,
+      tree: treeVal
     };
   } catch {
     pendingDocScrollRestore = null;
@@ -35,20 +71,51 @@ export const clearPendingDocScrollRestore = () => {
 };
 
 export const restorePendingDocScroll = () => {
-  const pending = pendingDocScrollRestore;
-  if (!pending) return;
+  if (!pendingDocScrollRestore) return;
+
+  const docTreeEl = document.getElementById('docTreeArea');
+  const varsTableEl = document.getElementById('varsTableBody');
+  const docTreeVisible = docTreeEl && docTreeEl.offsetHeight > 0;
+  const varsTableVisible = varsTableEl && varsTableEl.offsetHeight > 0;
+  if (!docTreeVisible && !varsTableVisible) {
+    // Both are hidden, meaning we are in the Data Editor. Do not clear the pending restore.
+    return;
+  }
+
+  isRestoringScroll = true;
+
   const restore = () => {
-    try {
-      const topEl = document.getElementById('docMetaTop') as HTMLElement | null;
-      const descEl = document.getElementById('docMetaDesc') as HTMLElement | null;
-      const rightEl = document.getElementById('docMetaBottomRight') as HTMLElement | null;
-      const treeEl = document.getElementById('docTreeArea') as HTMLElement | null;
-      if (topEl) topEl.scrollTop = pending.top;
-      if (descEl) descEl.scrollTop = pending.desc;
-      if (rightEl) rightEl.scrollTop = pending.right;
-      if (treeEl) treeEl.scrollTop = pending.tree;
-    } catch {}
-    pendingDocScrollRestore = null;
+    let retries = 0;
+    const maxRetries = 15;
+
+    const attemptRestore = () => {
+      try {
+        let allRestored = true;
+        scrollMemory.forEach((value, id) => {
+          const el = document.getElementById(id);
+          if (el && el.offsetHeight > 0) {
+            el.scrollTop = value.top;
+            el.scrollLeft = value.left;
+            // If the element has not yet reached the target scroll position, retry.
+            if (el.scrollTop < value.top) {
+              allRestored = false;
+            }
+          }
+        });
+
+        if (!allRestored && retries < maxRetries) {
+          retries += 1;
+          requestAnimationFrame(attemptRestore);
+          return;
+        }
+      } catch {}
+      pendingDocScrollRestore = null;
+      setTimeout(() => {
+        isRestoringScroll = false;
+      }, 200);
+    };
+
+    attemptRestore();
   };
   requestAnimationFrame(() => requestAnimationFrame(() => restore()));
 };

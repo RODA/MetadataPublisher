@@ -22,6 +22,7 @@ import { registerVariableFragmentReadIpc } from './variableFragmentReadIpc';
 import { registerVariableMetadataIpc } from './variableMetadataIpc';
 import { registerVariableUpdateIpc } from './variableUpdateIpc';
 import { registerVariableXmlCommandIpc } from './variableXmlCommandIpc';
+import { registerDatasetEditorIpc } from './datasetEditorIpc';
 
 type SafeSend = (win: BrowserWindow | null, channel: string, ...args: any[]) => void;
 
@@ -122,6 +123,12 @@ export const registerMainProcessIpc = (options: RegisterMainProcessIpcOptions): 
             readVarXmlFragmentFast,
         });
         registerVariableXmlCommandIpc({
+            ensureVarFragmentFromBackend,
+            getBackend: options.getBackend,
+            ipcMain: options.ipcMain,
+            readVarXmlFragmentFast,
+        });
+        registerDatasetEditorIpc({
             ensureVarFragmentFromBackend,
             getBackend: options.getBackend,
             ipcMain: options.ipcMain,

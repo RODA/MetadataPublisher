@@ -26,6 +26,7 @@ const scheduleInitialUI = (owner: LifecycleOwner) => {
         renderer.initSplitter();
         renderer.initTree();
         renderer.initDatasetSplitters();
+        renderer.initDataEditor();
     };
 
     const ric = (window as any).requestIdleCallback as (

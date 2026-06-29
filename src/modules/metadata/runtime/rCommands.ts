@@ -49,7 +49,7 @@ export type MetadataRCommand =
     }
     | {
         kind: 'get-variable-metadata-batch';
-        variableNames: VariableName[];
+        variableNames: VariableName[] | null;
     }
     | {
         kind: 'get-variable-metadata-one';
@@ -86,6 +86,48 @@ export type MetadataRCommand =
     }
     | {
         kind: 'get-embedded-dataset-b64';
+    }
+    | {
+        kind: 'get-dataset-content';
+        rowStart: number;
+        rowCount: number;
+        colStart: number;
+        colCount: number;
+    }
+    | {
+        kind: 'update-dataset-cell';
+        row: number;
+        column: string;
+        value: string;
+    }
+    | {
+        kind: 'add-dataset-column';
+        columnName: string;
+        positionOverride: string;
+        targetColumn?: string | null;
+    }
+    | {
+        kind: 'remove-dataset-column';
+        columnName: string;
+    }
+    | {
+        kind: 'insert-row';
+        rowIdx: number;
+        positionOverride: string;
+    }
+    | {
+        kind: 'remove-row';
+        rowIdx: number;
+    }
+    | {
+        kind: 'update-row-name';
+        rowIdx: number;
+        newName: string;
+    }
+    | {
+        kind: 'sort-rows';
+        columnName: string;
+        decreasing: boolean;
     };
 
 const rString = (value: string): string => {
@@ -159,6 +201,30 @@ export const serializeMetadataRCommand = (request: MetadataRCommand): string => 
 
         case 'get-embedded-dataset-b64':
             return 'get_embedded_dataset_b64()';
+
+        case 'get-dataset-content':
+            return `mp_get_dataset_content(${request.rowStart}, ${request.rowCount}, ${request.colStart}, ${request.colCount})`;
+
+        case 'update-dataset-cell':
+            return `mp_update_dataset_cell(${request.row}, ${rString(request.column)}, ${rString(request.value)})`;
+
+        case 'add-dataset-column':
+            return `mp_insert_column(${rString(request.columnName)}, ${rString(request.positionOverride)}, ${rNullableString(request.targetColumn)})`;
+
+        case 'remove-dataset-column':
+            return `mp_remove_column(${rString(request.columnName)})`;
+
+        case 'insert-row':
+            return `mp_insert_row(${request.rowIdx}, ${rString(request.positionOverride)})`;
+
+        case 'remove-row':
+            return `mp_remove_row(${request.rowIdx})`;
+
+        case 'update-row-name':
+            return `mp_update_row_name(${request.rowIdx}, ${rString(request.newName)})`;
+
+        case 'sort-rows':
+            return `mp_sort_rows(${rString(request.columnName)}, ${request.decreasing ? "TRUE" : "FALSE"})`;
 
         default: {
             const unreachable: never = request;
@@ -269,14 +335,14 @@ export const listVariableNamesRequest = (): MetadataRCommand => {
     return { kind: 'list-variable-names' };
 };
 
-export const getVariableMetadataBatchCommand = (variableNames: string[]): string => {
+export const getVariableMetadataBatchCommand = (variableNames: string[] | null): string => {
     return serializeMetadataRCommand({
         kind: 'get-variable-metadata-batch',
         variableNames
     });
 };
 
-export const getVariableMetadataBatchRequest = (variableNames: string[]): MetadataRCommand => {
+export const getVariableMetadataBatchRequest = (variableNames: string[] | null): MetadataRCommand => {
     return {
         kind: 'get-variable-metadata-batch',
         variableNames
@@ -432,3 +498,53 @@ export const getEmbeddedDatasetB64Command = (): string => {
 export const getEmbeddedDatasetB64Request = (): MetadataRCommand => {
     return { kind: 'get-embedded-dataset-b64' };
 };
+
+export const getDatasetContentRequest = (rowStart: number, rowCount: number, colStart: number, colCount: number): MetadataRCommand => ({
+    kind: 'get-dataset-content',
+    rowStart,
+    rowCount,
+    colStart,
+    colCount,
+});
+
+export const updateDatasetCellRequest = (row: number, column: string, value: string): MetadataRCommand => ({
+    kind: 'update-dataset-cell',
+    row,
+    column,
+    value,
+});
+
+export const addDatasetColumnRequest = (columnName: string, positionOverride: string, targetColumn?: string | null): MetadataRCommand => ({
+    kind: 'add-dataset-column',
+    columnName,
+    positionOverride,
+    targetColumn,
+});
+
+export const removeDatasetColumnRequest = (columnName: string): MetadataRCommand => ({
+    kind: 'remove-dataset-column',
+    columnName,
+});
+
+export const insertRowRequest = (rowIdx: number, positionOverride: string): MetadataRCommand => ({
+    kind: 'insert-row',
+    rowIdx,
+    positionOverride,
+});
+
+export const removeRowRequest = (rowIdx: number): MetadataRCommand => ({
+    kind: 'remove-row',
+    rowIdx,
+});
+
+export const updateRowNameRequest = (rowIdx: number, newName: string): MetadataRCommand => ({
+    kind: 'update-row-name',
+    rowIdx,
+    newName,
+});
+
+export const sortRowsRequest = (columnName: string, decreasing: boolean): MetadataRCommand => ({
+    kind: 'sort-rows',
+    columnName,
+    decreasing,
+});
