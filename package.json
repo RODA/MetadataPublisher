@@ -133,7 +133,7 @@
     "typescript": "^5.9.3"
   },
   "dependencies": {
-    "pako": "^2.1.0",
+    "pako": "^3.0.0",
     "preact": "^10.29.2",
     "sortablejs": "^1.15.6",
     "tippy.js": "^6.3.7",
