@@ -5,6 +5,13 @@
   "main": "dist/main.js",
   "scripts": {
     "build": "tsc && node scripts/build-renderer.js",
+    "build:portal": "npm run build:web",
+    "build:web": "tsc && node scripts/build-portal.js",
+    "dev:web": "node scripts/serve-web.js --replace-port",
+    "serve": "npm run dev:web",
+    "serve:portal": "npm run dev:web",
+    "serve:web": "node scripts/serve-web.js --no-build --replace-port",
+    "smoke:web-load-sav": "node scripts/smoke-web-load-sav.js",
     "watch": "tsc -w",
     "test": "npm run test:unit",
     "test:unit": "npm run build && node --test tests/*.test.js",
@@ -14,6 +21,7 @@
     "lint": "eslint ./src",
     "prepare:r-portable": "node scripts/prepare-r-portable.js",
     "start": "npm run build && cross-env NODE_ENV=development electron .",
+    "start:electron": "npm start",
     "start:clean": "env -u ELECTRON_RUN_AS_NODE npm start",
     "i18n:check": "node scripts/i18n-check.js",
     "architecture:report": "node scripts/architecture-boundary-report.js",
@@ -23,8 +31,8 @@
     "smoke:picker-lifecycle": "npm run build && electron scripts/smoke-picker-lifecycle.js /Users/dusadrian/_ESS9RO_v2.xml",
     "smoke:packaged-security": "node scripts/smoke-packaged-security.js",
     "predist": "cross-env NODE_ENV=production node scripts/check-env.js",
-    "dist": "node scripts/dist-dispatch.js",
-    "dist:nosign": "cross-env MP_SKIP_CODESIGN=true node scripts/dist-dispatch.js",
+    "dist": "cross-env MP_SKIP_CODESIGN=true node scripts/dist-dispatch.js",
+    "dist:sign": "node scripts/dist-dispatch.js",
     "dist:publish": "npm run build && electron-builder --publish onTagOrDraft",
     "submit": "node scripts/macos-notarization.js submit",
     "history": "node scripts/macos-notarization.js history",
@@ -133,6 +141,7 @@
     "electron-builder": "^26.4.0",
     "esbuild": "^0.27.2",
     "eslint": "^9.39.2",
+    "path-browserify": "^1.0.1",
     "typescript": "^5.9.3"
   },
   "dependencies": {
@@ -141,6 +150,7 @@
     "sortablejs": "^1.15.6",
     "tippy.js": "^6.3.7",
     "uuid": "^13.0.0",
+    "webr": "^0.6.0",
     "ws": "^8.18.3"
   }
 }

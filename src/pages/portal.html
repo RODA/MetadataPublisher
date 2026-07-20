@@ -1,0 +1,138 @@
+<!doctype html>
+<!-- Static shell for the web portal metadata editor renderer powered by WebR. -->
+
+<html>
+  <head>
+    <meta charset="utf-8" />
+    <meta
+      http-equiv="Content-Security-Policy"
+      content="default-src 'self' https://webr.r-wasm.org https://repo.r-wasm.org; connect-src 'self' https://webr.r-wasm.org https://repo.r-wasm.org https://cdn.jsdelivr.net; style-src 'self' 'unsafe-inline'; img-src 'self' data:; worker-src 'self' blob:; script-src 'self' 'unsafe-eval' 'unsafe-inline' blob: https://webr.r-wasm.org;"
+    />
+    <title>MetadataPublisher Web Portal</title>
+    <link rel="stylesheet" href="../css/global.css" />
+    <link rel="stylesheet" href="../css/margins.css" />
+    <link rel="stylesheet" href="../css/custom.css" />
+    <link rel="stylesheet" href="../css/main.css" />
+    <link rel="stylesheet" href="../css/tree.css" />
+    <script defer src="../../dist/portal/portalApp.js"></script>
+  </head>
+  <body class="stop-scrolling">
+    <div class="loader" id="loader">Initializing WebR...</div>
+    <div class="cover" id="cover"></div>
+    <nav id="metadata-publisher-web-menu" class="web-menubar" aria-label="Application menu">
+      <div class="web-menu-root" data-menu-root>
+        <button type="button" class="web-menu-button" aria-haspopup="menu" aria-expanded="false">File</button>
+        <div class="web-menu-popup" role="menu">
+          <button type="button" class="web-menu-item" role="menuitem" id="metadata-publisher-browser-new">
+            <span>New</span>
+            <span class="web-menu-shortcut">Ctrl+N</span>
+          </button>
+          <button type="button" class="web-menu-item" role="menuitem" id="metadata-publisher-browser-close">
+            <span>Close</span>
+            <span class="web-menu-shortcut">Ctrl+W</span>
+          </button>
+          <button type="button" class="web-menu-item" role="menuitem" id="metadata-publisher-browser-load">
+            <span>Load ...</span>
+            <span class="web-menu-shortcut">Ctrl+L</span>
+          </button>
+          <div class="web-menu-separator" role="separator"></div>
+          <button type="button" class="web-menu-item" role="menuitem" id="metadata-publisher-browser-save">
+            <span>Save</span>
+            <span class="web-menu-shortcut">Ctrl+S</span>
+          </button>
+          <button type="button" class="web-menu-item" role="menuitem" id="metadata-publisher-browser-save-as">
+            <span>Save as ...</span>
+            <span class="web-menu-shortcut">Ctrl+Shift+S</span>
+          </button>
+        </div>
+      </div>
+
+      <div class="web-menu-root" data-menu-root>
+        <button type="button" class="web-menu-button" aria-haspopup="menu" aria-expanded="false">Edit</button>
+        <div class="web-menu-popup" role="menu">
+          <button type="button" class="web-menu-item" role="menuitem" data-browser-edit-command="undo">Undo</button>
+          <button type="button" class="web-menu-item" role="menuitem" data-browser-edit-command="redo">Redo</button>
+          <div class="web-menu-separator" role="separator"></div>
+          <button type="button" class="web-menu-item" role="menuitem" data-browser-edit-command="cut">Cut</button>
+          <button type="button" class="web-menu-item" role="menuitem" data-browser-edit-command="copy">Copy</button>
+          <button type="button" class="web-menu-item" role="menuitem" data-browser-edit-command="paste">Paste</button>
+          <button type="button" class="web-menu-item" role="menuitem" data-browser-edit-command="selectAll">Select All</button>
+        </div>
+      </div>
+
+      <div class="web-menu-root" data-menu-root>
+        <button type="button" class="web-menu-button" aria-haspopup="menu" aria-expanded="false">Language</button>
+        <div class="web-menu-popup" role="menu">
+          <button type="button" class="web-menu-item" role="menuitemradio" data-portal-language="en">English</button>
+          <button type="button" class="web-menu-item" role="menuitemradio" data-portal-language="fr">Français</button>
+          <button type="button" class="web-menu-item" role="menuitemradio" data-portal-language="ro">Română</button>
+          <button type="button" class="web-menu-item" role="menuitemradio" data-portal-language="de">Deutsch</button>
+        </div>
+      </div>
+
+      <div class="web-menu-root" data-menu-root>
+        <button type="button" class="web-menu-button" aria-haspopup="menu" aria-expanded="false">Settings</button>
+        <div class="web-menu-popup" role="menu">
+          <div class="web-menu-label">Tree labels</div>
+          <button type="button" class="web-menu-item" role="menuitemradio" data-portal-tree-label="name">Names</button>
+          <button type="button" class="web-menu-item" role="menuitemradio" data-portal-tree-label="title">Titles</button>
+          <button type="button" class="web-menu-item" role="menuitemradio" data-portal-tree-label="both">Names and titles</button>
+        </div>
+      </div>
+
+      <div class="web-menu-root" data-menu-root>
+        <button type="button" class="web-menu-button" aria-haspopup="menu" aria-expanded="false">Help</button>
+        <div class="web-menu-popup" role="menu">
+          <button type="button" class="web-menu-item" role="menuitem" id="metadata-publisher-browser-about">About Metadata Publisher</button>
+        </div>
+      </div>
+      <input
+        type="file"
+        id="metadata-publisher-browser-file-input"
+        accept=".xml,.sav,.por,.dta,.rds,.sas7bdat,.xls,.xlsx"
+        hidden
+      />
+    </nav>
+    <div class="app">
+      <div class="toolbar" id="toolbar" role="toolbar" aria-label="App Toolbar"></div>
+      <div class="content">
+      <div class="tree-area">
+        <div class="tree-wrapper" aria-label="DDI tree"></div>
+      </div>
+      <div class="splitter" id="splitter" role="separator" aria-orientation="vertical" aria-label="Resize panels" tabindex="0"></div>
+      <div class="metadata-area">
+        <div class="drop-area" id="dropArea" aria-label="Drop Area">
+          <div class="metadata-drop-hint" id="metadataDropHint">
+            <h2 data-i18n="page.main.drop.title"></h2>
+            <p data-i18n="page.main.drop.body"></p>
+            <p class="metadata-drop-formats" data-i18n="page.main.drop.formats"></p>
+          </div>
+          <div class="metadata-pulse" aria-hidden="true">
+            <span class="circle"></span>
+            <span class="circle"></span>
+            <span class="circle"></span>
+            <span class="circle"></span>
+            <div class="pulse-icon"></div>
+          </div>
+        </div>
+        <div class="meta-content" id="metaContent"></div>
+      </div>
+      <div class="dataset-container" id="datasetContainer">
+        <div class="dataset-area" id="datasetArea" aria-label="Dataset Area">
+          <div class="ds-top-row">
+            <div class="variable-area" id="variableArea"></div>
+            <div class="ds-splitter-v splitter" id="dsSplitterTopV" role="separator" aria-orientation="vertical" tabindex="0"></div>
+            <div class="labels-area" id="labelsArea"></div>
+          </div>
+          <div class="ds-splitter-h splitter" id="dsSplitterH" role="separator" aria-orientation="horizontal" tabindex="0"></div>
+          <div class="ds-bottom-row">
+            <div class="doc-area" id="docArea" role="tabpanel" aria-label="Documentation pane"></div>
+            <div class="stats-area" id="statsArea" role="tabpanel" aria-label="Statistics pane"></div>
+          </div>
+        </div>
+      </div>
+      <div class="data-editor-area" id="dataEditorArea" aria-label="Data Editor Area"></div>
+      </div>
+    </div>
+  </body>
+</html>
