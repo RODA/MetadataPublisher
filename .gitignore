@@ -37,3 +37,7 @@ node_modules
 dist
 **/R_Portable/
 **/R-runtime/
+
+# Local WebR package-library VFS bundles copied from DialogForge products.
+**/library/R/library.data.gz
+**/library/R/library.js.metadata

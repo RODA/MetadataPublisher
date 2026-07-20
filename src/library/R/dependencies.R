@@ -6,7 +6,17 @@ packages <- c(
     "admisc",
     "declared",
     "digest",
-    "xml2"
+    "xml2",
+    "readxl",
+    "tibble",
+    "pillar",
+    "vctrs",
+    "lifecycle",
+    "cli",
+    "glue",
+    "magrittr",
+    "pkgconfig",
+    "utf8"
 )
 
 missing <- vapply(
