@@ -22,6 +22,7 @@ import {
 import { createLogger } from '../../../library/logger';
 import { parseCodebookXmlJs, parseCodebookXmlJsFromStream } from './xmlLoad';
 import type { ParsedCodebookXml, ParseCodebookXmlOptions } from './xmlLoad';
+import { discoverDocumentLanguagesFromTree } from '../language/multilingualLabels';
 import { createBase64DecodeStream } from './base64Streams';
 import {
     createMinimalCodebookRoot,
@@ -209,6 +210,7 @@ export const loadCodebookResultWithDeps = async (
         }
 
         let parsedFromJs: JsonValue | null = null;
+        let documentLanguages: string[] = [];
         try {
             await metadataRBackend.runMetadataCommandOrThrowNoUi(
                 backend,
@@ -237,6 +239,7 @@ export const loadCodebookResultWithDeps = async (
                 return loadFailure('xml-load-failed', error);
             }
             parsedFromJs = parsed.tree;
+            documentLanguages = parsed.languages;
             logTiming(deps, 'loadCodebook:parseCodebookXmlJs', { ms: tnow() - jsParseStart, ok: !!parsedFromJs });
             if (!parsedFromJs) return loadFailure('invalid-codebook', 'The XML did not contain a valid codeBook root.');
         } else {
@@ -303,6 +306,9 @@ export const loadCodebookResultWithDeps = async (
         return {
             ok: true,
             codebook: normalized as JsonValue,
+            documentLanguages: documentLanguages.length
+                ? documentLanguages
+                : discoverDocumentLanguagesFromTree(normalized as any),
         };
     } catch (err) {
         logTiming(deps, 'loadCodebook:failed', {
@@ -367,6 +373,7 @@ export const loadCodebookXmlStreamResultWithDeps = async (
             return loadFailure('xml-load-failed', error);
         }
         const parsedFromJs = parsed.tree;
+        const documentLanguages = parsed.languages;
         logTiming(deps, 'loadCodebookXmlStream:parseCodebookXmlJs', {
             ms: tnow() - jsParseStart,
             ok: !!parsedFromJs,
@@ -382,6 +389,9 @@ export const loadCodebookXmlStreamResultWithDeps = async (
         return {
             ok: true,
             codebook: parsedFromJs as JsonValue,
+            documentLanguages: documentLanguages.length
+                ? documentLanguages
+                : discoverDocumentLanguagesFromTree(parsedFromJs as any),
         };
     } catch (err) {
         logTiming(deps, 'loadCodebookXmlStream:failed', {

@@ -2,10 +2,20 @@
 
 import { BrowserWindow } from 'electron';
 import { createLogger } from '../../library/logger';
+import * as cdb from '../../modules/metadata/codebook';
 
 const logger = createLogger('host:codebook-view');
 
 export type CodebookHostWindow = BrowserWindow;
+
+export const cloneCodebookForRenderer = <T>(codebook: T): T => {
+    if (codebook === null || codebook === undefined) return codebook;
+    try {
+        return JSON.parse(JSON.stringify(codebook)) as T;
+    } catch {
+        return codebook;
+    }
+};
 
 export const getLiveMainWindow = (
     getMainWindow: () => BrowserWindow | null
@@ -29,11 +39,24 @@ export const broadcastMonolangValue = (monolang: boolean) => {
     }
 };
 
-export const broadcastLoadedCodebook = (codebook: unknown) => {
+export const broadcastDocumentLanguageState = (state = cdb.getDocumentLanguageState()) => {
     try {
         BrowserWindow.getAllWindows().forEach((win) => {
             if (!win.isDestroyed()) {
-                win.webContents.send('xmlcodebook', codebook);
+                win.webContents.send('documentLanguageChanged', state);
+            }
+        });
+    } catch (error) {
+        logger.warn('failed to broadcast document language state', { error });
+    }
+};
+
+export const broadcastLoadedCodebook = (codebook: unknown) => {
+    try {
+        const payload = cloneCodebookForRenderer(codebook);
+        BrowserWindow.getAllWindows().forEach((win) => {
+            if (!win.isDestroyed()) {
+                win.webContents.send('xmlcodebook', payload);
             }
         });
     } catch (error) {

@@ -16,6 +16,29 @@ import {
     VAR_CHILD_RANK,
 } from './codebookVarXmlHelpers';
 
+const translatedLabelInsertIndex = (
+    children: AnyNode[],
+    language: string,
+    languages: string[] | undefined,
+    minimumIndex: number,
+): number => {
+    const ordered = Array.isArray(languages) ? languages.map((value) => String(value).toLowerCase()) : [];
+    const targetRank = ordered.indexOf(language.toLowerCase());
+    if (targetRank >= 0) {
+        for (let index = 0; index < children.length; index += 1) {
+            const child = children[index];
+            if (String(child?.name) !== 'labl') continue;
+            const childLanguage = String(child.attributes?.['xml:lang'] ?? '').trim().toLowerCase();
+            const rank = ordered.indexOf(childLanguage);
+            if (rank > targetRank) return Math.max(minimumIndex, index);
+        }
+    }
+    const lastLabelIndex = children.reduce((last, child, index) => (
+        String(child?.name) === 'labl' ? index : last
+    ), -1);
+    return Math.max(minimumIndex, lastLabelIndex + 1);
+};
+
 export const normalizeVarXmlFragmentJs = (xml: string): string => {
     const root = parseXmlToTree(String(xml || ''));
     if (!root || String(root.name) !== 'var') return String(xml || '');
@@ -25,7 +48,8 @@ export const normalizeVarXmlFragmentJs = (xml: string): string => {
 
 export const applyVariableMetaPatchToVarXmlJs = (
     xml: string,
-    patch: Record<string, unknown>
+    patch: Record<string, unknown>,
+    options: { language?: string | null; languages?: string[] } = {},
 ): { ok: boolean; xml?: string; error?: string } => {
     const root = parseXmlToTree(String(xml || ''));
     if (!root || String(root.name) !== 'var') return { ok: false, error: 'Failed to parse var XML.' };
@@ -43,7 +67,19 @@ export const applyVariableMetaPatchToVarXmlJs = (
 
     // var/labl
     if (Object.prototype.hasOwnProperty.call(p, 'label')) {
-        const labl = getOrCreateFirstChildByName(root, 'labl');
+        const language = String(options.language || '').trim();
+        let labl = (Array.isArray(root.children) ? root.children : []).find((child) => {
+            if (String(child?.name) !== 'labl') return false;
+            const childLanguage = String(child.attributes?.['xml:lang'] ?? '').trim();
+            return language ? childLanguage.toLowerCase() === language.toLowerCase() : !childLanguage;
+        });
+        if (!labl) {
+            labl = { name: 'labl', value: '' };
+            if (language) labl.attributes = { 'xml:lang': language };
+            if (!Array.isArray(root.children)) root.children = [];
+            const insertAt = translatedLabelInsertIndex(root.children, language, options.languages, 0);
+            root.children.splice(insertAt, 0, labl);
+        }
         labl.value = String(p.label ?? '');
     }
 
@@ -121,7 +157,8 @@ export const applyVariableMetaPatchToVarXmlJs = (
 
 export const applyVariableCategoriesPatchToVarXmlJs = (
     xml: string,
-    payload: Record<string, unknown>
+    payload: Record<string, unknown>,
+    options: { language?: string | null; languages?: string[] } = {},
 ): { ok: boolean; xml?: string; error?: string } => {
     const root = parseXmlToTree(String(xml || ''));
     if (!root || String(root.name) !== 'var') return { ok: false, error: 'Failed to parse var XML.' };
@@ -174,14 +211,26 @@ export const applyVariableCategoriesPatchToVarXmlJs = (
     const ensureDefaultLabl = (catgry: AnyNode, text: string) => {
         if (!Array.isArray(catgry.children)) catgry.children = [];
         const labls = catgry.children.filter((child) => String(child?.name) === 'labl');
+        const language = String(options.language || '').trim();
         let target: AnyNode | null = null;
         for (const labl of labls) {
             const lang = String(labl.attributes?.['xml:lang'] ?? '').trim();
-            if (!lang) { target = labl; break; }
+            if (language ? lang.toLowerCase() === language.toLowerCase() : !lang) { target = labl; break; }
         }
         if (!target) {
-            target = { name: 'labl', value: String(text ?? '') };
-            catgry.children.push(target);
+            target = {
+                name: 'labl',
+                value: String(text ?? ''),
+                ...(language ? { attributes: { 'xml:lang': language } } : {}),
+            };
+            const catValueIndex = catgry.children.findIndex((child) => String(child?.name) === 'catValu');
+            const insertAt = translatedLabelInsertIndex(
+                catgry.children,
+                language,
+                options.languages,
+                catValueIndex + 1,
+            );
+            catgry.children.splice(insertAt, 0, target);
         } else {
             target.value = String(text ?? '');
         }

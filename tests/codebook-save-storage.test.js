@@ -217,3 +217,26 @@ test('saveDdiXmlDocumentToStorage refuses to save without a loaded codebook', as
         error: 'No codebook loaded.',
     });
 });
+
+test('saveDdiXmlDocumentToStorage blocks export when multilingual validation fails', async () => {
+    let exported = false;
+    let saved = false;
+    const res = await saveDdiXmlDocumentToStorage({
+        suggestedName: 'study.xml',
+        storage: {
+            saveStreamFile: async () => { saved = true; return { ok: true }; },
+            saveTextFile: async () => { saved = true; return { ok: true }; },
+        },
+        getLoadedCodebook: () => ({}),
+        getSourcePath: () => null,
+        hasXmlIndex: () => false,
+        ensureVarFragmentStoreComplete: async () => ({ ok: true }),
+        exportDdiXmlText: async () => { exported = true; return { ok: true, xml: '<codeBook/>' }; },
+        setCodebookDirty: () => {},
+        noCodebookMessage: 'none',
+        validateLanguages: async () => ({ ok: false, error: 'translations incomplete' }),
+    });
+    assert.deepEqual(res, { ok: false, error: 'translations incomplete' });
+    assert.equal(exported, false);
+    assert.equal(saved, false);
+});

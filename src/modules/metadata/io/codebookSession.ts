@@ -24,6 +24,8 @@ export const commitLoadedCodebookSession = async (opts: {
     setShadowXmlPath: (path: string | null) => void;
     setVarFragmentStoreDir: (dir: string | null) => void;
     setVarFragmentOrder: (order: string[]) => void;
+    setDocumentLanguages?: (languages: string[]) => void;
+    documentLanguages?: string[];
 }): Promise<{ ok: true; shadowPath: string; fragDir: string } | { ok: false; error: string }> => {
     const shadowPath = makeShadowPathForSource(opts.userDataDir, opts.effectiveLoadPath);
     const fragDir = `${shadowPath}.vars`;
@@ -66,6 +68,7 @@ export const commitLoadedCodebookSession = async (opts: {
     opts.setShadowXmlPath(shadowPath);
     opts.setVarFragmentStoreDir(fragDir);
     opts.setVarFragmentOrder([]);
+    opts.setDocumentLanguages?.(opts.documentLanguages ?? []);
 
     return { ok: true, shadowPath, fragDir };
 };
@@ -83,6 +86,7 @@ export const commitNewCodebookSession = (opts: {
     clearVarFragmentStore: () => void;
     setShadowXmlPath: (path: string | null) => void;
     setVarXmlIndex: (index: null) => void;
+    setDocumentLanguages?: (languages: string[]) => void;
 }) => {
     opts.setLoadedCodebook({ name: 'codeBook', children: [] } as JsonValue);
     opts.setLoadedCodebookSourcePath(null);
@@ -97,4 +101,5 @@ export const commitNewCodebookSession = (opts: {
     opts.clearVarFragmentStore();
     opts.setShadowXmlPath(null);
     opts.setVarXmlIndex(null);
+    opts.setDocumentLanguages?.([]);
 };

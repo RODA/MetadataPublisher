@@ -6,7 +6,14 @@ import type { VarXmlIndex } from './fragments/varXmlIndex';
 import { codebookStore } from './core/codebook.store';
 export { codebookStore };
 import type { CodebookImportSource } from './core/codebook.store';
+import type { DocumentLanguageState } from './core/codebook.store';
 import { buildChildOrder, buildElementIndex, normalizeAttrName } from './core/codebookDdiIndex';
+import {
+    changedLabelLanguages,
+    collectLabelGroups,
+    normalizeDocumentLanguages,
+} from './language/multilingualLabels';
+import { parseXmlToTree } from './mutations/codebookXmlTree';
 
 const logger = createLogger('metadata:codebook');
 
@@ -158,6 +165,106 @@ export const setCodebookDirty = (dirty: boolean) => {
 };
 
 export const isCodebookDirty = () => codebookStore.getState().codebookDirty;
+
+export const setDocumentLanguages = (languages: string[]) => {
+    const normalized = normalizeDocumentLanguages(languages);
+    codebookStore.update({
+        documentLanguages: normalized,
+        selectedDocumentLanguage: normalized[0] ?? null,
+        pendingLabelTranslationReviews: new Map(),
+    });
+};
+
+export const getDocumentLanguageState = (): DocumentLanguageState => {
+    const state = codebookStore.getState();
+    const selected = state.selectedDocumentLanguage;
+    let selectedPendingReviewCount = 0;
+    if (selected) {
+        for (const reviewed of state.pendingLabelTranslationReviews.values()) {
+            if (!reviewed.has(selected)) selectedPendingReviewCount += 1;
+        }
+    }
+    return {
+        languages: [...state.documentLanguages],
+        selectedLanguage: selected,
+        pendingReviewCount: state.pendingLabelTranslationReviews.size,
+        selectedPendingReviewCount,
+    };
+};
+
+export const setSelectedDocumentLanguage = (language: string): boolean => {
+    const state = codebookStore.getState();
+    const requested = String(language || '').trim().toLowerCase();
+    const selected = state.documentLanguages.find((candidate) => candidate.toLowerCase() === requested);
+    if (!selected) return false;
+    codebookStore.update({ selectedDocumentLanguage: selected });
+    return true;
+};
+
+export const getSelectedDocumentLanguage = () => codebookStore.getState().selectedDocumentLanguage;
+
+export const getPendingLabelTranslationReviews = () => {
+    const out = new Map<string, Set<string>>();
+    for (const [key, reviewed] of codebookStore.getState().pendingLabelTranslationReviews) {
+        out.set(key, new Set(reviewed));
+    }
+    return out;
+};
+
+const recordChangedLabelLanguages = (changes: Map<string, Set<string>>) => {
+    if (!changes.size) return;
+    const state = codebookStore.getState();
+    const required = state.documentLanguages;
+    if (required.length < 2) return;
+    const next = getPendingLabelTranslationReviews();
+    for (const [key, languages] of changes) {
+        const reviewed = next.get(key) ?? new Set<string>();
+        for (const language of languages) reviewed.add(language);
+        if (required.every((language) => reviewed.has(language))) next.delete(key);
+        else next.set(key, reviewed);
+    }
+    codebookStore.update({ pendingLabelTranslationReviews: next });
+};
+
+export const recordLabelTranslationChanges = (
+    scope: string,
+    before: any,
+    after: any,
+) => {
+    const languages = codebookStore.getState().documentLanguages;
+    if (languages.length < 2) return;
+    const changes = changedLabelLanguages(
+        collectLabelGroups(before, scope),
+        collectLabelGroups(after, scope),
+        languages,
+    );
+    recordChangedLabelLanguages(changes);
+};
+
+export const recordLabelTranslationChangesFromXml = (
+    scope: string,
+    beforeXml: string,
+    afterXml: string,
+) => {
+    const before = parseXmlToTree(String(beforeXml || ''));
+    const after = parseXmlToTree(String(afterXml || ''));
+    if (!before || !after) return;
+    recordLabelTranslationChanges(scope, before, after);
+};
+
+export const confirmSelectedDocumentLanguageReviews = (): boolean => {
+    const state = codebookStore.getState();
+    const selected = state.selectedDocumentLanguage;
+    if (!selected || state.documentLanguages.length < 2) return false;
+    const next = getPendingLabelTranslationReviews();
+    for (const [key, reviewed] of next) {
+        reviewed.add(selected);
+        if (state.documentLanguages.every((language) => reviewed.has(language))) next.delete(key);
+        else next.set(key, reviewed);
+    }
+    codebookStore.update({ pendingLabelTranslationReviews: next });
+    return true;
+};
 
 export const detectMonolangFromCodebook: Types.JsonValueBoolean = (root) => {
     try {

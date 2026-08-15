@@ -11,6 +11,7 @@ import {
     deriveVarSignalsFromVarXmlJs,
 } from '../../modules/metadata/mutations/codebookMutations';
 import { prefixXmlFragment } from '../../modules/metadata/fragments/shadowXml';
+import * as hostView from './codebookHostView';
 
 const logger = createLogger('host:ipc:variable-xml');
 
@@ -87,6 +88,8 @@ export const registerVariableXmlCommandIpc = (options: RegisterVariableXmlComman
             }
             cdb.setVarXmlOverride(name, outPrefixed, prefix);
             cdb.setVarXmlFragment(name, outPrefixed, prefix);
+            cdb.recordLabelTranslationChangesFromXml(`variable:${name}`, currentXml, outPrefixed);
+            hostView.broadcastDocumentLanguageState();
             try { cdb.setDataDscrTouched(true); } catch (error) {
                 logger.warn('failed to mark dataDscr touched after variable XML command', { name, error });
             }

@@ -41,8 +41,10 @@ export const createApplyCodebookMutations = (): ApplyCodebookMutations => {
         }
 
         cdb.setLoadedCodebook(working);
+        cdb.recordLabelTranslationChanges('codebook', loaded, working);
         cdb.setCodebookDirty(true);
         hostView.broadcastMonolangValue(cdb.getMonolang());
+        hostView.broadcastDocumentLanguageState();
         hostView.broadcastLoadedCodebook({ book: cdb.getLoadedCodebook() });
         cdbact.scheduleShadowRebuild();
         return { ok: true as const };
@@ -58,8 +60,21 @@ export const createApplyCodebookMutation = (
 export const registerCodebookCoreIpc = (options: RegisterCodebookCoreIpcOptions): void => {
     const { applyCodebookMutation, ipcMain } = options;
 
-    ipcMain.handle(IpcInvoke.getXmlCodebook, () => cdb.getLoadedCodebook());
+    ipcMain.handle(IpcInvoke.getXmlCodebook, () => hostView.cloneCodebookForRenderer(cdb.getLoadedCodebook()));
     ipcMain.handle(IpcInvoke.monolangGet, () => cdb.getMonolang());
+    ipcMain.handle(IpcInvoke.documentLanguageGet, () => cdb.getDocumentLanguageState());
+    ipcMain.handle(IpcInvoke.documentLanguageSet, (_event, language: unknown) => {
+        const ok = cdb.setSelectedDocumentLanguage(typeof language === 'string' ? language : '');
+        const state = cdb.getDocumentLanguageState();
+        if (ok) hostView.broadcastDocumentLanguageState(state);
+        return ok ? { ok: true, state } : { ok: false, reason: 'invalid-language', state };
+    });
+    ipcMain.handle(IpcInvoke.documentLanguageConfirm, () => {
+        const ok = cdb.confirmSelectedDocumentLanguageReviews();
+        const state = cdb.getDocumentLanguageState();
+        if (ok) hostView.broadcastDocumentLanguageState(state);
+        return ok ? { ok: true, state } : { ok: false, reason: 'nothing-to-confirm', state };
+    });
     ipcMain.handle(IpcInvoke.applyCodebookCommand, async (_event, cmdJson: unknown) => {
         cdb.markUserAction();
         const payload = typeof cmdJson === 'string' ? cmdJson : '';

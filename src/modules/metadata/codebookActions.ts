@@ -242,6 +242,7 @@ export const createCodebookActions = (deps: CodebookActionsDeps) => {
         abortBackgroundIndex: backgroundVarIndex.abort,
         scheduleXmlIndex: backgroundVarIndex.schedule,
         broadcastMonolang: sessionActions.broadcastMonolang,
+        broadcastDocumentLanguageState: sessionActions.broadcastDocumentLanguageState,
         timingLog,
         now: tnow,
         confirmDiscardUnsavedChanges: deps.confirmDiscardUnsavedChanges,

@@ -19,6 +19,7 @@ test('keeps invoke route surface explicit', () => {
         'add-dataset-column',
         'apply-codebook-command',
         'apply-variable-doc-command',
+        'confirm-document-language-reviews',
         'ddi-get-element',
         'ddi-insert-element',
         'ddi-search-elements',
@@ -31,6 +32,7 @@ test('keeps invoke route surface explicit', () => {
         'get-ddi-global-attributes',
         'get-ddi-tree',
         'get-doc-split',
+        'get-document-language',
         'get-font-scale',
         'get-meta-split',
         'get-monolang',
@@ -46,6 +48,7 @@ test('keeps invoke route surface explicit', () => {
         'prime-variable-fragments-batch',
         'remove-dataset-column',
         'remove-row',
+        'set-document-language',
         'set-font-scale',
         'set-variable-order',
         'sort-rows',
@@ -66,6 +69,7 @@ test('keeps send and event route surfaces explicit', () => {
     ]);
 
     assert.deepEqual(sortedValues(IpcEvent), [
+        'documentLanguageChanged',
         'fontScaleChanged',
         'i18nLanguageChanged',
         'monolangChanged',

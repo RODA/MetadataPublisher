@@ -2,6 +2,9 @@
 
 import * as path from 'path';
 import type { FileStorage } from '../../storage/fileStorage.types';
+import { validateCurrentCodebookLanguages } from '../language/codebookLanguageValidation';
+
+type LanguageValidator = () => Promise<{ ok: boolean; error?: string }>;
 
 export const prepareXmlFragmentsForExport = async (opts: {
     sourcePath: string | null;
@@ -45,6 +48,7 @@ export const saveDdiXmlDocument = async (opts: {
     setLoadedCodebookSavePath: (filePath: string) => void;
     setCodebookDirty: (dirty: boolean) => void;
     noCodebookMessage: string;
+    validateLanguages?: LanguageValidator;
 }): Promise<{ ok: true } | { ok: false; error: string }> => {
     if (!opts.getLoadedCodebook()) {
         return {
@@ -70,6 +74,11 @@ export const saveDdiXmlDocument = async (opts: {
             ok: false,
             error: `fragment-hydration-failed: ${msg}`,
         };
+    }
+
+    const validation = await (opts.validateLanguages ?? validateCurrentCodebookLanguages)();
+    if (!validation.ok) {
+        return { ok: false, error: validation.error || 'multilingual-label-validation-failed' };
     }
 
     const exported = await opts.exportDdiXmlToPath(opts.filePath);
@@ -105,6 +114,7 @@ export const saveDdiXmlDocumentToStorage = async (opts: {
     } | { ok: false; error?: string }>;
     setCodebookDirty: (dirty: boolean) => void;
     noCodebookMessage: string;
+    validateLanguages?: LanguageValidator;
 }): Promise<{ ok: true; handle?: unknown } | { ok: false; canceled?: boolean; error: string }> => {
     if (!opts.getLoadedCodebook()) {
         return {
@@ -130,6 +140,11 @@ export const saveDdiXmlDocumentToStorage = async (opts: {
             ok: false,
             error: `fragment-hydration-failed: ${msg}`,
         };
+    }
+
+    const validation = await (opts.validateLanguages ?? validateCurrentCodebookLanguages)();
+    if (!validation.ok) {
+        return { ok: false, error: validation.error || 'multilingual-label-validation-failed' };
     }
 
     const exported = opts.exportDdiXmlStream

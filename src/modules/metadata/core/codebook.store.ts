@@ -11,6 +11,13 @@ export type VarXmlFragment = {
     prefix: string;
 };
 
+export type DocumentLanguageState = {
+    languages: string[];
+    selectedLanguage: string | null;
+    pendingReviewCount: number;
+    selectedPendingReviewCount: number;
+};
+
 export type CodebookState = {
     dditree: JsonValue | null;
     ddielements: JsonValue | null;
@@ -32,6 +39,9 @@ export type CodebookState = {
     lastUserActionAt: number;
     codebookDirty: boolean;
     dataDscrTouched: boolean;
+    documentLanguages: string[];
+    selectedDocumentLanguage: string | null;
+    pendingLabelTranslationReviews: Map<string, Set<string>>;
 };
 
 export type CodebookStateListener = (state: Readonly<CodebookState>) => void;
@@ -57,7 +67,10 @@ const createInitialState = function(): CodebookState {
         varFragmentOrder: [],
         lastUserActionAt: 0,
         codebookDirty: false,
-        dataDscrTouched: false
+        dataDscrTouched: false,
+        documentLanguages: [],
+        selectedDocumentLanguage: null,
+        pendingLabelTranslationReviews: new Map()
     };
 };
 

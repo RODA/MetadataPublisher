@@ -89,7 +89,7 @@ export type LoadCodebookFailureReason =
     | 'descriptor-build-failed'
     | 'load-failed';
 export type LoadCodebookResult =
-    | { ok: true; codebook: JsonValue }
+    | { ok: true; codebook: JsonValue; documentLanguages?: string[] }
     | { ok: false; reason: LoadCodebookFailureReason; error: string };
 export type LoadCodebookResultLoader = (
     backend: Backend,

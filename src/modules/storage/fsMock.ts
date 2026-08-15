@@ -130,6 +130,13 @@ export const constants = {
 export const createReadStream = (p: string, options?: any) => {
     const emitter = new EventEmitter();
 
+    // XML loading consumes Node streams through async iteration. Keep the
+    // event-emitter surface for legacy callers and expose the same bytes to
+    // `for await` consumers used by the incremental parser.
+    (emitter as any)[Symbol.asyncIterator] = async function* () {
+        yield readFileSync(p);
+    };
+
     // Defer emitting data events until next tick so listeners can register
     setTimeout(() => {
         try {

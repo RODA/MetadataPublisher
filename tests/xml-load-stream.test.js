@@ -106,3 +106,15 @@ test('incremental parser skips a large dataDscr without retaining variable nodes
     assert.equal(parsed.tree.children.length, 1);
     assert.equal(parsed.tree.children[0].name, 'stdyDscr');
 });
+
+test('incremental parser discovers xml:lang values inside skipped dataDscr content', async () => {
+    const xml = [
+        '<codeBook xml:lang="ro">',
+        '<stdyDscr><labl xml:lang="ro">Studiu</labl></stdyDscr>',
+        '<dataDscr><var name="age"><labl xml:lang="en">Age</labl></var></dataDscr>',
+        '</codeBook>',
+    ].join('');
+    const parsed = await parseCodebookXmlJsFromText(xml);
+    assert.deepEqual(parsed.languages, ['ro', 'en']);
+    assert.equal(JSON.stringify(parsed.tree).includes('dataDscr'), false);
+});

@@ -6,7 +6,14 @@ const test = require('node:test');
 const {
     createCodebookSaveActions,
 } = require('../dist/modules/metadata/actions/codebookSaveActions');
-const { flushActiveRendererEdit } = require('../dist/host/electron/codebookHostView');
+const { cloneCodebookForRenderer, flushActiveRendererEdit } = require('../dist/host/electron/codebookHostView');
+
+test('renderer codebook payloads do not share mutable host references', () => {
+    const host = { name: 'codeBook', children: [{ name: 'labl', value: 'Before' }] };
+    const renderer = cloneCodebookForRenderer(host);
+    renderer.children[0].value = 'After';
+    assert.equal(host.children[0].value, 'Before');
+});
 
 test('renderer edit flush rejects execution failures and false renderer results', async () => {
     await assert.rejects(

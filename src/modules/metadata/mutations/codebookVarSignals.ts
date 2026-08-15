@@ -18,7 +18,18 @@ export type VarSignalPayload = {
     has_more_doc: boolean;
 };
 
-export const deriveVarSignalsFromVarXmlJs = (xml: string): VarSignalPayload | null => {
+const chooseLabel = (nodes: AnyNode[], language?: string | null): AnyNode | null => {
+    const requested = String(language || '').trim().toLowerCase();
+    if (requested) {
+        return nodes.find((node) => String(node.attributes?.['xml:lang'] ?? '').trim().toLowerCase() === requested) ?? null;
+    }
+    return nodes.find((node) => !String(node.attributes?.['xml:lang'] ?? '').trim()) ?? nodes[0] ?? null;
+};
+
+export const deriveVarSignalsFromVarXmlJs = (
+    xml: string,
+    language?: string | null,
+): VarSignalPayload | null => {
     const root = parseXmlToTree(String(xml || ''));
     if (!root || String(root.name) !== 'var') return null;
 
@@ -26,10 +37,7 @@ export const deriveVarSignalsFromVarXmlJs = (xml: string): VarSignalPayload | nu
     const lablNodes = (Array.isArray(root.children) ? root.children : []).filter((node) => String(node?.name) === 'labl');
     let label: string | null = null;
     if (lablNodes.length) {
-        const preferred = lablNodes.find((node) => {
-            const lang = String(node.attributes?.['xml:lang'] ?? '').trim();
-            return !lang;
-        }) ?? lablNodes[0];
+        const preferred = chooseLabel(lablNodes, language);
         const txt = String(preferred?.value ?? '').trim();
         label = txt ? txt : null;
     }
@@ -41,10 +49,7 @@ export const deriveVarSignalsFromVarXmlJs = (xml: string): VarSignalPayload | nu
         const rawVal = String(catValue?.value ?? '').trim();
         if (!rawVal) return;
         const labls = (Array.isArray(catgry.children) ? catgry.children : []).filter((node) => String(node?.name) === 'labl');
-        const chosen = labls.find((node) => {
-            const lang = String(node.attributes?.['xml:lang'] ?? '').trim();
-            return !lang;
-        }) ?? labls[0];
+        const chosen = chooseLabel(labls, language);
         const lab = String(chosen?.value ?? '');
         const missing = String(catgry.attributes?.missing ?? '').trim().toUpperCase() === 'Y';
         categories.push({ value: rawVal, label: lab, missing });

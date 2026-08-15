@@ -94,7 +94,7 @@ export const registerVariableFragmentReadIpc = (options: RegisterVariableFragmen
         try {
             const frag = await options.readVarXmlFragmentFast(name);
             if (!frag?.xml) return null;
-            const signal = deriveVarSignalsFromVarXmlJs(frag.xml);
+            const signal = deriveVarSignalsFromVarXmlJs(frag.xml, cdb.getSelectedDocumentLanguage());
             if (!signal) return null;
             return {
                 values: signal.categories.map((c) => String(c.value ?? '')),
