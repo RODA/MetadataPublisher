@@ -77,6 +77,9 @@ import {
   setDocTreeContext,
 } from '../docTree';
 import { renderDocMeta } from '../docMeta';
+import { refreshVariableList } from '../variableListRefresh';
+import type { DocumentLanguageState } from '../../../transport/ipcContracts';
+import { setRendererDocumentLanguage } from '../documentLanguageState';
 import { createLifecycleOwnerRegistry } from '../lifecycleOwners';
 import {
   captureDocScrollRestore,
@@ -254,6 +257,77 @@ export const initTree: InitTree = () => {
   }
   const dropTarget = document.getElementById('dropArea') as HTMLElement | null;
   const topToolbar = document.getElementById('toolbar') as HTMLElement | null;
+  let currentDocumentLanguageState: DocumentLanguageState | null = null;
+  const refreshForDocumentLanguage = async () => {
+    const selectedVariable = getRendererDatasetSelectedVariable() || getLastRendererDatasetSelectedVariable();
+    try { await refreshVariableList(selectedVariable || undefined); } catch {}
+    if (selectedVariable) {
+      try { coms.send('reloadVariableDetails', selectedVariable); } catch {}
+      try { coms.send('docVarChanged'); } catch {}
+    }
+  };
+  const renderDocumentLanguageControl = (next: DocumentLanguageState) => {
+    const previousLanguage = currentDocumentLanguageState?.selectedLanguage ?? null;
+    currentDocumentLanguageState = next;
+    setRendererDocumentLanguage(next.selectedLanguage);
+    if (!topToolbar) return;
+    let group = topToolbar.querySelector('.document-language') as HTMLDivElement | null;
+    if (!Array.isArray(next.languages) || next.languages.length < 2) {
+      group?.remove();
+      return;
+    }
+    if (!group) {
+      group = document.createElement('div');
+      group.className = 'document-language';
+      const fontControls = topToolbar.querySelector('.font-zoom');
+      topToolbar.insertBefore(group, fontControls || null);
+    }
+    group.innerHTML = '';
+    const label = document.createElement('label');
+    label.className = 'document-language__label';
+    label.htmlFor = 'documentLanguageSelect';
+    label.setAttribute('data-i18n', 'toolbar.contentLanguage');
+    label.textContent = i18n.t('toolbar.contentLanguage');
+    group.appendChild(label);
+
+    const select = document.createElement('select');
+    select.id = 'documentLanguageSelect';
+    select.className = 'document-language__select';
+    select.setAttribute('aria-label', label.textContent || 'Content language');
+    next.languages.forEach((language) => {
+      const option = document.createElement('option');
+      option.value = language;
+      option.textContent = language;
+      option.selected = language === next.selectedLanguage;
+      select.appendChild(option);
+    });
+    select.addEventListener('change', () => {
+      void invokeTypedMain(IpcInvoke.documentLanguageSet, select.value);
+    });
+    group.appendChild(select);
+
+    if (next.pendingReviewCount > 0) {
+      const pending = document.createElement('span');
+      pending.className = 'document-language__pending';
+      pending.textContent = i18n.t('toolbar.translationPending', {
+        count: String(next.pendingReviewCount),
+      });
+      group.appendChild(pending);
+      if (next.selectedPendingReviewCount > 0 && next.selectedLanguage) {
+        const confirm = document.createElement('button');
+        confirm.type = 'button';
+        confirm.className = 'document-language__confirm';
+        confirm.textContent = i18n.t('toolbar.confirmLanguage', { language: next.selectedLanguage });
+        confirm.addEventListener('click', () => {
+          void invokeTypedMain(IpcInvoke.documentLanguageConfirm);
+        });
+        group.appendChild(confirm);
+      }
+    }
+    if (previousLanguage && previousLanguage !== next.selectedLanguage) {
+      void refreshForDocumentLanguage();
+    }
+  };
   // Slot inside top toolbar to host context controls
   let controlsSlot: HTMLElement | null = null;
   const syncCurrentVariableDocState = async () => {
@@ -1806,6 +1880,9 @@ export const initTree: InitTree = () => {
     state.monolang = flag === true;
     rerenderTreeWithElements();
   }).catch(() => {});
+  invokeTypedMain(IpcInvoke.documentLanguageGet).then((languageState) => {
+    if (!owner.signal.aborted) renderDocumentLanguageControl(languageState);
+  }).catch(() => {});
   // Also react to a broadcast once main finishes boot and computes elements
   owner.onDispose(coms.on('ddi-elements', (elements: unknown) => applyElements(elements)));
   // React to broadcast of global attribute specs
@@ -1837,6 +1914,10 @@ export const initTree: InitTree = () => {
         }
       }
     } catch {}
+  }));
+  owner.onDispose(onMain(IpcEvent.documentLanguageChanged, (_event, value: unknown) => {
+    if (!value || typeof value !== 'object') return;
+    renderDocumentLanguageControl(value as DocumentLanguageState);
   }));
 
   // 2) Also listen for a later broadcast

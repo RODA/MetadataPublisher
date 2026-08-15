@@ -11,6 +11,7 @@ import {
     applyVariableMetaPatchToVarXmlJs,
 } from '../../modules/metadata/mutations/codebookMutations';
 import { prefixXmlFragment } from '../../modules/metadata/fragments/shadowXml';
+import * as hostView from './codebookHostView';
 
 type VarXmlFragment = {
     xml: string;
@@ -66,7 +67,10 @@ export const registerVariableUpdateIpc = (options: RegisterVariableUpdateIpcOpti
                 if (!currentXml) {
                     return { ok: false, reason: 'fragment-sync-failed', error: 'variable XML fragment unavailable' };
                 }
-                const out = applyVariableMetaPatchToVarXmlJs(currentXml, patchObj ?? {});
+                const out = applyVariableMetaPatchToVarXmlJs(currentXml, patchObj ?? {}, {
+                    language: cdb.getSelectedDocumentLanguage(),
+                    languages: cdb.getDocumentLanguageState().languages,
+                });
                 if (!out.ok || typeof out.xml !== 'string') {
                     return { ok: false, reason: 'fragment-sync-failed', error: out.error || 'variable XML patch failed' };
                 }
@@ -76,6 +80,8 @@ export const registerVariableUpdateIpc = (options: RegisterVariableUpdateIpcOpti
                 await cdbact.persistVarFragmentAndOrder(name, outPrefixed);
                 cdb.setVarXmlOverride(name, outPrefixed, prefix);
                 cdb.setVarXmlFragment(name, outPrefixed, prefix);
+                cdb.recordLabelTranslationChangesFromXml(`variable:${name}`, currentXml, outPrefixed);
+                hostView.broadcastDocumentLanguageState();
                 cdbact.scheduleShadowRebuild();
             } catch (error) {
                 log.warn('failed to update variable XML fragment after metadata patch', { name, error });
@@ -119,7 +125,10 @@ export const registerVariableUpdateIpc = (options: RegisterVariableUpdateIpcOpti
                 if (!currentXml) {
                     return { ok: false, reason: 'fragment-sync-failed', error: 'variable XML fragment unavailable' };
                 }
-                const out = applyVariableCategoriesPatchToVarXmlJs(currentXml, obj ?? {});
+                const out = applyVariableCategoriesPatchToVarXmlJs(currentXml, obj ?? {}, {
+                    language: cdb.getSelectedDocumentLanguage(),
+                    languages: cdb.getDocumentLanguageState().languages,
+                });
                 if (!out.ok || typeof out.xml !== 'string') {
                     return { ok: false, reason: 'fragment-sync-failed', error: out.error || 'variable XML patch failed' };
                 }
@@ -129,6 +138,8 @@ export const registerVariableUpdateIpc = (options: RegisterVariableUpdateIpcOpti
                 await cdbact.persistVarFragmentAndOrder(name, outPrefixed);
                 cdb.setVarXmlOverride(name, outPrefixed, prefix);
                 cdb.setVarXmlFragment(name, outPrefixed, prefix);
+                cdb.recordLabelTranslationChangesFromXml(`variable:${name}`, currentXml, outPrefixed);
+                hostView.broadcastDocumentLanguageState();
                 cdbact.scheduleShadowRebuild();
             } catch (error) {
                 log.warn('failed to update variable XML fragment after category patch', { name, error });

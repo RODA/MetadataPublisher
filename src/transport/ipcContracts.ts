@@ -60,6 +60,13 @@ export type DocSplitValue = {
 
 export type TreeLabelMode = 'name' | 'title' | 'both';
 
+export type DocumentLanguageState = {
+    languages: string[];
+    selectedLanguage: string | null;
+    pendingReviewCount: number;
+    selectedPendingReviewCount: number;
+};
+
 export type IpcInvokeArgs = {
     [IpcInvoke.addDatasetColumn]: [columnName: string, positionOverride: string, targetColumn: string | null];
     [IpcInvoke.applyCodebookCommand]: [cmdJson: string];
@@ -78,6 +85,9 @@ export type IpcInvokeArgs = {
     [IpcInvoke.ddiTree]: [];
     [IpcInvoke.describeVariable]: [variableName: string, weightVariableName?: string | null];
     [IpcInvoke.describeVariableStats]: [variableName: string, weightVariableName?: string | null];
+    [IpcInvoke.documentLanguageConfirm]: [];
+    [IpcInvoke.documentLanguageGet]: [];
+    [IpcInvoke.documentLanguageSet]: [language: string];
     [IpcInvoke.fontScaleGet]: [];
     [IpcInvoke.fontScaleSet]: [value: number];
     [IpcInvoke.getAboutInfo]: [];
@@ -119,6 +129,9 @@ export type IpcInvokeResult = {
     [IpcInvoke.ddiTree]: unknown;
     [IpcInvoke.describeVariable]: unknown | null;
     [IpcInvoke.describeVariableStats]: unknown;
+    [IpcInvoke.documentLanguageConfirm]: IpcResult & { state: DocumentLanguageState };
+    [IpcInvoke.documentLanguageGet]: DocumentLanguageState;
+    [IpcInvoke.documentLanguageSet]: IpcResult & { state: DocumentLanguageState };
     [IpcInvoke.fontScaleGet]: number;
     [IpcInvoke.fontScaleSet]: number;
     [IpcInvoke.getAboutInfo]: AboutInfoResult;

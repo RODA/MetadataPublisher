@@ -5,6 +5,7 @@ import type { Backend } from '../../modules/backend';
 import { IpcInvoke } from '../../transport/ipcRoutes';
 import * as cdb from '../../modules/metadata/codebook';
 import * as cdbact from '../../modules/metadata/codebookActions';
+import { deriveVarSignalsFromVarXmlJs } from '../../modules/metadata/mutations/codebookMutations';
 
 type VarXmlFragment = {
     xml: string;
@@ -28,8 +29,27 @@ export const registerVariableMetadataIpc = (options: RegisterVariableMetadataIpc
         return cdbact.listVariableNames(getBackend());
     });
 
+    const overlaySelectedLabels = async (rows: unknown[]): Promise<unknown[]> => {
+        const language = cdb.getSelectedDocumentLanguage();
+        if (!language) return rows;
+        return await Promise.all(rows.map(async (row) => {
+            if (!row || typeof row !== 'object') return row;
+            const name = String((row as any).name ?? (row as any).Name ?? '').trim();
+            if (!name) return row;
+            try {
+                const fragment = await readVarXmlFragmentFast(name);
+                const signal = fragment?.xml ? deriveVarSignalsFromVarXmlJs(fragment.xml, language) : null;
+                if (!signal) return row;
+                return { ...(row as Record<string, unknown>), label: signal.label ?? '' };
+            } catch {
+                return row;
+            }
+        }));
+    };
+
     ipcMain.handle(IpcInvoke.variableMetadata, async () => {
-        return cdbact.listVariableMetadata(getBackend());
+        const rows = await cdbact.listVariableMetadata(getBackend());
+        return Array.isArray(rows) ? overlaySelectedLabels(rows) : rows;
     });
 
     ipcMain.handle(IpcInvoke.variableOrderSet, async (_event, names: unknown) => {
@@ -99,6 +119,6 @@ export const registerVariableMetadataIpc = (options: RegisterVariableMetadataIpc
             const detail = failures.length ? ` (${failures.join('; ')})` : '';
             throw new Error(`variable-metadata-incomplete: ${Array.from(pending).join(', ')}${detail}`);
         }
-        return out;
+        return await overlaySelectedLabels(out) as Array<Record<string, unknown>>;
     });
 };

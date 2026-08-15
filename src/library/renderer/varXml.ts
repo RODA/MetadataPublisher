@@ -1,6 +1,7 @@
 /** Parses and normalizes renderer-facing variable metadata from isolated DDI XML. */
 
 import type { VariableCategories } from './labels.types';
+import { getRendererDocumentLanguage } from './documentLanguageState';
 
 const parseXml = (xml: string): Document | null => {
   try {
@@ -38,7 +39,12 @@ const allByXPath = (doc: Document, ctx: Node, xpath: string): Element[] => {
 };
 
 const textOfFirstChild = (doc: Document, el: Element, childLocalName: string): string => {
-  const child = firstByXPath(doc, el, `./*[local-name()="${childLocalName}"]`);
+  const language = getRendererDocumentLanguage();
+  const normalizedLanguage = String(language || '').toLowerCase();
+  const xpath = language && childLocalName === 'labl'
+    ? `./*[local-name()="${childLocalName}" and translate(@*[name()="xml:lang"], "ABCDEFGHIJKLMNOPQRSTUVWXYZ", "abcdefghijklmnopqrstuvwxyz")='${normalizedLanguage}']`
+    : `./*[local-name()="${childLocalName}"]`;
+  const child = firstByXPath(doc, el, xpath);
   return String(child?.textContent ?? '').trim();
 };
 

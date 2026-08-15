@@ -127,6 +127,7 @@ export const buildMainMenuTemplate = (options: BuildMainMenuTemplateOptions): Me
                     cdb.clearVarXmlOverrides();
                     cdb.clearVarXmlFragments();
                     cdb.setCodebookDirty(false);
+                    cdb.setDocumentLanguages([]);
 
                     broadcastNewDocument();
                 } catch (error) {

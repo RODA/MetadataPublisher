@@ -14,6 +14,7 @@ type NodeLike = {
 export type ParsedCodebookXml = {
     tree: JsonValue | null;
     embeddedB64: string | null;
+    languages: string[];
 };
 
 export type ParseCodebookXmlOptions = {
@@ -99,6 +100,8 @@ class IncrementalCodebookParser {
     private embeddedChunks: string[] = [];
     private sawEmbedded = false;
     private failed = false;
+    private languages: string[] = [];
+    private languageKeys = new Set<string>();
 
     constructor(private options: ParseCodebookXmlOptions = {}) {}
 
@@ -113,7 +116,7 @@ class IncrementalCodebookParser {
             await this.consume(true);
         }
         if (this.failed || !this.root) {
-            return { tree: null, embeddedB64: null };
+            return { tree: null, embeddedB64: null, languages: [] };
         }
 
         const embeddedB64 = !this.options.onEmbeddedBase64Chunk && this.embeddedChunks.length
@@ -124,6 +127,7 @@ class IncrementalCodebookParser {
         return {
             tree: this.root as unknown as JsonValue,
             embeddedB64,
+            languages: [...this.languages],
         };
     }
 
@@ -203,12 +207,20 @@ class IncrementalCodebookParser {
         const attrsRaw = separator >= 0 ? inner.slice(separator + 1) : '';
         const name = localName(rawName);
 
+        const attrs = parseAttrs(attrsRaw);
+        const languageEntry = Object.entries(attrs).find(([key]) => key.toLowerCase() === 'xml:lang');
+        const language = String(languageEntry?.[1] ?? '').trim();
+        const languageKey = language.toLowerCase();
+        if (language && !this.languageKeys.has(languageKey)) {
+            this.languageKeys.add(languageKey);
+            this.languages.push(language);
+        }
+
         if (this.skipDepth > 0) {
             if (!selfClosing) this.skipDepth += 1;
             return;
         }
 
-        const attrs = parseAttrs(attrsRaw);
         const normalizedName = name.toLowerCase();
         const id = String(attrs.ID ?? attrs.id ?? '').trim().toLowerCase();
         const subject = String(attrs.subject ?? '').trim().toLowerCase();
@@ -306,7 +318,7 @@ export const parseCodebookXmlJsFromText = async (
         await parser.write(xmlText.charCodeAt(0) === 0xfeff ? xmlText.slice(1) : xmlText);
         return await parser.finish();
     } catch {
-        return { tree: null, embeddedB64: null };
+        return { tree: null, embeddedB64: null, languages: [] };
     }
 };
 
@@ -317,7 +329,7 @@ export const parseCodebookXmlJsFromStream = async (
     try {
         return await parseDecodedChunks(webStreamTextChunks(stream), options);
     } catch {
-        return { tree: null, embeddedB64: null };
+        return { tree: null, embeddedB64: null, languages: [] };
     }
 };
 
@@ -329,6 +341,6 @@ export const parseCodebookXmlJs = async (
         const stream = fs.createReadStream(xmlPath);
         return await parseDecodedChunks(nodeStreamTextChunks(stream), options);
     } catch {
-        return { tree: null, embeddedB64: null };
+        return { tree: null, embeddedB64: null, languages: [] };
     }
 };

@@ -1,0 +1,31 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<codeBook version="2.6">
+  <stdyDscr>
+    <citation>
+      <titlStmt>
+        <titl xml:lang="ro">Studiu demonstrativ</titl>
+        <parTitl xml:lang="en">Demonstration study</parTitl>
+      </titlStmt>
+    </citation>
+  </stdyDscr>
+  <dataDscr>
+    <var ID="V1" name="vote">
+      <labl xml:lang="ro">Vot</labl>
+      <labl xml:lang="en">Vote</labl>
+      <catgry>
+        <catValu>1</catValu>
+        <labl xml:lang="ro">Da</labl>
+        <labl xml:lang="en">Yes</labl>
+      </catgry>
+      <catgry>
+        <catValu>2</catValu>
+        <labl xml:lang="ro">Nu</labl>
+        <labl xml:lang="en">No</labl>
+      </catgry>
+    </var>
+  </dataDscr>
+  <otherMat>
+    <labl xml:lang="ro">Material suplimentar</labl>
+    <labl xml:lang="en">Supplementary material</labl>
+  </otherMat>
+</codeBook>

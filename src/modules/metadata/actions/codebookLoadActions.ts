@@ -22,6 +22,7 @@ import {
     setShadowXmlPath,
     setVarFragmentOrder,
     setVarFragmentStoreDir,
+    setDocumentLanguages,
 } from '../codebook';
 import * as Types from '../codebook.types';
 import type { CodebookImportSource } from '../core/codebook.store';
@@ -55,6 +56,7 @@ type CodebookLoadActionsDeps = {
     scheduleXmlIndex: (hostFilePath: string, delayMs?: number) => void;
     broadcastMonolang: () => void;
     broadcastLoadedCodebook?: (codebook: ReturnType<typeof getLoadedCodebook>) => void;
+    broadcastDocumentLanguageState?: () => void;
     timingLog: (label: string, details?: Record<string, unknown>) => void;
     now: () => number;
     getUserDataDir?: () => string;
@@ -228,6 +230,8 @@ export const createCodebookLoadActions = (deps: CodebookLoadActionsDeps) => {
                 setShadowXmlPath,
                 setVarFragmentStoreDir,
                 setVarFragmentOrder,
+                setDocumentLanguages,
+                documentLanguages: result.ok ? (result.documentLanguages ?? []) : [],
             });
             if (!committed.ok) {
                 hostDialogs.showErrorBox(i18n.t('messages.load.failed'), committed.error);
@@ -246,6 +250,7 @@ export const createCodebookLoadActions = (deps: CodebookLoadActionsDeps) => {
                 scheduleXmlIndex: deps.scheduleXmlIndex,
             });
             deps.broadcastMonolang();
+            deps.broadcastDocumentLanguageState?.();
             (deps.broadcastLoadedCodebook ?? hostView.broadcastLoadedCodebook)(getLoadedCodebook());
             deps.timingLog('loadCodebookFile:done', { ms: deps.now() - totalStart });
             return { ok: true };

@@ -1670,6 +1670,36 @@ Now their labels begin exactly where the label "Variables" begins
   gap: 6px;
 }
 
+.document-language {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  margin-left: 20px;
+  white-space: nowrap;
+  font-size: 0.8rem;
+}
+
+.document-language__select {
+  height: 26px;
+  min-width: 64px;
+  border: 1px solid #6a6a6a;
+  border-radius: 4px;
+  background: #fff;
+}
+
+.document-language__pending {
+  color: #8a4b00;
+}
+
+.document-language__confirm {
+  height: 26px;
+  padding: 0 8px;
+  border: 1px solid #6a6a6a;
+  border-radius: 4px;
+  background: var(--app-background, #c5e2d0);
+  cursor: pointer;
+}
+
 .font-zoom__label {
   font-size: 0.85rem;
   color: #444;

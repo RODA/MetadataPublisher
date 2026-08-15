@@ -17,6 +17,8 @@ import {
     setLoadedCodebookSourcePath,
     setShadowXmlPath,
     setVarXmlIndex,
+    setDocumentLanguages,
+    getDocumentLanguageState,
 } from '../codebook';
 import { dumpCodebookJson } from '../core/codebookDiagnostics';
 import { commitNewCodebookSession } from '../io/codebookSession';
@@ -34,6 +36,10 @@ type CodebookSessionActionsDeps = {
 export const createCodebookSessionActions = (deps: CodebookSessionActionsDeps) => {
     const broadcastMonolang = () => {
         hostView.broadcastMonolangValue(getMonolang());
+    };
+
+    const broadcastDocumentLanguageState = () => {
+        hostView.broadcastDocumentLanguageState(getDocumentLanguageState());
     };
 
     const dumpLoadedCodebook = async (label = 'loaded-codebook'): Promise<string | null> => {
@@ -78,11 +84,13 @@ export const createCodebookSessionActions = (deps: CodebookSessionActionsDeps) =
                 clearVarFragmentStore,
                 setShadowXmlPath,
                 setVarXmlIndex,
+                setDocumentLanguages,
             });
 
             // Publish only after every session field has been reset, so both
             // renderer broadcasts describe the same clean codebook state.
             broadcastMonolang();
+            broadcastDocumentLanguageState();
             hostView.broadcastLoadedCodebook(getLoadedCodebook());
             return true;
         } finally {
@@ -92,6 +100,7 @@ export const createCodebookSessionActions = (deps: CodebookSessionActionsDeps) =
 
     return {
         broadcastMonolang,
+        broadcastDocumentLanguageState,
         dumpLoadedCodebook,
         newCodebook,
     };

@@ -12,6 +12,9 @@ export const IpcInvoke = {
     ddiElements: 'get-ddi-elements',
     describeVariable: 'describe-variable',
     describeVariableStats: 'describe-variable-stats',
+    documentLanguageConfirm: 'confirm-document-language-reviews',
+    documentLanguageGet: 'get-document-language',
+    documentLanguageSet: 'set-document-language',
     fontScaleGet: 'get-font-scale',
     fontScaleSet: 'set-font-scale',
     getAboutInfo: 'get-about-info',
@@ -51,6 +54,7 @@ export const IpcSend = {
 export const IpcEvent = {
     fontScaleChanged: 'fontScaleChanged',
     i18nLanguageChanged: 'i18nLanguageChanged',
+    documentLanguageChanged: 'documentLanguageChanged',
     monolangChanged: 'monolangChanged',
     pickerOptions: 'pickerOptions',
     treeLabelModeChanged: 'treeLabelModeChanged',

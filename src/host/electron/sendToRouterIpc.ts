@@ -7,6 +7,7 @@ import type { JsonValue } from '../../modules/metadata/dditree.types';
 import * as cdb from '../../modules/metadata/codebook';
 import type { AuxiliaryWindowManager } from './mainProcessAuxiliaryWindows';
 import { createLogger } from '../../library/logger';
+import * as hostView from './codebookHostView';
 
 type SafeSend = (win: BrowserWindow | null, channel: string, ...args: any[]) => void;
 
@@ -138,6 +139,7 @@ export const registerSendToRouterIpc = (options: RegisterSendToRouterIpcOptions)
                 const payload = args[0];
                 if (payload && typeof payload === 'object') {
                     const nextCodebook = payload as JsonValue;
+                    const previousCodebook = cdb.getLoadedCodebook();
                     const prevMonolang = cdb.getMonolang();
                     const nextMonolang = cdb.detectMonolangFromCodebook(nextCodebook);
 
@@ -171,8 +173,10 @@ export const registerSendToRouterIpc = (options: RegisterSendToRouterIpcOptions)
                     }
 
                     cdb.setLoadedCodebook(nextCodebook);
+                    cdb.recordLabelTranslationChanges('codebook', previousCodebook, nextCodebook);
                     cdb.setCodebookDirty(true);
                     options.codebookActions.broadcastMonolang();
+                    hostView.broadcastDocumentLanguageState();
                     try {
                         if (mainWindow && !mainWindow.isDestroyed()) {
                             mainWindow.webContents.send('xmlcodebook', { book: cdb.getLoadedCodebook() });
