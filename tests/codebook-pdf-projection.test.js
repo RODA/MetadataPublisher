@@ -244,11 +244,13 @@ test('translates PDF furniture independently from the DDI Codebook language and 
         'raport',
     );
     assert.equal(model.documentInformation.some((field) => (
-        field.label === 'Limba PDF' && field.value === 'ro'
+        field.label === 'Limba document' && field.value === 'ro'
     )), true);
     assert.equal(model.documentInformation.some((field) => (
-        field.label === 'Limba conținutului DDI' && field.value === 'en'
+        field.label === 'Limba metadatelor' && field.value === 'en'
     )), true);
+    assert.equal(model.labels.cases, 'Număr de înregistrări');
+    assert.equal(model.labels.variables, 'Număr de variabile');
 });
 
 test('bundled Typst template renders the projected codebook model', () => {
