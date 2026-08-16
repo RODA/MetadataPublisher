@@ -12,9 +12,9 @@
 #set document(
   title: model.title,
   author: "MetadataPublisher",
-  keywords: ("DDI Codebook", "metadata", model.language),
+  keywords: (labels.codebook, labels.metadataKeyword, model.pdfLanguage, model.codebookLanguage),
 )
-#set text(font: "Inter", size: 9.5pt, fill: navy, lang: model.language)
+#set text(font: "Inter", size: 9.5pt, fill: navy, lang: model.pdfLanguage)
 #set par(leading: 0.72em)
 #set heading(numbering: none)
 
@@ -288,7 +288,9 @@
       #v(18mm)
       #text(size: 9pt, fill: muted)[#labels.generatedBy]
       #linebreak()
-      #text(size: 8pt, fill: muted)[#labels.language: #model.language]
+      #text(size: 8pt, fill: muted)[#labels.pdfLanguage: #model.pdfLanguage]
+      #linebreak()
+      #text(size: 8pt, fill: muted)[#labels.codebookLanguage: #model.codebookLanguage]
     ]
   ]
 ]
@@ -306,7 +308,7 @@
     grid(
       columns: (1fr, 1fr, 1fr),
       align: (left, center, right),
-      [#labels.language: #model.language],
+      [#labels.pdfLanguage: #model.pdfLanguage],
       [#labels.generatedOn #model.generatedAt.slice(0, 10)],
       counter(page).display("1"),
     )

@@ -71,6 +71,7 @@ export type CodebookPdfFile = {
 
 export type CodebookPdfLabels = {
     codebook: string;
+    metadataKeyword: string;
     contents: string;
     documentInformation: string;
     studyAtGlance: string;
@@ -82,7 +83,8 @@ export type CodebookPdfLabels = {
     appendices: string;
     generatedBy: string;
     generatedOn: string;
-    language: string;
+    pdfLanguage: string;
+    codebookLanguage: string;
     identifier: string;
     title: string;
     subtitle: string;
@@ -116,7 +118,15 @@ export type CodebookPdfLabels = {
     name: string;
     label: string;
     measurementLevel: string;
+    measurementNominal: string;
+    measurementOrdinal: string;
+    measurementInterval: string;
+    measurementRatio: string;
+    measurementDiscrete: string;
+    measurementContinuous: string;
     type: string;
+    typeNumeric: string;
+    typeCharacter: string;
     format: string;
     width: string;
     decimals: string;
@@ -165,7 +175,8 @@ export type CodebookPdfLabels = {
 
 export type CodebookPdfModel = {
     schemaVersion: 1;
-    language: string;
+    pdfLanguage: string;
+    codebookLanguage: string;
     frequencyTableStyle: CodebookPdfFrequencyTableStyle;
     generatedAt: string;
     title: string;
@@ -186,6 +197,7 @@ export type CodebookPdfTranslator = (key: string) => string;
 
 export const buildCodebookPdfLabels = (t: CodebookPdfTranslator): CodebookPdfLabels => ({
     codebook: t('codebook.codeBook'),
+    metadataKeyword: t('pdf.metadataKeyword'),
     contents: t('pdf.contents'),
     documentInformation: t('pdf.documentInformation'),
     studyAtGlance: t('pdf.studyAtGlance'),
@@ -197,7 +209,8 @@ export const buildCodebookPdfLabels = (t: CodebookPdfTranslator): CodebookPdfLab
     appendices: t('pdf.appendices'),
     generatedBy: t('pdf.generatedBy'),
     generatedOn: t('pdf.generatedOn'),
-    language: t('menu.language'),
+    pdfLanguage: t('pdf.pdfLanguage'),
+    codebookLanguage: t('pdf.codebookLanguage'),
     identifier: t('pdf.identifier'),
     title: t('codebook.titl'),
     subtitle: t('codebook.subTitl'),
@@ -231,7 +244,15 @@ export const buildCodebookPdfLabels = (t: CodebookPdfTranslator): CodebookPdfLab
     name: t('page.variables.name'),
     label: t('page.variables.label'),
     measurementLevel: t('page.variables.measure'),
+    measurementNominal: t('pdf.measurement.nominal'),
+    measurementOrdinal: t('pdf.measurement.ordinal'),
+    measurementInterval: t('pdf.measurement.interval'),
+    measurementRatio: t('pdf.measurement.ratio'),
+    measurementDiscrete: t('pdf.measurement.discrete'),
+    measurementContinuous: t('pdf.measurement.continuous'),
     type: t('page.variables.type'),
+    typeNumeric: t('pdf.type.numeric'),
+    typeCharacter: t('pdf.type.character'),
     format: t('codebook.varFormat'),
     width: t('page.variables.width'),
     decimals: t('pdf.decimals'),

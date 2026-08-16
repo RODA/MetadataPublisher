@@ -11,27 +11,51 @@ const run = async () => {
     const { projectCodebookPdfModel } = require('../dist/modules/metadata/pdf/codebookPdfProjection');
     const { resolveCodebookPdfResources } = require('../dist/modules/metadata/pdf/codebookPdfResources');
     const { i18n } = require('../dist/i18n');
-    i18n.init('en');
+    const pdfLanguage = String(process.env.MP_PDF_LANGUAGE || 'en').trim() || 'en';
+    const codebookLanguage = String(process.env.MP_PDF_CODEBOOK_LANGUAGE || 'en').trim() || 'en';
+    const romanianContent = codebookLanguage.toLowerCase().split(/[-_]/)[0] === 'ro';
+    const content = (english, romanian) => romanianContent ? romanian : english;
+    i18n.init(pdfLanguage);
     const variableNodes = Array.from({ length: 12 }, (_unused, index) => {
         const number = index + 1;
         const categorical = index % 3 !== 2;
         const children = [
-            { name: 'labl', value: categorical ? `Attitude item ${number}` : `Respondent measure ${number}` },
+            {
+                name: 'labl',
+                value: categorical
+                    ? content(`Attitude item ${number}`, `Item de atitudine ${number}`)
+                    : content(`Respondent measure ${number}`, `Măsură a respondentului ${number}`),
+            },
             {
                 name: 'qstn',
                 children: [{
                     name: 'qstnLit',
-                    value: `Please indicate your answer for demonstration question ${number}.`,
+                    value: content(
+                        `Please indicate your answer for demonstration question ${number}.`,
+                        `Vă rugăm să indicați răspunsul la întrebarea demonstrativă ${number}.`,
+                    ),
                 }],
             },
-            { name: 'universe', value: 'All eligible respondents in the study population.' },
+            {
+                name: 'universe',
+                value: content(
+                    'All eligible respondents in the study population.',
+                    'Toți respondenții eligibili din populația studiului.',
+                ),
+            },
             {
                 name: 'varFormat',
                 attributes: categorical
                     ? { type: 'numeric', formatname: 'F1.0' }
                     : { type: 'numeric', formatname: 'F8.2' },
             },
-            { name: 'notes', value: 'This variable is included to exercise multi-page codebook layout.' },
+            {
+                name: 'notes',
+                value: content(
+                    'This variable is included to exercise multi-page codebook layout.',
+                    'Această variabilă este inclusă pentru verificarea machetei pe mai multe pagini a manualului de coduri.',
+                ),
+            },
         ];
         children.splice(3, 0,
             { name: 'TotlResp', value: '1200' },
@@ -52,8 +76,11 @@ const run = async () => {
                     {
                         name: 'labl',
                         value: categoryIndex === categoryCount - 1
-                            ? 'No answer'
-                            : `Response category ${categoryIndex + 1}`,
+                            ? content('No answer', 'Fără răspuns')
+                            : content(
+                                `Response category ${categoryIndex + 1}`,
+                                `Categorie de răspuns ${categoryIndex + 1}`,
+                            ),
                     },
                     {
                         name: 'catStat',
@@ -88,7 +115,13 @@ const run = async () => {
                     children: [{
                         name: 'titlStmt',
                         children: [
-                            { name: 'titl', value: 'MetadataPublisher demonstration codebook' },
+                            {
+                                name: 'titl',
+                                value: content(
+                                    'MetadataPublisher demonstration codebook',
+                                    'Manual de coduri demonstrativ MetadataPublisher',
+                                ),
+                            },
                             { name: 'IDNo', value: 'MP-PDF-SMOKE' },
                         ],
                     }, {
@@ -106,14 +139,29 @@ const run = async () => {
                 children: [{
                         name: 'titlStmt',
                         children: [
-                            { name: 'titl', value: 'Social values demonstration study' },
-                            { name: 'subTitl', value: 'A representative PDF layout fixture' },
+                            {
+                                name: 'titl',
+                                value: content(
+                                    'Social values demonstration study',
+                                    'Studiu demonstrativ privind valorile sociale',
+                                ),
+                            },
+                            {
+                                name: 'subTitl',
+                                value: content(
+                                    'A representative PDF layout fixture',
+                                    'Exemplu reprezentativ pentru macheta PDF',
+                                ),
+                            },
                             { name: 'IDNo', value: 'RODA-DEMO-2026' },
                         ],
                     }, {
                         name: 'prodStmt',
                         children: [
-                            { name: 'producer', value: 'Romanian Social Data Archive' },
+                            {
+                                name: 'producer',
+                                value: content('Romanian Social Data Archive', 'Arhiva Română de Date Sociale'),
+                            },
                             { name: 'prodDate', attributes: { date: '2026-08-15' } },
                         ],
                     }],
@@ -121,24 +169,36 @@ const run = async () => {
                     name: 'stdyInfo',
                     children: [{
                         name: 'abstract',
-                        children: [{ name: 'p', value: 'This synthetic study exercises the complete semantic structure of the generated codebook, including long text, file information, variable indexes, and category tables.' }],
+                        children: [{
+                            name: 'p',
+                            value: content(
+                                'This synthetic study exercises the complete semantic structure of the generated codebook, including long text, file information, variable indexes, and category tables.',
+                                'Acest studiu sintetic verifică structura semantică completă a manualului de coduri generat, inclusiv texte lungi, informații despre fișiere, indexuri de variabile și tabele de categorii.',
+                            ),
+                        }],
                     }, {
                         name: 'subject',
                         children: [
-                            { name: 'keyword', value: 'social values' },
-                            { name: 'keyword', value: 'public opinion' },
-                            { name: 'topcClas', value: 'Society and culture' },
+                            { name: 'keyword', value: content('social values', 'valori sociale') },
+                            { name: 'keyword', value: content('public opinion', 'opinie publică') },
+                            { name: 'topcClas', value: content('Society and culture', 'Societate și cultură') },
                         ],
                     }, {
                         name: 'sumDscr',
                         children: [
-                            { name: 'nation', value: 'Romania' },
-                            { name: 'geogCover', value: 'National territory' },
+                            { name: 'nation', value: content('Romania', 'România') },
+                            { name: 'geogCover', value: content('National territory', 'Teritoriul național') },
                             { name: 'timePrd', attributes: { date: '2026-01-01', event: 'start' } },
                             { name: 'timePrd', attributes: { date: '2026-03-31', event: 'end' } },
-                            { name: 'universe', value: 'Resident population aged 18 years and older' },
-                            { name: 'anlyUnit', value: 'Individual' },
-                            { name: 'dataKind', value: 'Survey data' },
+                            {
+                                name: 'universe',
+                                value: content(
+                                    'Resident population aged 18 years and older',
+                                    'Populația rezidentă în vârstă de cel puțin 18 ani',
+                                ),
+                            },
+                            { name: 'anlyUnit', value: content('Individual', 'Persoană') },
+                            { name: 'dataKind', value: content('Survey data', 'Date de anchetă') },
                         ],
                     }],
                 }, {
@@ -146,11 +206,29 @@ const run = async () => {
                     children: [{
                         name: 'dataColl',
                         children: [
-                            { name: 'sampProc', value: 'Stratified multistage probability sample.' },
-                            { name: 'collMode', value: 'Face-to-face interview.' },
-                            { name: 'resInstru', value: 'Structured questionnaire.' },
-                            { name: 'weight', value: 'Post-stratification weight calibrated by age, sex, and region.' },
-                            { name: 'cleanOps', value: 'Range checks, consistency checks, and documented recoding.' },
+                            {
+                                name: 'sampProc',
+                                value: content(
+                                    'Stratified multistage probability sample.',
+                                    'Eșantion probabilist stratificat, în mai multe trepte.',
+                                ),
+                            },
+                            { name: 'collMode', value: content('Face-to-face interview.', 'Interviu față în față.') },
+                            { name: 'resInstru', value: content('Structured questionnaire.', 'Chestionar structurat.') },
+                            {
+                                name: 'weight',
+                                value: content(
+                                    'Post-stratification weight calibrated by age, sex, and region.',
+                                    'Pondere post-stratificare calibrată după vârstă, sex și regiune.',
+                                ),
+                            },
+                            {
+                                name: 'cleanOps',
+                                value: content(
+                                    'Range checks, consistency checks, and documented recoding.',
+                                    'Verificări de interval, verificări de consistență și recodificări documentate.',
+                                ),
+                            },
                         ],
                     }, {
                         name: 'anlyInfo',
@@ -161,8 +239,20 @@ const run = async () => {
                     children: [{
                         name: 'useStmt',
                         children: [
-                            { name: 'conditions', value: 'Available for academic research with attribution.' },
-                            { name: 'citReq', value: 'Cite the archive catalogue record and study identifier.' },
+                            {
+                                name: 'conditions',
+                                value: content(
+                                    'Available for academic research with attribution.',
+                                    'Disponibil pentru cercetare academică, cu menționarea sursei.',
+                                ),
+                            },
+                            {
+                                name: 'citReq',
+                                value: content(
+                                    'Cite the archive catalogue record and study identifier.',
+                                    'Citați înregistrarea din catalogul arhivei și identificatorul studiului.',
+                                ),
+                            },
                         ],
                     }],
                 }],
@@ -173,7 +263,13 @@ const run = async () => {
                     name: 'fileTxt',
                     children: [
                         { name: 'fileName', value: 'social-values-2026.sav' },
-                        { name: 'fileCont', value: 'Main respondent-level analysis file.' },
+                        {
+                            name: 'fileCont',
+                            value: content(
+                                'Main respondent-level analysis file.',
+                                'Fișierul principal de analiză la nivelul respondentului.',
+                            ),
+                        },
                         {
                             name: 'dimensns',
                             children: [
@@ -189,9 +285,10 @@ const run = async () => {
             },
         ],
     }, {
-        language: 'en',
+        codebookLanguage,
+        pdfLanguage,
         frequencyTableStyle: process.env.MP_PDF_FREQUENCY_STYLE === 'r-like' ? 'r-like' : 'enriched',
-        translate: (key) => i18n.tForLocale(key, 'en'),
+        translate: (key) => i18n.tForLocale(key, pdfLanguage),
         generatedAt: '2026-01-01T00:00:00.000Z',
         variableSemanticTypes,
     });
