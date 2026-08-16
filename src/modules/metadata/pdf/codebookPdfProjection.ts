@@ -30,7 +30,8 @@ export type CodebookPdfVariableSource = {
 };
 
 export type ProjectCodebookPdfOptions = {
-    language: string;
+    codebookLanguage: string;
+    pdfLanguage: string;
     translate: CodebookPdfTranslator;
     generatedAt?: string;
     variableSources?: CodebookPdfVariableSource[];
@@ -391,6 +392,26 @@ const semanticCapabilities = (semanticType: CodebookPdfSemanticType) => ({
     summary: semanticType.includes('num'),
 });
 
+const localizedVariableType = (
+    value: string,
+    labels: ReturnType<typeof buildCodebookPdfLabels>,
+): string => ({
+    numeric: labels.typeNumeric,
+    character: labels.typeCharacter,
+})[value.toLowerCase()] || value;
+
+const localizedMeasurementLevel = (
+    value: string,
+    labels: ReturnType<typeof buildCodebookPdfLabels>,
+): string => ({
+    nominal: labels.measurementNominal,
+    ordinal: labels.measurementOrdinal,
+    interval: labels.measurementInterval,
+    ratio: labels.measurementRatio,
+    discrete: labels.measurementDiscrete,
+    continuous: labels.measurementContinuous,
+})[value.toLowerCase()] || value;
+
 const projectVariable = (
     node: DdiNode,
     number: number,
@@ -444,7 +465,11 @@ const projectVariable = (
     if (semanticType && !analysis.summary) statistics = [];
 
     const summary: CodebookPdfField[] = [];
-    addField(summary, labels.type, attr(formatNode, 'type', 'category', 'representationType'));
+    addField(
+        summary,
+        labels.type,
+        localizedVariableType(attr(formatNode, 'type', 'category', 'representationType'), labels),
+    );
     if (semanticType) {
         addField(summary, labels.semanticType, semanticTypeLabel(semanticType, labels));
         addField(summary, labels.availableAnalyses, joinValues([
@@ -452,7 +477,11 @@ const projectVariable = (
             analysis.summary ? labels.summaryStatistics : '',
         ]) || labels.noAnalyses);
     }
-    addField(summary, labels.measurementLevel, attr(node, 'nature', 'intrvl'));
+    addField(
+        summary,
+        labels.measurementLevel,
+        localizedMeasurementLevel(attr(node, 'nature', 'intrvl'), labels),
+    );
     addField(summary, labels.format, attr(formatNode, 'formatname') || localizedText(formatNode, language));
     addField(summary, labels.width, attr(locationNode, 'width'));
     addField(summary, labels.decimals, attr(node, 'dcml', 'decimals'));
@@ -528,37 +557,38 @@ export const projectCodebookPdfModel = (
 ): CodebookPdfModel => {
     const root = rootNode(book);
     if (!root) throw new Error('Invalid or missing DDI Codebook root.');
-    const language = String(options.language || attr(root, 'xml:lang', 'lang') || 'en').trim();
+    const codebookLanguage = String(options.codebookLanguage || attr(root, 'xml:lang', 'lang') || 'en').trim();
+    const pdfLanguage = String(options.pdfLanguage || 'en').trim();
     const labels = buildCodebookPdfLabels(options.translate);
     const docDscr = childNodes(root, 'docDscr')[0] || null;
     const studyDscr = childNodes(root, 'stdyDscr')[0] || null;
     const studyCitation = firstAtPath(studyDscr, ['citation']);
     const documentCitation = firstAtPath(docDscr, ['citation']);
-    const title = firstValue(studyCitation, ['titlStmt', 'titl'], language)
-        || firstValue(documentCitation, ['titlStmt', 'titl'], language)
+    const title = firstValue(studyCitation, ['titlStmt', 'titl'], codebookLanguage)
+        || firstValue(documentCitation, ['titlStmt', 'titl'], codebookLanguage)
         || labels.codebook;
-    const subtitle = firstValue(studyCitation, ['titlStmt', 'subTitl'], language)
-        || firstValue(documentCitation, ['titlStmt', 'subTitl'], language);
+    const subtitle = firstValue(studyCitation, ['titlStmt', 'subTitl'], codebookLanguage)
+        || firstValue(documentCitation, ['titlStmt', 'subTitl'], codebookLanguage);
 
     const producers = [
-        ...valuesAtPath(studyCitation, ['prodStmt', 'producer'], language),
-        ...valuesAtPath(documentCitation, ['prodStmt', 'producer'], language),
+        ...valuesAtPath(studyCitation, ['prodStmt', 'producer'], codebookLanguage),
+        ...valuesAtPath(documentCitation, ['prodStmt', 'producer'], codebookLanguage),
     ];
     const versions = [
-        ...valuesAtPath(studyCitation, ['verStmt', 'version'], language),
-        ...valuesAtPath(documentCitation, ['verStmt', 'version'], language),
+        ...valuesAtPath(studyCitation, ['verStmt', 'version'], codebookLanguage),
+        ...valuesAtPath(documentCitation, ['verStmt', 'version'], codebookLanguage),
     ];
     const publicationDates = [
-        ...dateValuesAtPath(studyCitation, ['prodStmt', 'prodDate'], language),
-        ...dateValuesAtPath(documentCitation, ['prodStmt', 'prodDate'], language),
+        ...dateValuesAtPath(studyCitation, ['prodStmt', 'prodDate'], codebookLanguage),
+        ...dateValuesAtPath(documentCitation, ['prodStmt', 'prodDate'], codebookLanguage),
     ];
     const identifiers = [
-        ...valuesAtPath(studyCitation, ['titlStmt', 'IDNo'], language),
-        ...valuesAtPath(documentCitation, ['titlStmt', 'IDNo'], language),
+        ...valuesAtPath(studyCitation, ['titlStmt', 'IDNo'], codebookLanguage),
+        ...valuesAtPath(documentCitation, ['titlStmt', 'IDNo'], codebookLanguage),
     ];
     const distributors = [
-        ...valuesAtPath(studyCitation, ['distStmt', 'distrbtr'], language),
-        ...valuesAtPath(documentCitation, ['distStmt', 'distrbtr'], language),
+        ...valuesAtPath(studyCitation, ['distStmt', 'distrbtr'], codebookLanguage),
+        ...valuesAtPath(documentCitation, ['distStmt', 'distrbtr'], codebookLanguage),
     ];
 
     const coverFields: CodebookPdfField[] = [];
@@ -568,77 +598,79 @@ export const projectCodebookPdfModel = (
     addField(coverFields, labels.producer, joinValues(producers));
 
     const documentInformation: CodebookPdfField[] = [];
-    addField(documentInformation, labels.title, firstValue(documentCitation, ['titlStmt', 'titl'], language));
-    addField(documentInformation, labels.subtitle, firstValue(documentCitation, ['titlStmt', 'subTitl'], language));
-    addField(documentInformation, labels.identifier, joinValues(valuesAtPath(documentCitation, ['titlStmt', 'IDNo'], language)));
-    addField(documentInformation, labels.producer, joinValues(valuesAtPath(documentCitation, ['prodStmt', 'producer'], language)));
+    addField(documentInformation, labels.title, firstValue(documentCitation, ['titlStmt', 'titl'], codebookLanguage));
+    addField(documentInformation, labels.subtitle, firstValue(documentCitation, ['titlStmt', 'subTitl'], codebookLanguage));
+    addField(documentInformation, labels.identifier, joinValues(valuesAtPath(documentCitation, ['titlStmt', 'IDNo'], codebookLanguage)));
+    addField(documentInformation, labels.producer, joinValues(valuesAtPath(documentCitation, ['prodStmt', 'producer'], codebookLanguage)));
     addField(documentInformation, labels.distributor, joinValues(distributors));
     addField(documentInformation, labels.version, joinValues(versions));
-    addField(documentInformation, labels.citation, joinValues(valuesAtPath(documentCitation, ['biblCit'], language)));
-    addField(documentInformation, labels.language, language);
+    addField(documentInformation, labels.citation, joinValues(valuesAtPath(documentCitation, ['biblCit'], codebookLanguage)));
+    addField(documentInformation, labels.pdfLanguage, pdfLanguage);
+    addField(documentInformation, labels.codebookLanguage, codebookLanguage);
 
-    const files = projectFiles(root, language, labels);
+    const files = projectFiles(root, codebookLanguage, labels);
     const variables = projectVariables(
         root,
         options.variableSources || [],
-        language,
+        codebookLanguage,
         labels,
         options.variableSemanticTypes || {},
     );
     const summary = firstAtPath(studyDscr, ['stdyInfo', 'sumDscr']);
     const studyAtGlance: CodebookPdfField[] = [];
-    addField(studyAtGlance, labels.identifier, joinValues(valuesAtPath(studyCitation, ['titlStmt', 'IDNo'], language)));
-    addField(studyAtGlance, labels.country, joinValues(valuesAtPath(summary, ['nation'], language)));
-    addField(studyAtGlance, labels.geography, joinValues(valuesAtPath(summary, ['geogCover'], language)));
-    addField(studyAtGlance, labels.timePeriod, joinValues(dateValuesAtPath(summary, ['timePrd'], language)));
-    addField(studyAtGlance, labels.universe, joinValues(valuesAtPath(summary, ['universe'], language)));
-    addField(studyAtGlance, labels.analysisUnit, joinValues(valuesAtPath(summary, ['anlyUnit'], language)));
-    addField(studyAtGlance, labels.kindOfData, joinValues(valuesAtPath(summary, ['dataKind'], language)));
+    addField(studyAtGlance, labels.identifier, joinValues(valuesAtPath(studyCitation, ['titlStmt', 'IDNo'], codebookLanguage)));
+    addField(studyAtGlance, labels.country, joinValues(valuesAtPath(summary, ['nation'], codebookLanguage)));
+    addField(studyAtGlance, labels.geography, joinValues(valuesAtPath(summary, ['geogCover'], codebookLanguage)));
+    addField(studyAtGlance, labels.timePeriod, joinValues(dateValuesAtPath(summary, ['timePrd'], codebookLanguage)));
+    addField(studyAtGlance, labels.universe, joinValues(valuesAtPath(summary, ['universe'], codebookLanguage)));
+    addField(studyAtGlance, labels.analysisUnit, joinValues(valuesAtPath(summary, ['anlyUnit'], codebookLanguage)));
+    addField(studyAtGlance, labels.kindOfData, joinValues(valuesAtPath(summary, ['dataKind'], codebookLanguage)));
     addField(studyAtGlance, labels.cases, joinValues(files.flatMap((file) => file.fields.filter((field) => field.label === labels.cases).map((field) => field.value))));
     addField(studyAtGlance, labels.variables, String(variables.length || ''));
 
     const studyDescription: CodebookPdfTextBlock[] = [];
-    addBlock(studyDescription, labels.abstract, valuesAtPath(studyDscr, ['stdyInfo', 'abstract'], language));
-    addBlock(studyDescription, labels.keywords, valuesAtPath(studyDscr, ['stdyInfo', 'subject', 'keyword'], language));
-    addBlock(studyDescription, labels.topics, valuesAtPath(studyDscr, ['stdyInfo', 'subject', 'topcClas'], language));
-    addBlock(studyDescription, labels.geography, valuesAtPath(summary, ['geogCover'], language));
-    addBlock(studyDescription, labels.timePeriod, dateValuesAtPath(summary, ['timePrd'], language));
-    addBlock(studyDescription, labels.universe, valuesAtPath(summary, ['universe'], language));
+    addBlock(studyDescription, labels.abstract, valuesAtPath(studyDscr, ['stdyInfo', 'abstract'], codebookLanguage));
+    addBlock(studyDescription, labels.keywords, valuesAtPath(studyDscr, ['stdyInfo', 'subject', 'keyword'], codebookLanguage));
+    addBlock(studyDescription, labels.topics, valuesAtPath(studyDscr, ['stdyInfo', 'subject', 'topcClas'], codebookLanguage));
+    addBlock(studyDescription, labels.geography, valuesAtPath(summary, ['geogCover'], codebookLanguage));
+    addBlock(studyDescription, labels.timePeriod, dateValuesAtPath(summary, ['timePrd'], codebookLanguage));
+    addBlock(studyDescription, labels.universe, valuesAtPath(summary, ['universe'], codebookLanguage));
 
     const dataColl = firstAtPath(studyDscr, ['method', 'dataColl']);
     const anlyInfo = firstAtPath(studyDscr, ['method', 'anlyInfo']);
     const methodology: CodebookPdfTextBlock[] = [];
-    addBlock(methodology, labels.sampling, valuesAtPath(dataColl, ['sampProc'], language));
-    addBlock(methodology, labels.collectionMode, valuesAtPath(dataColl, ['collMode'], language));
-    addBlock(methodology, labels.instrument, valuesAtPath(dataColl, ['resInstru'], language));
-    addBlock(methodology, labels.weighting, valuesAtPath(dataColl, ['weight'], language));
+    addBlock(methodology, labels.sampling, valuesAtPath(dataColl, ['sampProc'], codebookLanguage));
+    addBlock(methodology, labels.collectionMode, valuesAtPath(dataColl, ['collMode'], codebookLanguage));
+    addBlock(methodology, labels.instrument, valuesAtPath(dataColl, ['resInstru'], codebookLanguage));
+    addBlock(methodology, labels.weighting, valuesAtPath(dataColl, ['weight'], codebookLanguage));
     addBlock(methodology, labels.processing, [
-        ...valuesAtPath(dataColl, ['cleanOps'], language),
-        ...valuesAtPath(dataColl, ['dataCollector'], language),
+        ...valuesAtPath(dataColl, ['cleanOps'], codebookLanguage),
+        ...valuesAtPath(dataColl, ['dataCollector'], codebookLanguage),
     ]);
-    addBlock(methodology, labels.responseRate, valuesAtPath(anlyInfo, ['respRate'], language));
+    addBlock(methodology, labels.responseRate, valuesAtPath(anlyInfo, ['respRate'], codebookLanguage));
 
     const dataAccess = firstAtPath(studyDscr, ['dataAccs']);
     const access: CodebookPdfTextBlock[] = [];
     for (const key of ['conditions', 'restrctn', 'confDec', 'specPerm', 'citReq', 'deposReq', 'disclaimer', 'contact']) {
         const label = options.translate(`codebook.${key}`);
-        addBlock(access, label, valuesAtPath(dataAccess, ['useStmt', key], language));
+        addBlock(access, label, valuesAtPath(dataAccess, ['useStmt', key], codebookLanguage));
     }
 
     const appendices: CodebookPdfTextBlock[] = [];
     for (const other of childNodes(root, 'otherMat')) {
-        const label = firstValue(other, ['labl'], language) || labels.appendices;
+        const label = firstValue(other, ['labl'], codebookLanguage) || labels.appendices;
         const values = [
-            ...valuesAtPath(other, ['txt'], language),
-            ...valuesAtPath(other, ['notes'], language),
-            localizedText(other, language),
+            ...valuesAtPath(other, ['txt'], codebookLanguage),
+            ...valuesAtPath(other, ['notes'], codebookLanguage),
+            localizedText(other, codebookLanguage),
         ];
         addBlock(appendices, label, values);
     }
 
     return {
         schemaVersion: 1,
-        language,
+        pdfLanguage,
+        codebookLanguage,
         frequencyTableStyle: options.frequencyTableStyle || 'enriched',
         generatedAt: options.generatedAt || new Date().toISOString(),
         title,

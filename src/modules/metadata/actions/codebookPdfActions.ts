@@ -24,6 +24,7 @@ type CodebookPdfActionsDeps = {
     promptPdfFrequencyTableStyle?: typeof hostDialogs.promptPdfFrequencyTableStyle;
     promptSavePdfFile?: typeof hostDialogs.promptSavePdfFile;
     exportPdfDocument?: typeof exportCodebookPdfDocument;
+    getPdfLanguage?: () => string;
     getBackend?: () => Backend;
     getVariableMetadataBatch?: (backend: Backend, names: string[]) => Promise<unknown[]>;
 };
@@ -92,12 +93,14 @@ export const createCodebookPdfActions = (deps: CodebookPdfActionsDeps) => {
             await (deps.flushActiveRendererEdit ?? hostView.flushActiveRendererEdit)(win);
             hostView.sendCover(win, i18n.t('messages.pdf.preparing'));
             const languageState = getDocumentLanguageState();
-            const language = languageState.selectedLanguage || languageState.languages[0] || i18n.getLocale() || 'en';
+            const codebookLanguage = languageState.selectedLanguage || languageState.languages[0] || 'en';
+            const pdfLanguage = (deps.getPdfLanguage ?? i18n.getLocale)() || 'en';
             const result = await (deps.exportPdfDocument ?? exportCodebookPdfDocument)({
                 filePath,
-                language,
+                codebookLanguage,
+                pdfLanguage,
                 frequencyTableStyle,
-                translate: (key) => i18n.tForLocale(key, language),
+                translate: (key) => i18n.tForLocale(key, pdfLanguage),
                 getLoadedCodebook,
                 getSourcePath: getLoadedCodebookSourcePath,
                 hasXmlIndex: () => !!getVarXmlIndex(),

@@ -109,7 +109,8 @@ const variableXml = `
 test('projects the selected document language without mixing translated siblings', () => {
     const tree = parseXmlToTree(codebookXml);
     const model = projectCodebookPdfModel(tree, {
-        language: 'ro',
+        codebookLanguage: 'ro',
+        pdfLanguage: 'en',
         translate: (key) => key,
         generatedAt: '2026-08-15T12:00:00.000Z',
         variableSources: [{ name: 'age', xml: variableXml }],
@@ -117,7 +118,8 @@ test('projects the selected document language without mixing translated siblings
     });
 
     assert.equal(model.schemaVersion, 1);
-    assert.equal(model.language, 'ro');
+    assert.equal(model.codebookLanguage, 'ro');
+    assert.equal(model.pdfLanguage, 'en');
     assert.equal(model.frequencyTableStyle, 'enriched');
     assert.equal(model.labels.decimals, 'pdf.decimals');
     assert.equal(model.title, 'Studiul valorilor sociale');
@@ -160,7 +162,8 @@ test('projects the selected document language without mixing translated siblings
 
 test('derives detailed frequencies only when category rows reconcile with an explicit DDI total', () => {
     const project = (xml) => projectCodebookPdfModel(parseXmlToTree(codebookXml), {
-        language: 'en',
+        codebookLanguage: 'en',
+        pdfLanguage: 'en',
         translate: (key) => key,
         variableSources: [{ name: 'age', xml }],
         variableSemanticTypes: { age: 'numcat' },
@@ -194,7 +197,8 @@ test('derives detailed frequencies only when category rows reconcile with an exp
 
 test('semantic type, rather than incidental DDI statistics, selects the analysis sections', () => {
     const project = (semanticType) => projectCodebookPdfModel(parseXmlToTree(codebookXml), {
-        language: 'en',
+        codebookLanguage: 'en',
+        pdfLanguage: 'en',
         translate: (key) => key,
         variableSources: [{ name: 'age', xml: variableXml }],
         variableSemanticTypes: { age: semanticType },
@@ -218,17 +222,39 @@ test('semantic type, rather than incidental DDI statistics, selects the analysis
     assert.deepEqual(project('char').analysis, { frequency: false, summary: false });
 });
 
-test('translates PDF furniture for a document locale without changing the UI locale', () => {
+test('translates PDF furniture independently from the DDI Codebook language and UI locale', () => {
     i18n.init('en');
     assert.equal(i18n.tForLocale('pdf.contents', 'ro-RO'), 'Cuprins');
     assert.equal(i18n.tForLocale('pdf.decimals', 'en'), 'Decimals');
     assert.equal(i18n.t('pdf.contents'), 'Contents');
     assert.equal(i18n.getLocale(), 'en');
+
+    const model = projectCodebookPdfModel(parseXmlToTree(codebookXml), {
+        codebookLanguage: 'en',
+        pdfLanguage: 'ro',
+        translate: (key) => i18n.tForLocale(key, 'ro'),
+        variableSources: [{ name: 'age', xml: variableXml }],
+    });
+    assert.equal(model.title, 'Social values study');
+    assert.equal(model.variables[0].label, 'Respondent age');
+    assert.equal(model.labels.contents, 'Cuprins');
+    assert.equal(model.labels.summaryStatistics, 'Statistici descriptive');
+    assert.equal(
+        model.variables[0].summary.find((field) => field.label === 'Măsurare').value,
+        'raport',
+    );
+    assert.equal(model.documentInformation.some((field) => (
+        field.label === 'Limba PDF' && field.value === 'ro'
+    )), true);
+    assert.equal(model.documentInformation.some((field) => (
+        field.label === 'Limba conținutului DDI' && field.value === 'en'
+    )), true);
 });
 
 test('bundled Typst template renders the projected codebook model', () => {
     const model = projectCodebookPdfModel(parseXmlToTree(codebookXml), {
-        language: 'ro',
+        codebookLanguage: 'ro',
+        pdfLanguage: 'ro',
         translate: (key) => i18n.tForLocale(key, 'ro'),
         generatedAt: '2026-08-15T12:00:00.000Z',
         variableSources: [{ name: 'age', xml: variableXml }],
@@ -245,7 +271,8 @@ test('bundled Typst template renders the projected codebook model', () => {
 
 test('bundled Typst template renders the optional R-like frequency table', () => {
     const model = projectCodebookPdfModel(parseXmlToTree(codebookXml), {
-        language: 'en',
+        codebookLanguage: 'en',
+        pdfLanguage: 'en',
         frequencyTableStyle: 'r-like',
         translate: (key) => i18n.tForLocale(key, 'en'),
         generatedAt: '2026-08-15T12:00:00.000Z',

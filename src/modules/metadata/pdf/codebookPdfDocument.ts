@@ -55,7 +55,8 @@ type LanguageValidation = () => Promise<{ ok: boolean; error?: string }>;
 
 export type ExportCodebookPdfDocumentOptions = {
     filePath: string;
-    language: string;
+    codebookLanguage: string;
+    pdfLanguage: string;
     frequencyTableStyle?: CodebookPdfFrequencyTableStyle;
     translate: CodebookPdfTranslator;
     getLoadedCodebook?: () => unknown;
@@ -112,7 +113,8 @@ export const exportCodebookPdfDocument = async (
             ? await options.readVariableSemanticTypes(variableSources.sources.map((source) => String(source.name || '')).filter(Boolean))
             : {};
         const model = (options.projectModel ?? projectCodebookPdfModel)(book, {
-            language: options.language || 'en',
+            codebookLanguage: options.codebookLanguage || 'en',
+            pdfLanguage: options.pdfLanguage || 'en',
             translate: options.translate,
             generatedAt: options.generatedAt,
             variableSources: variableSources.sources,

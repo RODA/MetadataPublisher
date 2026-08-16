@@ -35,7 +35,8 @@ test('PDF document export runs hydration and language validation before projecti
     let written = null;
     const result = await exportCodebookPdfDocument({
         filePath: '/virtual/study.pdf',
-        language: 'ro',
+        codebookLanguage: 'ro',
+        pdfLanguage: 'en',
         frequencyTableStyle: 'r-like',
         translate: (key) => key,
         getLoadedCodebook: () => minimalBook,
@@ -59,7 +60,7 @@ test('PDF document export runs hydration and language validation before projecti
             return { age: 'numcat' };
         },
         projectModel: (book, options) => {
-            calls.push(`project:${options.language}:${options.frequencyTableStyle}`);
+            calls.push(`project:${options.codebookLanguage}:${options.pdfLanguage}:${options.frequencyTableStyle}`);
             assert.deepEqual(options.variableSemanticTypes, { age: 'numcat' });
             return { schemaVersion: 1, title: book.children[0].children[0].children[0].children[0].value };
         },
@@ -80,7 +81,7 @@ test('PDF document export runs hydration and language validation before projecti
     });
 
     assert.equal(result.ok, true);
-    assert.deepEqual(calls, ['hydrate', 'validate', 'variables', 'semantics', 'project:ro:r-like', 'resources', 'compile', 'write']);
+    assert.deepEqual(calls, ['hydrate', 'validate', 'variables', 'semantics', 'project:ro:en:r-like', 'resources', 'compile', 'write']);
     assert.deepEqual(written, { filePath: '/virtual/study.pdf', bytes: [1, 2, 3] });
 });
 
@@ -110,7 +111,8 @@ test('PDF document export stops before projection when multilingual validation f
     let projected = false;
     const result = await exportCodebookPdfDocument({
         filePath: '/virtual/study.pdf',
-        language: 'en',
+        codebookLanguage: 'en',
+        pdfLanguage: 'en',
         translate: (key) => key,
         getLoadedCodebook: () => minimalBook,
         getSourcePath: () => null,
@@ -151,7 +153,7 @@ test('PDF target defaults beside the current XML or dataset source', () => {
     });
 });
 
-test('native PDF action exports the selected document language without clearing dirty state', async () => {
+test('native PDF action keeps the PDF and DDI Codebook languages independent', async () => {
     cdb.codebookStore.reset();
     cdb.setLoadedCodebook(minimalBook);
     cdb.setLoadedCodebookSourcePath('/archive/study.xml');
@@ -168,6 +170,7 @@ test('native PDF action exports the selected document language without clearing 
     try {
         const actions = createCodebookPdfActions({
             getWindow: () => win,
+            getPdfLanguage: () => 'en',
             flushActiveRendererEdit: async () => {},
             promptPdfFrequencyTableStyle: async (_window, options) => {
                 assert.equal(options.enrichedLabel, 'Enriched');
@@ -180,7 +183,8 @@ test('native PDF action exports the selected document language without clearing 
             exportPdfDocument: async (options) => {
                 exported = {
                     filePath: options.filePath,
-                    language: options.language,
+                    codebookLanguage: options.codebookLanguage,
+                    pdfLanguage: options.pdfLanguage,
                     frequencyTableStyle: options.frequencyTableStyle,
                     contentsLabel: options.translate('pdf.contents'),
                 };
@@ -190,9 +194,10 @@ test('native PDF action exports the selected document language without clearing 
         assert.equal(await actions.promptExportPdf(), true);
         assert.deepEqual(exported, {
             filePath: '/archive/study.pdf',
-            language: 'ro',
+            codebookLanguage: 'ro',
+            pdfLanguage: 'en',
             frequencyTableStyle: 'r-like',
-            contentsLabel: 'Cuprins',
+            contentsLabel: 'Contents',
         });
         assert.equal(cdb.isCodebookDirty(), true);
         assert.equal(coverEvents.some(([event]) => event === 'addCover'), true);
