@@ -24,6 +24,7 @@ type CodebookActions = {
     promptLoadCodebook: () => Promise<unknown> | unknown;
     promptSaveDDIXml?: () => Promise<unknown> | unknown;
     promptSaveAsDDIXml?: () => Promise<unknown> | unknown;
+    promptExportPdf?: () => Promise<unknown> | unknown;
 };
 
 type BuildMainMenuTemplateOptions = {
@@ -154,6 +155,13 @@ export const buildMainMenuTemplate = (options: BuildMainMenuTemplateOptions): Me
             accelerator: 'CommandOrControl+Shift+S',
             click: async () => {
                 try { await codebookActions.promptSaveAsDDIXml?.(); } catch (error) { reportMenuError('save-as', error); }
+            },
+        },
+        { type: 'separator' },
+        {
+            label: t('menu.file.exportPdf'),
+            click: async () => {
+                try { await codebookActions.promptExportPdf?.(); } catch (error) { reportMenuError('export-pdf', error); }
             },
         },
         { role: 'quit', label: t('menu.quit') },

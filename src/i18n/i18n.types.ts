@@ -8,5 +8,6 @@ export interface I18N {
   getLocale: () => string;
   availableLocales: (fromDir?: string) => string[];
   t: (key: string, vars?: Record<string, string>, fromDir?: string) => string;
+  tForLocale: (key: string, locale: string, vars?: Record<string, string>, fromDir?: string) => string;
   translateDocument: (root: Document, fromDir?: string) => void;
 }

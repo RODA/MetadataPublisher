@@ -29,6 +29,7 @@
     "smoke:renderer-hardening": "npm run build && electron scripts/smoke-renderer-hardening.js",
     "smoke:sav-renderer": "npm run build && electron scripts/smoke-sav-renderer.js /Users/dusadrian/_ESS9RO.sav",
     "smoke:picker-lifecycle": "npm run build && electron scripts/smoke-picker-lifecycle.js /Users/dusadrian/_ESS9RO_v2.xml",
+    "smoke:typst": "npm run build && electron scripts/smoke-typst.js",
     "smoke:packaged-security": "node scripts/smoke-packaged-security.js",
     "predist": "cross-env NODE_ENV=production node scripts/check-env.js",
     "dist": "cross-env MP_SKIP_CODESIGN=true node scripts/dist-dispatch.js",
@@ -84,6 +85,20 @@
       {
         "from": "src/library/R",
         "to": "library/R",
+        "filter": [
+          "**/*"
+        ]
+      },
+      {
+        "from": "src/assets/pdf",
+        "to": "pdf",
+        "filter": [
+          "**/*"
+        ]
+      },
+      {
+        "from": "src/assets/fonts",
+        "to": "fonts",
         "filter": [
           "**/*"
         ]
@@ -145,6 +160,7 @@
     "typescript": "^5.9.3"
   },
   "dependencies": {
+    "@myriaddreamin/typst-ts-node-compiler": "0.7.0",
     "pako": "^2.1.0",
     "preact": "^10.29.2",
     "sortablejs": "^1.15.6",

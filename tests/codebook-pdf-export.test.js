@@ -1,0 +1,249 @@
+/** Verifies PDF export orchestration, atomic writes, defaults, and native action wiring. */
+
+const assert = require('node:assert/strict');
+const fs = require('node:fs');
+const os = require('node:os');
+const path = require('node:path');
+const test = require('node:test');
+
+const cdb = require('../dist/modules/metadata/codebook');
+const { buildMainMenuTemplate } = require('../dist/host/electron/mainProcessMenu');
+const {
+    createCodebookPdfActions,
+    readPdfVariableSemanticTypes,
+} = require('../dist/modules/metadata/actions/codebookPdfActions');
+const { exportCodebookPdfDocument } = require('../dist/modules/metadata/pdf/codebookPdfDocument');
+const { writePdfBytesAtomic } = require('../dist/modules/metadata/pdf/codebookPdfExport');
+const { resolveCodebookPdfDialogDefaults } = require('../dist/modules/metadata/pdf/codebookPdfTarget');
+
+const minimalBook = {
+    name: 'codeBook',
+    children: [{
+        name: 'stdyDscr',
+        children: [{
+            name: 'citation',
+            children: [{
+                name: 'titlStmt',
+                children: [{ name: 'titl', value: 'Test study' }],
+            }],
+        }],
+    }],
+};
+
+test('PDF document export runs hydration and language validation before projection', async () => {
+    const calls = [];
+    let written = null;
+    const result = await exportCodebookPdfDocument({
+        filePath: '/virtual/study.pdf',
+        language: 'ro',
+        frequencyTableStyle: 'r-like',
+        translate: (key) => key,
+        getLoadedCodebook: () => minimalBook,
+        getSourcePath: () => '/virtual/study.xml',
+        hasXmlIndex: () => true,
+        ensureVarFragmentStoreComplete: async () => {
+            calls.push('hydrate');
+            return { ok: true };
+        },
+        validateLanguages: async () => {
+            calls.push('validate');
+            return { ok: true };
+        },
+        readVariableSources: async () => {
+            calls.push('variables');
+            return { ok: true, sources: [{ name: 'age', xml: '<var name="age"/>' }] };
+        },
+        readVariableSemanticTypes: async (names) => {
+            calls.push('semantics');
+            assert.deepEqual(names, ['age']);
+            return { age: 'numcat' };
+        },
+        projectModel: (book, options) => {
+            calls.push(`project:${options.language}:${options.frequencyTableStyle}`);
+            assert.deepEqual(options.variableSemanticTypes, { age: 'numcat' });
+            return { schemaVersion: 1, title: book.children[0].children[0].children[0].children[0].value };
+        },
+        resolveResources: () => {
+            calls.push('resources');
+            return { templatePath: '/virtual/codebook.typ', templateText: 'template', fontPaths: [] };
+        },
+        compilePdf: () => {
+            calls.push('compile');
+            return Uint8Array.from([1, 2, 3]);
+        },
+        writePdf: async (filePath, bytes) => {
+            calls.push('write');
+            written = { filePath, bytes: Array.from(bytes) };
+        },
+        generatedAt: '2026-08-15T12:00:00.000Z',
+        noCodebookMessage: 'no-codebook',
+    });
+
+    assert.equal(result.ok, true);
+    assert.deepEqual(calls, ['hydrate', 'validate', 'variables', 'semantics', 'project:ro:r-like', 'resources', 'compile', 'write']);
+    assert.deepEqual(written, { filePath: '/virtual/study.pdf', bytes: [1, 2, 3] });
+});
+
+test('PDF semantic-type enrichment accepts only DDIwR classifications and fails open', async () => {
+    const backend = {};
+    const semantics = await readPdfVariableSemanticTypes({
+        getBackend: () => backend,
+        getVariableMetadataBatch: async (receivedBackend, names) => {
+            assert.equal(receivedBackend, backend);
+            assert.deepEqual(names, ['age', 'sex', 'comment']);
+            return [
+                { name: 'age', semantic_type: 'numcat' },
+                { name: 'sex', semantic_type: 'CAT' },
+                { name: 'comment', semantic_type: 'invalid' },
+            ];
+        },
+    }, ['age', 'sex', 'comment']);
+    assert.deepEqual(semantics, { age: 'numcat', sex: 'cat' });
+
+    assert.deepEqual(await readPdfVariableSemanticTypes({
+        getBackend: () => backend,
+        getVariableMetadataBatch: async () => { throw new Error('dataset unavailable'); },
+    }, ['age']), {});
+});
+
+test('PDF document export stops before projection when multilingual validation fails', async () => {
+    let projected = false;
+    const result = await exportCodebookPdfDocument({
+        filePath: '/virtual/study.pdf',
+        language: 'en',
+        translate: (key) => key,
+        getLoadedCodebook: () => minimalBook,
+        getSourcePath: () => null,
+        hasXmlIndex: () => false,
+        ensureVarFragmentStoreComplete: async () => ({ ok: true }),
+        validateLanguages: async () => ({ ok: false, error: 'pending-translations' }),
+        projectModel: () => {
+            projected = true;
+            throw new Error('unexpected projection');
+        },
+        noCodebookMessage: 'no-codebook',
+    });
+
+    assert.deepEqual(result, { ok: false, error: 'pending-translations' });
+    assert.equal(projected, false);
+});
+
+test('PDF bytes replace the chosen target atomically without leaving temporary files', async () => {
+    const directory = await fs.promises.mkdtemp(path.join(os.tmpdir(), 'mp-pdf-export-'));
+    const target = path.join(directory, 'study.pdf');
+    try {
+        await fs.promises.writeFile(target, 'old', 'utf8');
+        await writePdfBytesAtomic(target, Uint8Array.from([37, 80, 68, 70, 45]));
+        assert.deepEqual(Array.from(await fs.promises.readFile(target)), [37, 80, 68, 70, 45]);
+        assert.deepEqual((await fs.promises.readdir(directory)).sort(), ['study.pdf']);
+    } finally {
+        await fs.promises.rm(directory, { recursive: true, force: true });
+    }
+});
+
+test('PDF target defaults beside the current XML or dataset source', () => {
+    assert.deepEqual(resolveCodebookPdfDialogDefaults({
+        sourcePath: '/archive/study.xml',
+        homeDir: '/home/example',
+    }), {
+        defaultName: 'study.pdf',
+        defaultPath: path.join('/archive', 'study.pdf'),
+    });
+});
+
+test('native PDF action exports the selected document language without clearing dirty state', async () => {
+    cdb.codebookStore.reset();
+    cdb.setLoadedCodebook(minimalBook);
+    cdb.setLoadedCodebookSourcePath('/archive/study.xml');
+    cdb.setDocumentLanguages(['ro', 'en']);
+    cdb.setCodebookDirty(true);
+    const coverEvents = [];
+    const win = {
+        isDestroyed: () => false,
+        webContents: {
+            send: (...args) => coverEvents.push(args),
+        },
+    };
+    let exported = null;
+    try {
+        const actions = createCodebookPdfActions({
+            getWindow: () => win,
+            flushActiveRendererEdit: async () => {},
+            promptPdfFrequencyTableStyle: async (_window, options) => {
+                assert.equal(options.enrichedLabel, 'Enriched');
+                return 'r-like';
+            },
+            promptSavePdfFile: async (_window, options) => {
+                assert.equal(options.defaultPath, path.join('/archive', 'study.pdf'));
+                return '/archive/study.pdf';
+            },
+            exportPdfDocument: async (options) => {
+                exported = {
+                    filePath: options.filePath,
+                    language: options.language,
+                    frequencyTableStyle: options.frequencyTableStyle,
+                    contentsLabel: options.translate('pdf.contents'),
+                };
+                return { ok: true, model: {} };
+            },
+        });
+        assert.equal(await actions.promptExportPdf(), true);
+        assert.deepEqual(exported, {
+            filePath: '/archive/study.pdf',
+            language: 'ro',
+            frequencyTableStyle: 'r-like',
+            contentsLabel: 'Cuprins',
+        });
+        assert.equal(cdb.isCodebookDirty(), true);
+        assert.equal(coverEvents.some(([event]) => event === 'addCover'), true);
+        assert.equal(coverEvents.some(([event]) => event === 'removeCover'), true);
+    } finally {
+        cdb.codebookStore.reset();
+    }
+});
+
+test('native PDF action stops before the save dialog when table-style selection is cancelled', async () => {
+    cdb.codebookStore.reset();
+    cdb.setLoadedCodebook(minimalBook);
+    let savePrompted = false;
+    try {
+        const actions = createCodebookPdfActions({
+            getWindow: () => ({ isDestroyed: () => false, webContents: { send: () => {} } }),
+            promptPdfFrequencyTableStyle: async () => null,
+            promptSavePdfFile: async () => {
+                savePrompted = true;
+                return '/archive/study.pdf';
+            },
+        });
+        assert.equal(await actions.promptExportPdf(), false);
+        assert.equal(savePrompted, false);
+    } finally {
+        cdb.codebookStore.reset();
+    }
+});
+
+test('native File menu exposes the PDF codebook action', async () => {
+    let exported = false;
+    const template = buildMainMenuTemplate({
+        auxiliaryWindows: { createAboutWindow: () => {} },
+        backendBoot: { isBooting: () => false },
+        codebookActions: {
+            promptLoadCodebook: async () => {},
+            promptExportPdf: async () => { exported = true; },
+        },
+        dialog: { showErrorBox: () => {} },
+        getLocale: () => 'en',
+        getMainWindow: () => null,
+        getLocales: () => ['en'],
+        rebuildApplicationMenu: () => {},
+        setLocale: () => {},
+        settings: { get: () => 'both', set: () => {} },
+        t: (key) => key,
+        confirmDiscardUnsavedChanges: async () => true,
+    });
+    const fileMenu = template.find((item) => item.label === 'menu.file');
+    const exportItem = fileMenu.submenu.find((item) => item.label === 'menu.file.exportPdf');
+    assert.ok(exportItem);
+    await exportItem.click();
+    assert.equal(exported, true);
+});

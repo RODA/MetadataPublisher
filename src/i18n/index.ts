@@ -55,6 +55,27 @@ function flatGet(dict: Dictionary, key: string): string | undefined {
   return dict[key];
 }
 
+function translateForLocale(
+  key: string,
+  locale: string,
+  vars: Record<string, string> | undefined,
+  fromDir: string
+): string {
+  const dir = localesDir(fromDir);
+  const requested = String(locale || 'en').trim().toLowerCase();
+  const baseLocale = requested.split(/[-_]/)[0] || 'en';
+  const primary = loadDict(requested, dir);
+  const base = requested === baseLocale ? primary : loadDict(baseLocale, dir);
+  const fallback = loadDict('en', dir);
+  let phrase = flatGet(primary, key) ?? flatGet(base, key) ?? flatGet(fallback, key) ?? key;
+  if (vars) {
+    for (const [name, value] of Object.entries(vars)) {
+      phrase = phrase.replace(new RegExp(`\\{${name}\\}`, 'g'), value);
+    }
+  }
+  return phrase;
+}
+
 export const i18n: I18N = {
   init: function (lang, fromDir = __dirname) {
     const base = localesDir(fromDir);
@@ -87,16 +108,11 @@ export const i18n: I18N = {
   },
 
   t: function (key, vars, fromDir = __dirname) {
-    const dir = localesDir(fromDir);
-    const primary = loadDict(currentLocale, dir);
-    const fallback = loadDict('en', dir);
-    let phrase = flatGet(primary, key) ?? flatGet(fallback, key) ?? key;
-    if (vars) {
-      for (const [k, v] of Object.entries(vars)) {
-        phrase = phrase.replace(new RegExp(`\\{${k}\\}`, 'g'), v);
-      }
-    }
-    return phrase;
+    return translateForLocale(key, currentLocale, vars, fromDir);
+  },
+
+  tForLocale: function (key, locale, vars, fromDir = __dirname) {
+    return translateForLocale(key, locale, vars, fromDir);
   },
 
   translateDocument: function (root, fromDir = __dirname) {

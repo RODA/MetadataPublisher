@@ -484,8 +484,10 @@ env$mp_get_fast_payload <- function(var_names = NULL, force = FALSE) {
                 var_obj <- ds_use[[vn]]
                 if (is.null(var_obj) && i <= ncol(ds_use)) var_obj <- ds_use[[i]]
                 possible_weight <- FALSE
+                semantic_type <- ""
                 if (!is.null(var_obj)) {
                     ctype <- DDIwR::checkType(var_obj)
+                    semantic_type <- as.character(ctype)[1]
                     labels <- attr(var_obj, "labels", exact = TRUE)
                     if (grepl("num", ctype)) {
                         vs <- var_obj[!is.na(var_obj)]
@@ -521,6 +523,7 @@ env$mp_get_fast_payload <- function(var_names = NULL, force = FALSE) {
                         d0 <- if (!is.null(st$dcml)) suppressWarnings(as.integer(st$dcml)) else meta$decimals
                         if (is.na(d0)) NA_integer_ else d0
                     },
+                    semantic_type = semantic_type,
                     possible_weight = possible_weight
                 )
             }
