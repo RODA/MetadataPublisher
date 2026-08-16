@@ -39,6 +39,15 @@ const lookup = (key: string): string => {
     return dictionaries[currentLocale]?.[key] ?? dictionaries.en[key] ?? key;
 };
 
+const lookupForLocale = (key: string, locale: string): string => {
+    const requested = String(locale || 'en').trim().toLowerCase();
+    const base = requested.split(/[-_]/)[0] || 'en';
+    return dictionaries[requested]?.[key]
+        ?? dictionaries[base]?.[key]
+        ?? dictionaries.en[key]
+        ?? key;
+};
+
 export const i18n: I18N = {
     init: (lang) => {
         setBrowserLocale(lang || getBridge()?.getLocale() || currentLocale);
@@ -53,6 +62,9 @@ export const i18n: I18N = {
     availableLocales: () => Object.keys(dictionaries).sort(),
     t: (key, vars) => {
         return interpolate(lookup(key), vars);
+    },
+    tForLocale: (key, locale, vars) => {
+        return interpolate(lookupForLocale(key, locale), vars);
     },
     translateDocument: (root) => {
         root.querySelectorAll('[data-i18n]').forEach((el) => {

@@ -27,6 +27,7 @@ import { buildMainMenuTemplate, ensureDefaultTreeLabelMode } from './host/electr
 import { registerMainProcessIpc } from './host/electron/mainProcessIpc';
 import { runPackagedSecuritySmoke } from './host/electron/packagedSecuritySmoke';
 import { createUnsavedChangesPrompt } from './host/electron/unsavedChangesPrompt';
+import { createCodebookPdfActions } from './modules/metadata/actions/codebookPdfActions';
 
 app.setName('MetadataPublisher');
 
@@ -117,10 +118,17 @@ const backendBoot = createBackendBootController({
     },
 });
 
+const pdfActions = createCodebookPdfActions({
+    getWindow: () => (mainWindow && !mainWindow.isDestroyed() ? mainWindow : null),
+    getBackend,
+    getVariableMetadataBatch: cdbact.getVariableMetadataBatch,
+});
+
 const codebookActions = cdbact.createCodebookActions({
     getMainWindow: () => (mainWindow && !mainWindow.isDestroyed() ? mainWindow : null),
     dropTempDir: DROP_TEMP_DIR,
     confirmDiscardUnsavedChanges,
+    promptExportPdf: pdfActions.promptExportPdf,
 });
 
 function createMainWindow() {

@@ -180,8 +180,8 @@ test('metadata batch normalization preserves an absent possible-weight signal', 
                 result: {
                     vars: [
                         { name: 'unknown' },
-                        { name: 'rejected', possible_weight: false },
-                        { name: 'accepted', possible_weight: true },
+                        { name: 'rejected', semantic_type: 'cat', possible_weight: false },
+                        { name: 'accepted', semantic_type: 'numcat', possible_weight: true },
                     ],
                 },
             };
@@ -199,6 +199,9 @@ test('metadata batch normalization preserves an absent possible-weight signal', 
     assert.equal(rows[0].possible_weight, undefined);
     assert.equal(rows[1].possible_weight, false);
     assert.equal(rows[2].possible_weight, true);
+    assert.equal(rows[0].semantic_type, '');
+    assert.equal(rows[1].semantic_type, 'cat');
+    assert.equal(rows[2].semantic_type, 'numcat');
     assert.deepEqual(calls[0].opts, { returnValue: undefined, priority: 'background' });
 });
 

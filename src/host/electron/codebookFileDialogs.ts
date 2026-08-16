@@ -1,6 +1,7 @@
 /** Centralizes native open/save dialogs and normalizes cancellation to null. */
 
 import { BrowserWindow, dialog } from 'electron';
+import type { CodebookPdfFrequencyTableStyle } from '../../modules/metadata/pdf/codebookPdfModel';
 
 export const showErrorBox = (
     title: string,
@@ -54,4 +55,44 @@ export const promptSaveDdiXmlFile = async (
     }
 
     return filePath;
+};
+
+export const promptSavePdfFile = async (
+    win: BrowserWindow,
+    opts: {
+        title: string;
+        defaultPath: string;
+        filterName: string;
+    }
+): Promise<string | null> => {
+    const { canceled, filePath } = await dialog.showSaveDialog(win, {
+        title: opts.title,
+        defaultPath: opts.defaultPath,
+        filters: [{ name: opts.filterName, extensions: ['pdf'] }],
+    });
+    return canceled || !filePath ? null : filePath;
+};
+
+export const promptPdfFrequencyTableStyle = async (
+    win: BrowserWindow,
+    opts: {
+        title: string;
+        message: string;
+        enrichedLabel: string;
+        rLikeLabel: string;
+        cancelLabel: string;
+    },
+): Promise<CodebookPdfFrequencyTableStyle | null> => {
+    const { response } = await dialog.showMessageBox(win, {
+        type: 'question',
+        title: opts.title,
+        message: opts.message,
+        buttons: [opts.enrichedLabel, opts.rLikeLabel, opts.cancelLabel],
+        defaultId: 0,
+        cancelId: 2,
+        noLink: true,
+    });
+    if (response === 0) return 'enriched';
+    if (response === 1) return 'r-like';
+    return null;
 };

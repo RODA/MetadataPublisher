@@ -110,6 +110,7 @@ type CodebookActionsDeps = {
     getMainWindow: () => hostView.CodebookHostWindow | null;
     dropTempDir: string;
     confirmDiscardUnsavedChanges: () => Promise<boolean>;
+    promptExportPdf?: () => Promise<boolean>;
 };
 
 export { persistVarFragmentAndOrder, persistVarFragmentShadowVoid, setVarFragmentOrderAndPersistVoid };
@@ -258,6 +259,7 @@ export const createCodebookActions = (deps: CodebookActionsDeps) => {
         promptLoadCodebook: loadActions.promptLoadCodebook,
         promptSaveDDIXml: saveActions.promptSaveDDIXml,
         promptSaveAsDDIXml: saveActions.promptSaveAsDDIXml,
+        promptExportPdf: deps.promptExportPdf,
         // backward-compatible alias (to be removed)
         promptExportDDIXml: saveActions.promptSaveAsDDIXml,
     };

@@ -336,6 +336,7 @@ export const getVariableMetadataBatch = async (
             measure: String(v?.measure ?? ''),
             width: v?.width,
             decimals: v?.decimals,
+            semantic_type: String(v?.semantic_type ?? ''),
             possible_weight: normalizeOptionalBoolean(v?.possible_weight),
             id: v?.id,
             var_xml: typeof v?.var_xml === 'string' ? v.var_xml : ''
