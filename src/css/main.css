@@ -1680,11 +1680,9 @@ Now their labels begin exactly where the label "Variables" begins
 }
 
 .document-language__select {
-  height: 26px;
-  min-width: 64px;
-  border: 1px solid #6a6a6a;
-  border-radius: 4px;
-  background: #fff;
+  flex: 0 0 auto;
+  min-width: 44px;
+  font-size: 0.8rem;
 }
 
 .document-language__pending {
