@@ -458,17 +458,21 @@ class NativeRWorker {
 
     private killProcess(proc: ChildProcess, signal: NodeJS.Signals) {
         if (!proc.pid) return;
+        let groupError: unknown = null;
         try {
             if (process.platform !== 'win32') {
                 process.kill(-proc.pid, signal);
-            } else {
-                proc.kill(signal);
+                return;
             }
         } catch (error) {
-            logger.warn('failed to kill native R process group', { signal, error });
-            try { proc.kill(signal); } catch (fallbackError) {
-                logger.warn('failed to kill native R process', { signal, error: fallbackError });
-            }
+            groupError = error;
+        }
+
+        try {
+            proc.kill(signal);
+        } catch (error) {
+            if ((error as NodeJS.ErrnoException)?.code === 'ESRCH') return;
+            logger.warn('failed to kill native R process', { signal, groupError, error });
         }
     }
 }
@@ -479,6 +483,7 @@ let nativeRInitialized = false;
 let nativeNotFoundNotified = false;
 let nativeMissingPackagesNotified = false;
 let nativeInitFailedNotified = false;
+let nativeReadyPromise: Promise<BackendInitStatus> | null = null;
 const backendRunQueue = createPriorityTaskQueue();
 
 const enqueueBackendRun = <T>(
@@ -717,10 +722,7 @@ const getNativeRscriptCandidates = async (): Promise<RscriptCandidate[]> => {
     return candidates;
 };
 
-const ensureReady = async (): Promise<BackendInitStatus> => {
-    if (nativeRInitialized && nativeRWorker.isReady()) {
-        return 'ready';
-    }
+const initializeNativeR = async (): Promise<BackendInitStatus> => {
     resetNativeReadyState();
 
     const candidates = await getNativeRscriptCandidates().catch(() => [] as RscriptCandidate[]);
@@ -766,6 +768,25 @@ const ensureReady = async (): Promise<BackendInitStatus> => {
         await notifyNativeInitFailed(firstInitError || undefined);
     }
     return 'refused';
+};
+
+const ensureReady = (): Promise<BackendInitStatus> => {
+    if (nativeRInitialized && nativeRWorker.isReady()) {
+        return Promise.resolve('ready');
+    }
+    // Boot, the dataset editor, and other early consumers may all request R at
+    // once. They must share the complete candidate-selection attempt, not just
+    // the worker's current process promise, because fallback stops that process.
+    if (nativeReadyPromise) return nativeReadyPromise;
+
+    const pending = initializeNativeR();
+    const tracked = pending.finally(() => {
+        if (nativeReadyPromise === tracked) {
+            nativeReadyPromise = null;
+        }
+    });
+    nativeReadyPromise = tracked;
+    return tracked;
 };
 
 const run = async (cmd: string, opts?: BackendRunOptions): Promise<BackendRunResult> => {

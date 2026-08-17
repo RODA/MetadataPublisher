@@ -130,10 +130,12 @@ const portableRuntimeCandidates = (fromDir: string): string[] => {
     : [];
 
   return [
-    ...macPortableCandidates,
+    // Development should exercise the runtime shipped by this checkout before
+    // consulting a separately maintained portable-runtime archive.
     path.resolve(fromDir, '../../R-runtime'),
     path.resolve(fromDir, '../R-runtime'),
     path.resolve(process.cwd(), 'R-runtime'),
+    ...macPortableCandidates,
     path.resolve(fromDir, '../../R_Portable'),
     path.resolve(fromDir, '../R_Portable'),
     path.resolve(process.cwd(), 'R_Portable'),
