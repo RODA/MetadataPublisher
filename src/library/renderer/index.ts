@@ -1,6 +1,7 @@
 /** Public barrel for the renderer library's stable entry points. */
 
 export * from './constants';
+export * from './controls/dmSelect';
 export * from './dataset';
 export * from './docLayout';
 export * from './docMeta';

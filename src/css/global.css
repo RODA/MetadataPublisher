@@ -67,6 +67,10 @@ body, input, select, textarea, button {
     --hover-row-color: #cfe6d9; /* afd5bf at about 60% */
     --active-color: #7ab094; /* 7bb798 */
     --hover-color: #afd5bf; /* afd5bf at about 60%, or 7bb798 at about 40% */
+    --dm-select-arrow-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='8' height='6' viewBox='0 0 8 6'%3E%3Cpath fill='%23444' d='M0 0h8L4 6z'/%3E%3C/svg%3E");
+    --dm-select-arrow-size: 8px 6px;
+    --dm-select-arrow-position: right 7px center;
+    --dm-select-arrow-padding-right: 22px;
 }
 
 html, body {

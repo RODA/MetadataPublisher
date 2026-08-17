@@ -80,6 +80,7 @@ import { renderDocMeta } from '../docMeta';
 import { refreshVariableList } from '../variableListRefresh';
 import type { DocumentLanguageState } from '../../../transport/ipcContracts';
 import { setRendererDocumentLanguage } from '../documentLanguageState';
+import { createDmSelect } from '../controls/dmSelect';
 import { createLifecycleOwnerRegistry } from '../lifecycleOwners';
 import {
   captureDocScrollRestore,
@@ -290,17 +291,15 @@ export const initTree: InitTree = () => {
     label.textContent = i18n.t('toolbar.contentLanguage');
     group.appendChild(label);
 
-    const select = document.createElement('select');
+    const select = createDmSelect();
     select.id = 'documentLanguageSelect';
     select.className = 'document-language__select';
     select.setAttribute('aria-label', label.textContent || 'Content language');
-    next.languages.forEach((language) => {
-      const option = document.createElement('option');
-      option.value = language;
-      option.textContent = language;
-      option.selected = language === next.selectedLanguage;
-      select.appendChild(option);
-    });
+    select.setOptions(next.languages);
+    select.value = next.selectedLanguage ?? next.languages[0] ?? '';
+    const longestLanguage = next.languages.reduce((length, language) => Math.max(length, language.length), 2);
+    select.style.width = `${Math.min(96, Math.max(44, 28 + (longestLanguage * 8)))}px`;
+    label.addEventListener('click', () => select.focus());
     select.addEventListener('change', () => {
       void invokeTypedMain(IpcInvoke.documentLanguageSet, select.value);
     });
