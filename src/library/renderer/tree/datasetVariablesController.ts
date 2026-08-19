@@ -306,9 +306,32 @@ export const createVariableTableController = ({
     const typeOptions = buildVariableTypeOptions((key) => i18n.t(key));
     const measureOptions = buildVariableMeasureOptions((key) => i18n.t(key));
 
-    const refreshVariableList = async (selectedName?: string) => {
+    const refreshVariableList = async (
+      selectedName?: string,
+      options: { languageOnly?: boolean; refreshSelectedDetails?: boolean } = {},
+    ) => {
       const bodyElBefore = document.querySelector('.vars-table__body') as HTMLElement | null;
       const prevScrollTop = bodyElBefore?.scrollTop ?? 0;
+      if (options.languageOnly) {
+        const current = getCachedVariableMetadata();
+        if (!current?.length) return;
+        const projections = await runOwnedTask(
+          tableOwner,
+          () => invokeTypedMain(IpcInvoke.variableLanguageProjection, current.map((row) => row.name)),
+        );
+        if (projections.status !== 'completed') return;
+        const labels = new Map(
+          projections.value.map((row) => [String(row.name ?? ''), String(row.label ?? '')]),
+        );
+        const variables = current.map((row) => (
+          labels.has(row.name) ? { ...row, label: labels.get(row.name) ?? '' } : row
+        ));
+        updateVariableCache(variables);
+        renderVariableTable(variables);
+        const bodyElAfter = document.querySelector('.vars-table__body') as HTMLElement | null;
+        if (bodyElAfter) bodyElAfter.scrollTop = prevScrollTop;
+        return;
+      }
       const metadata = await runOwnedTask(
         tableOwner,
         () => invokeTypedMain(IpcInvoke.variableMetadata),
@@ -327,7 +350,9 @@ export const createVariableTableController = ({
             setRendererDatasetSelectedVariable(selectedName);
             setLastRendererDatasetSelectedVariable(selectedName);
             persistTreeState();
-            void loadVariableDetails(selectedName, { statsOnly: true });
+            if (options.refreshSelectedDetails !== false) {
+              void loadVariableDetails(selectedName, { statsOnly: true });
+            }
           }
         }
       } else if (metadata.status === 'failed') {

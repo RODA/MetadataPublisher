@@ -5,7 +5,10 @@ import type { Backend } from '../../modules/backend';
 import { IpcInvoke } from '../../transport/ipcRoutes';
 import * as cdb from '../../modules/metadata/codebook';
 import * as cdbact from '../../modules/metadata/codebookActions';
-import { deriveVarSignalsFromVarXmlJs } from '../../modules/metadata/mutations/codebookMutations';
+import {
+    getCachedVariableLanguageProjection,
+    projectVariableLanguage,
+} from '../../modules/metadata/fragments/variableLanguageProjectionCache';
 
 type VarXmlFragment = {
     xml: string;
@@ -32,27 +35,54 @@ export const registerVariableMetadataIpc = (options: RegisterVariableMetadataIpc
         return cdbact.listVariableNames(getBackend());
     });
 
-    const overlaySelectedLabels = async (rows: unknown[]): Promise<unknown[]> => {
+    const selectedLanguageProjections = async (
+        names: readonly string[],
+    ): Promise<Array<{ name: string; label: string }>> => {
         const language = cdb.getSelectedDocumentLanguage();
-        if (!language) return rows;
-        return await Promise.all(rows.map(async (row) => {
-            if (!row || typeof row !== 'object') return row;
-            const name = String((row as any).name ?? (row as any).Name ?? '').trim();
-            if (!name) return row;
+        if (!language) return names.map((name) => ({ name, label: '' }));
+        return await Promise.all(names.map(async (name) => {
+            const cached = getCachedVariableLanguageProjection(name, language);
+            if (cached !== undefined) return { name, label: cached?.label ?? '' };
             try {
                 const fragment = await readVarXmlFragmentFast(name, { preferSource: true });
-                const signal = fragment?.xml ? deriveVarSignalsFromVarXmlJs(fragment.xml, language) : null;
-                if (!signal) return row;
-                return { ...(row as Record<string, unknown>), label: signal.label ?? '' };
+                const signal = fragment?.xml
+                    ? projectVariableLanguage(name, fragment.xml, language)
+                    : null;
+                return { name, label: signal?.label ?? '' };
             } catch {
-                return row;
+                return { name, label: '' };
             }
         }));
+    };
+
+    const overlaySelectedLabels = async (rows: unknown[]): Promise<unknown[]> => {
+        const names = rows.map((row) => (
+            row && typeof row === 'object'
+                ? String((row as any).name ?? (row as any).Name ?? '').trim()
+                : ''
+        ));
+        const labels = new Map(
+            (await selectedLanguageProjections(names.filter(Boolean)))
+                .map((projection) => [projection.name, projection.label]),
+        );
+        return rows.map((row, index) => {
+            if (!row || typeof row !== 'object') return row;
+            const name = names[index];
+            if (!name || !labels.has(name)) return row;
+            return { ...(row as Record<string, unknown>), label: labels.get(name) ?? '' };
+        });
     };
 
     ipcMain.handle(IpcInvoke.variableMetadata, async () => {
         const rows = await cdbact.listVariableMetadata(getBackend());
         return Array.isArray(rows) ? overlaySelectedLabels(rows) : rows;
+    });
+
+    ipcMain.handle(IpcInvoke.variableLanguageProjection, async (_event, variableNames: unknown) => {
+        const names = Array.isArray(variableNames)
+            ? variableNames.map((name) => String(name ?? '').trim()).filter(Boolean)
+            : [];
+        return selectedLanguageProjections(names);
     });
 
     ipcMain.handle(IpcInvoke.variableOrderSet, async (_event, names: unknown) => {

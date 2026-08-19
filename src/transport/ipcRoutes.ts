@@ -37,6 +37,7 @@ export const IpcInvoke = {
     updateVariableDocState: 'update-variable-doc-state',
     updateVariableMeta: 'update-variable-meta',
     variableCategoriesFromFragment: 'get-variable-categories-from-fragment',
+    variableLanguageProjection: 'get-variable-language-projection',
     variableMetaBatch: 'get-variable-meta-batch',
     variableMetadata: 'get-variable-metadata',
     variableNames: 'get-variable-names',

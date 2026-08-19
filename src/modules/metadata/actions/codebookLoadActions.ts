@@ -68,6 +68,11 @@ export type LoadCodebookFileActionResult =
     | { ok: true }
     | { ok: false; reason: string; error: string };
 
+export type LoadCodebookFileActionOptions = {
+    /** Keep internal or generated source names out of user-facing loading text. */
+    showSourceName?: boolean;
+};
+
 const isLoadedResult = (
     result: Types.LoadCodebookResult | null
 ): result is Extract<Types.LoadCodebookResult, { ok: true }> => {
@@ -90,6 +95,7 @@ export const createCodebookLoadActions = (deps: CodebookLoadActionsDeps) => {
     const loadCodebookFile = async (
         hostFilePath: string,
         importSource: CodebookImportSource = 'unknown',
+        options: LoadCodebookFileActionOptions = {},
     ): Promise<LoadCodebookFileActionResult> => {
         const totalStart = deps.now();
         deps.timingLog('loadCodebookFile:start', { hostFilePath });
@@ -112,13 +118,16 @@ export const createCodebookLoadActions = (deps: CodebookLoadActionsDeps) => {
         const win = deps.getWindow();
         const ext = path.extname(hostFilePath || '').toLowerCase();
         const isXmlInput = ext === '.xml';
+        const loadingMessage = (sourcePath = hostFilePath): string => {
+            if (options.showSourceName === false) return i18n.t('page.main.loader');
+            const fileName = path.basename(sourcePath || '');
+            return fileName
+                ? `${i18n.t('page.main.loader')} ${fileName}`
+                : i18n.t('page.main.loader');
+        };
         if (win) {
             try {
-                const fname = path.basename(hostFilePath || '');
-                const msg = isXmlInput
-                    ? (fname ? `${i18n.t('page.main.loader')} ${fname}` : i18n.t('page.main.loader'))
-                    : (fname ? `${i18n.t('page.main.loader')} ${fname}` : i18n.t('page.main.loader'));
-                hostView.sendCover(win, msg);
+                hostView.sendCover(win, loadingMessage());
             } catch {
                 hostView.sendCover(win, i18n.t('page.main.loader'));
             }
@@ -161,9 +170,7 @@ export const createCodebookLoadActions = (deps: CodebookLoadActionsDeps) => {
                         onStage: () => {
                             if (!win || win.isDestroyed()) return;
                             try {
-                                const fname = path.basename(effectiveLoadPath || '');
-                                const msg = fname ? `${i18n.t('page.main.loader')} ${fname}` : i18n.t('page.main.loader');
-                                hostView.sendCover(win, msg);
+                                hostView.sendCover(win, loadingMessage(effectiveLoadPath));
                             } catch {}
                         },
                     });
@@ -173,9 +180,7 @@ export const createCodebookLoadActions = (deps: CodebookLoadActionsDeps) => {
                     onStage: () => {
                         if (!win || win.isDestroyed()) return;
                         try {
-                            const fname = path.basename(effectiveLoadPath || '');
-                            const msg = fname ? `${i18n.t('page.main.loader')} ${fname}` : i18n.t('page.main.loader');
-                            hostView.sendCover(win, msg);
+                            hostView.sendCover(win, loadingMessage(effectiveLoadPath));
                         } catch {}
                     },
                 });

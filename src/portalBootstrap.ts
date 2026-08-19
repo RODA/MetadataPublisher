@@ -191,7 +191,9 @@ const loadInitialDocument = async (documentConfig: PortalInitialDocumentConfig):
     }
     const virtualPath = `/virtual/host-document-${documentConfig.sha256.slice(0, 16)}.xml`;
     writeFileSync(virtualPath, bytes);
-    const loaded = await codebookActions.loadCodebookFile(virtualPath, 'unknown');
+    const loaded = await codebookActions.loadCodebookFile(virtualPath, 'unknown', {
+        showSourceName: false,
+    });
     if (!loaded.ok) throw new Error(loaded.error || 'MetadataPublisher could not open the configured XML.');
     if (documentConfig.language) {
         await invokeTypedMain(IpcInvoke.documentLanguageSet, documentConfig.language);

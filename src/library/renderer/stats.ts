@@ -107,10 +107,12 @@ const statsOptions: StatsOptions = {
 const statsState: {
   currentVar: string | null;
   data: VariableStatsDetails | null;
+  categories: VariableCategories | null;
   lastOpts?: { loading?: boolean; error?: boolean };
 } = {
   currentVar: null,
   data: null,
+  categories: null,
   lastOpts: undefined,
 };
 
@@ -311,6 +313,7 @@ export const loadVariableDetails: LoadVariableDetails = async (varName, opts) =>
   const detailsOwner = statsOnly ? null : statsOwners.begin('stats-details-load');
   const statsOwner = statsOwners.begin('stats-data-load');
   if (!statsOnly) {
+    statsState.categories = null;
     renderLabelsArea(varName, undefined, { loading: true });
     renderStatsArea(varName, null, { loading: true });
   }
@@ -344,6 +347,7 @@ export const loadVariableDetails: LoadVariableDetails = async (varName, opts) =>
     const resolvedCategories = fragmentCategories
       ? { ...fragmentCategories, possibleWeight: normalized.categories?.possibleWeight ?? normalized.possibleWeight }
       : normalized.categories || { possibleWeight: normalized.possibleWeight } as VariableCategories;
+    statsState.categories = resolvedCategories;
     renderLabelsArea(varName, resolvedCategories, { statsAvailable: !!normalized.stats });
   }
   if (!statsOwner.signal.aborted) {
@@ -362,6 +366,41 @@ export const loadVariableDetails: LoadVariableDetails = async (varName, opts) =>
 
 try {
   const owner = statsOwners.begin('stats-subscriptions');
+  owner.onDispose(coms.on('reloadVariableLanguage', (name: unknown) => {
+    const varName = typeof name === 'string' ? name : '';
+    if (!varName) return;
+    void (async () => {
+      const languageOwner = statsOwners.begin('stats-language-load');
+      const fragment = await runOwnedTask(
+        languageOwner,
+        () => invokeTypedMain(IpcInvoke.variableCategoriesFromFragment, varName),
+      );
+      if (fragment.status !== 'completed' || languageOwner.signal.aborted) return;
+      const localized = normalizeFragmentCategories(fragment.value);
+      const categories = localized
+        ? {
+            ...localized,
+            possibleWeight: statsState.categories?.possibleWeight,
+          }
+        : statsState.categories;
+      statsState.categories = categories;
+      renderLabelsArea(varName, categories ?? undefined, {
+        statsAvailable: !!statsState.data,
+      });
+      if (statsState.currentVar === varName && statsState.data) {
+        const next = overlayStatsCategoryLabels(
+          statsState.data,
+          categories
+            ? {
+                values: normalizeStringList(categories.values),
+                labels: normalizeStringList(categories.labels),
+              }
+            : null,
+        );
+        renderStatsArea(varName, next);
+      }
+    })();
+  }));
   owner.onDispose(coms.on('loadVariableDetailsStatsOnly', (name: unknown) => {
     const varName = typeof name === 'string' ? name : '';
     if (varName) void loadVariableDetails(varName, { statsOnly: true });

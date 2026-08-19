@@ -110,6 +110,7 @@ export type IpcInvokeArgs = {
     [IpcInvoke.updateVariableDocState]: [variableName: string, docState: unknown];
     [IpcInvoke.updateVariableMeta]: [variableName: string, patch: Record<string, unknown>];
     [IpcInvoke.variableCategoriesFromFragment]: [variableName: string];
+    [IpcInvoke.variableLanguageProjection]: [variableNames: string[]];
     [IpcInvoke.variableMetaBatch]: [variableNames: string[]];
     [IpcInvoke.variableMetadata]: [];
     [IpcInvoke.variableNames]: [];
@@ -154,6 +155,7 @@ export type IpcInvokeResult = {
     [IpcInvoke.updateVariableDocState]: IpcResult;
     [IpcInvoke.updateVariableMeta]: UpdateVariableMetaResult;
     [IpcInvoke.variableCategoriesFromFragment]: unknown;
+    [IpcInvoke.variableLanguageProjection]: Array<{ name: string; label: string }>;
     [IpcInvoke.variableMetaBatch]: unknown[];
     [IpcInvoke.variableMetadata]: unknown[];
     [IpcInvoke.variableNames]: string[];

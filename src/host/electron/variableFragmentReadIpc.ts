@@ -8,7 +8,11 @@ import type { Backend } from '../../modules/backend';
 import { IpcInvoke } from '../../transport/ipcRoutes';
 import * as cdb from '../../modules/metadata/codebook';
 import * as cdbact from '../../modules/metadata/codebookActions';
-import { deriveVarSignalsFromVarXmlJs } from '../../modules/metadata/mutations/codebookMutations';
+import {
+    getCachedVariableLanguageProjection,
+    primeVariableLanguageProjections,
+    projectVariableLanguage,
+} from '../../modules/metadata/fragments/variableLanguageProjectionCache';
 import { createLogger } from '../../library/logger';
 
 const logger = createLogger('host:ipc:variable-fragment-read');
@@ -59,8 +63,13 @@ export const registerVariableFragmentReadIpc = (options: RegisterVariableFragmen
                     break;
                 }
                 const name = names[i];
-                const existing = await options.readVarXmlFragmentFast(name);
+                const existing = await options.readVarXmlFragmentFast(name, { preferSource: true });
                 if (existing?.xml) {
+                    primeVariableLanguageProjections(
+                        name,
+                        existing.xml,
+                        cdb.getDocumentLanguageState().languages,
+                    );
                     processed.push(name);
                     continue;
                 }
@@ -77,6 +86,11 @@ export const registerVariableFragmentReadIpc = (options: RegisterVariableFragmen
                     if (!built) continue;
                     try {
                         cdb.setVarXmlFragment(name, built, '');
+                        primeVariableLanguageProjections(
+                            name,
+                            built,
+                            cdb.getDocumentLanguageState().languages,
+                        );
                         await cdbact.persistVarFragmentShadowVoid(name, built);
                         processed.push(name);
                     } catch (error) {
@@ -95,9 +109,21 @@ export const registerVariableFragmentReadIpc = (options: RegisterVariableFragmen
         const name = typeof variableName === 'string' ? variableName.trim() : '';
         if (!name) return null;
         try {
+            const language = cdb.getSelectedDocumentLanguage();
+            const cached = getCachedVariableLanguageProjection(name, language);
+            if (cached !== undefined) {
+                return {
+                    values: cached?.categories.map((c) => String(c.value ?? '')) ?? [],
+                    labels: cached?.categories.map((c) => String(c.label ?? '')) ?? [],
+                    na_values: Array.isArray(cached?.missing_values) ? [...cached.missing_values] : [],
+                    na_range: cached?.missing_range ?? null,
+                    possible_weight: undefined,
+                    type: [],
+                };
+            }
             const frag = await options.readVarXmlFragmentFast(name, { preferSource: true });
             if (!frag?.xml) return null;
-            const signal = deriveVarSignalsFromVarXmlJs(frag.xml, cdb.getSelectedDocumentLanguage());
+            const signal = projectVariableLanguage(name, frag.xml, language);
             if (!signal) return null;
             return {
                 values: signal.categories.map((c) => String(c.value ?? '')),
