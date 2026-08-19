@@ -1,0 +1,58 @@
+const assert = require('node:assert/strict');
+const test = require('node:test');
+
+const {
+    PORTAL_HOST_CONFIG_SCHEMA,
+    defaultPortalHostConfig,
+    loadPortalHostConfig,
+    parsePortalHostConfig,
+} = require('../dist/portalHostConfig');
+
+test('standalone portal configuration defaults to WebR', () => {
+    assert.deepEqual(defaultPortalHostConfig(), {
+        schema: PORTAL_HOST_CONFIG_SCHEMA,
+        runtime: { kind: 'webr' },
+    });
+});
+
+test('remote host configuration resolves same-origin endpoints and initial documents', () => {
+    const config = parsePortalHostConfig({
+        schema: PORTAL_HOST_CONFIG_SCHEMA,
+        runtime: { kind: 'remote', apiBaseUrl: './api' },
+        initialDocument: {
+            sourceUrl: './api/documents/example/source',
+            sha256: 'A'.repeat(64),
+            language: 'ro',
+            displayName: 'Example',
+        },
+        ui: { notice: 'Draft metadata' },
+    }, 'https://catalog.example/editor/');
+    assert.equal(config.runtime.apiBaseUrl, 'https://catalog.example/editor/api');
+    assert.equal(config.initialDocument.sourceUrl, 'https://catalog.example/editor/api/documents/example/source');
+    assert.equal(config.initialDocument.sha256, 'a'.repeat(64));
+    assert.equal(config.ui.notice, 'Draft metadata');
+});
+
+test('host configuration rejects cross-origin services and malformed checksums', () => {
+    assert.throws(() => parsePortalHostConfig({
+        schema: PORTAL_HOST_CONFIG_SCHEMA,
+        runtime: { kind: 'remote', apiBaseUrl: 'https://other.example/api' },
+    }, 'https://catalog.example/editor/'), /portal origin/u);
+    assert.throws(() => parsePortalHostConfig({
+        schema: PORTAL_HOST_CONFIG_SCHEMA,
+        runtime: { kind: 'webr' },
+        initialDocument: { sourceUrl: './source.xml', sha256: 'invalid' },
+    }, 'https://catalog.example/editor/'), /SHA-256/u);
+});
+
+test('missing host configuration preserves standalone WebR behavior', async () => {
+    const config = await loadPortalHostConfig({
+        locationHref: 'https://catalog.example/editor/?lang=en',
+        locationSearch: '?lang=en',
+        fetchImpl: async (url) => {
+            assert.equal(String(url), 'https://catalog.example/editor/host-config.json?lang=en');
+            return new Response('', { status: 404 });
+        },
+    });
+    assert.deepEqual(config, defaultPortalHostConfig());
+});
