@@ -11,5 +11,5 @@ export const getHostUserDataDir = (): string => {
 };
 
 export const isHostPackaged = (): boolean => {
-    return app.isPackaged;
+    return Boolean((app as unknown as { isPackaged?: boolean } | undefined)?.isPackaged);
 };

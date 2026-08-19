@@ -1,7 +1,9 @@
-import { installAppClientTransport } from './transport/appClient';
+import { installAppClientTransport, invokeTypedMain } from './transport/appClient';
+import { IpcInvoke } from './transport/ipcRoutes';
 import { localIpcInstance, registerPortalWindow } from './transport/portalIpcBridge';
 import { registerBackend, getBackend } from './modules/backend';
 import { createWebRBackend } from './modules/backend/webRBackend';
+import { createHttpMetadataBackend } from './modules/backend/httpMetadataBackend';
 import { registerMainProcessIpc } from './host/electron/mainProcessIpc';
 import { createCodebookActions } from './modules/metadata/codebookActions';
 import { cover } from './modules/cover';
@@ -9,6 +11,12 @@ import settings from './renderer/main/browserSettings';
 import { installPortalMenu } from './renderer/main/portalMenu';
 import { createPortalAuxiliaryWindows } from './renderer/main/portalAuxiliaryWindows';
 import * as cdb from './modules/metadata/codebook';
+import { writeFileSync } from './modules/storage/fsMock';
+import {
+    loadPortalHostConfig,
+    type PortalHostConfig,
+    type PortalInitialDocumentConfig,
+} from './portalHostConfig';
 
 // 1. Install the Local IPC Transport
 installAppClientTransport({
@@ -96,17 +104,7 @@ const ensureDdiBundle = async (): Promise<void> => {
     return ddiBundlePromise;
 };
 
-// 2. Initialize and Register the WebR Backend
-const webRBackend = createWebRBackend({
-    scriptsBaseUrl: 'library/R/',
-    packageLibraryBaseUrl: 'webr-library/',
-    onStatusChange: (status) => {
-        cover.addCover(status);
-    },
-});
-registerBackend(webRBackend);
-
-// 3. Setup Mocks for the Main Process Environment
+// 2. Setup mocks for the main-process environment.
 const mockMainWindow = {
     isDestroyed: () => false,
     webContents: {
@@ -130,6 +128,77 @@ const codebookActions = createCodebookActions({
     dropTempDir: '/tmp',
     confirmDiscardUnsavedChanges,
 });
+
+const sha256Hex = async (bytes: Uint8Array): Promise<string> => {
+    const digestInput = bytes.buffer.slice(
+        bytes.byteOffset,
+        bytes.byteOffset + bytes.byteLength
+    ) as ArrayBuffer;
+    const digest = await crypto.subtle.digest('SHA-256', digestInput);
+    return Array.from(new Uint8Array(digest), (byte) => byte.toString(16).padStart(2, '0')).join('');
+};
+
+const showHostNotice = (notice: string) => {
+    const banner = document.createElement('aside');
+    banner.id = 'metadata-publisher-host-notice';
+    banner.setAttribute('role', 'status');
+    banner.style.cssText = [
+        'position:relative',
+        'z-index:1000',
+        'padding:.65rem 1rem',
+        'border-bottom:1px solid #9aae9a',
+        'background:#e8eddf',
+        'color:#173520',
+        'font:600 14px/1.35 system-ui,sans-serif',
+    ].join(';');
+    banner.textContent = notice;
+    document.body.prepend(banner);
+};
+
+const waitForInitialDocumentIndex = async (): Promise<void> => {
+    for (let attempt = 0; attempt < 200; attempt += 1) {
+        const index = cdb.getVarXmlIndex();
+        if (index?.error) throw new Error(`The initial document metadata could not be indexed: ${index.error}`);
+        if (index?.ready) return;
+        await new Promise<void>((resolve) => setTimeout(resolve, 25));
+    }
+    throw new Error('The initial document metadata index did not become ready.');
+};
+
+const refreshInitialDocumentViews = async (): Promise<void> => {
+    const [{ refreshVariableList }, selection, stats] = await Promise.all([
+        import('./library/renderer/variableListRefresh'),
+        import('./library/renderer/datasetSelectionState'),
+        import('./library/renderer/stats'),
+    ]);
+    const selected = selection.getRendererDatasetSelectedVariable()
+        || selection.getLastRendererDatasetSelectedVariable();
+    for (let attempt = 0; attempt < 40; attempt += 1) {
+        if (await refreshVariableList(selected || undefined)) {
+            if (selected) await stats.loadVariableDetails(selected);
+            return;
+        }
+        await new Promise<void>((resolve) => setTimeout(resolve, 25));
+    }
+};
+
+const loadInitialDocument = async (documentConfig: PortalInitialDocumentConfig): Promise<void> => {
+    const response = await fetch(documentConfig.sourceUrl, { credentials: 'same-origin', cache: 'no-store' });
+    if (!response.ok) throw new Error(`Could not open the configured metadata document (${response.status}).`);
+    const bytes = new Uint8Array(await response.arrayBuffer());
+    if (await sha256Hex(bytes) !== documentConfig.sha256) {
+        throw new Error('The configured metadata document failed its SHA-256 integrity check.');
+    }
+    const virtualPath = `/virtual/host-document-${documentConfig.sha256.slice(0, 16)}.xml`;
+    writeFileSync(virtualPath, bytes);
+    const loaded = await codebookActions.loadCodebookFile(virtualPath, 'unknown');
+    if (!loaded.ok) throw new Error(loaded.error || 'MetadataPublisher could not open the configured XML.');
+    if (documentConfig.language) {
+        await invokeTypedMain(IpcInvoke.documentLanguageSet, documentConfig.language);
+    }
+    await waitForInitialDocumentIndex();
+    await refreshInitialDocumentViews();
+};
 installPortalMenu({
     codebookActions,
     confirmDiscardUnsavedChanges,
@@ -156,7 +225,7 @@ const mockBackendBoot = {
     isBooting: () => false,
 };
 
-// 4. Register Main Process IPC Handlers in-memory
+// 3. Register main-process IPC handlers in memory.
 registerMainProcessIpc({
     app: mockApp as any,
     auxiliaryWindows: portalAuxiliaryWindows as any,
@@ -178,18 +247,36 @@ registerMainProcessIpc({
     windowIds: {},
 });
 
-// 5. Bootstrap WebR and load the UI application
+const createConfiguredBackend = (config: PortalHostConfig) => (
+    config.runtime.kind === 'remote'
+        ? createHttpMetadataBackend(config.runtime.apiBaseUrl)
+        : createWebRBackend({
+            scriptsBaseUrl: config.runtime.scriptsBaseUrl ?? 'library/R/',
+            packageLibraryBaseUrl: config.runtime.packageLibraryBaseUrl ?? 'webr-library/',
+            onStatusChange: (status) => cover.addCover(status),
+        })
+);
+
+// 4. Load host configuration, initialize the runtime, and start the UI.
 (async () => {
     try {
-        cover.addCover('Initializing WebR...');
+        const hostConfig = await loadPortalHostConfig();
+        registerBackend(createConfiguredBackend(hostConfig));
+        cover.addCover(hostConfig.runtime.kind === 'remote'
+            ? 'Initializing remote metadata workspace...'
+            : 'Initializing WebR...');
         const initStatus = await getBackend().ensureReady();
         if (initStatus === 'ready') {
             await ensureDdiBundle();
             cover.removeCover();
             // Start the main editor Preact application
             await import('./renderer/main/mainApp');
+            if (hostConfig.initialDocument) {
+                await loadInitialDocument(hostConfig.initialDocument);
+            }
+            if (hostConfig.ui?.notice) showHostNotice(hostConfig.ui.notice);
         } else {
-            cover.addCover('Failed to initialize WebR. R runtime refused to start.');
+            cover.addCover('Failed to initialize the R runtime.');
         }
     } catch (error) {
         console.error('Failed to bootstrap portal', error);

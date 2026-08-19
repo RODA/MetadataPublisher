@@ -48,6 +48,14 @@ const writePickerHtml = () => {
     fs.writeFileSync(targetPath, html);
 };
 
+const writeDefaultHostConfig = () => {
+    const targetPath = path.join(outDir, 'host-config.json');
+    fs.writeFileSync(targetPath, `${JSON.stringify({
+        schema: 'metadata-publisher-host-config',
+        runtime: { kind: 'webr' },
+    }, null, 2)}\n`);
+};
+
 const copyWebRLibraryBundle = () => {
     const bundleFiles = [
         'library.data.gz',
@@ -147,6 +155,7 @@ copyDirectory(path.join(root, 'src', 'library', 'renderer', 'tree', 'json'), pat
 copyWebRLibraryBundle();
 writeRootIndex();
 writePickerHtml();
+writeDefaultHostConfig();
 
 esbuild.build({
     entryPoints: {
@@ -161,6 +170,11 @@ esbuild.build({
     sourcemap: 'inline',
     plugins: [aliasPlugin],
 }).then(() => {
+    for (const fileName of ['portalApp.js', 'pickerApp.js']) {
+        const outputPath = path.join(outDir, 'portal', fileName);
+        const source = fs.readFileSync(outputPath, 'utf8');
+        fs.writeFileSync(outputPath, source.replaceAll('../assets/', 'assets/'));
+    }
     console.log('[portal-build] Web Portal compiled successfully: dist/web/index.html');
 }).catch((error) => {
     console.error('[portal-build] Web Portal compilation failed:', error);

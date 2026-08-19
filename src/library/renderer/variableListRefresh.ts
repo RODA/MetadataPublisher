@@ -9,6 +9,7 @@ export const setRefreshVariableListHandler = (handler: RefreshVariableListHandle
 };
 
 export const refreshVariableList = async (selectedName?: string) => {
-  if (!refreshVariableListHandler) return;
+  if (!refreshVariableListHandler) return false;
   await refreshVariableListHandler(selectedName);
+  return true;
 };
