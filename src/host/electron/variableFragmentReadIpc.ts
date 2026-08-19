@@ -26,7 +26,10 @@ type RegisterVariableFragmentReadIpcOptions = {
     ) => Promise<Map<string, string>>;
     getBackend: () => Backend;
     ipcMain: IpcMain;
-    readVarXmlFragmentFast: (varName: string) => Promise<VarXmlFragment | null>;
+    readVarXmlFragmentFast: (
+        varName: string,
+        options?: { preferSource?: boolean }
+    ) => Promise<VarXmlFragment | null>;
 };
 
 export const registerVariableFragmentReadIpc = (options: RegisterVariableFragmentReadIpcOptions): void => {
@@ -92,7 +95,7 @@ export const registerVariableFragmentReadIpc = (options: RegisterVariableFragmen
         const name = typeof variableName === 'string' ? variableName.trim() : '';
         if (!name) return null;
         try {
-            const frag = await options.readVarXmlFragmentFast(name);
+            const frag = await options.readVarXmlFragmentFast(name, { preferSource: true });
             if (!frag?.xml) return null;
             const signal = deriveVarSignalsFromVarXmlJs(frag.xml, cdb.getSelectedDocumentLanguage());
             if (!signal) return null;

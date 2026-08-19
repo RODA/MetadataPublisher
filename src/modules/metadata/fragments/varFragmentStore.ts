@@ -25,10 +25,10 @@ export const readFragment = async (
     const fh = await fs.promises.open(filePath, 'r');
 
     try {
-        const buf = Buffer.alloc(len);
-        await fh.read(buf, 0, len, start);
+        const buf = new Uint8Array(len);
+        const { bytesRead } = await fh.read(buf, 0, len, start);
 
-        return buf.toString('utf8');
+        return new TextDecoder().decode(buf.subarray(0, bytesRead));
     }
     finally {
         await fh.close();
