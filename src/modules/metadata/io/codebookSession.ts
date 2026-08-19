@@ -5,6 +5,7 @@ import * as path from 'path';
 import type { JsonValue } from '../dditree.types';
 import { serializeJsonNodeToXml } from './exportPipeline';
 import { makeShadowPathForSource } from './codebookPaths';
+import type { DdiLanguageProfile } from '../language/ddiLanguageProfile';
 
 export const commitLoadedCodebookSession = async (opts: {
     codebook: JsonValue;
@@ -26,6 +27,8 @@ export const commitLoadedCodebookSession = async (opts: {
     setVarFragmentOrder: (order: string[]) => void;
     setDocumentLanguages?: (languages: string[]) => void;
     documentLanguages?: string[];
+    setDocumentLanguageProfile?: (profile: DdiLanguageProfile | null) => void;
+    languageProfile?: DdiLanguageProfile | null;
 }): Promise<{ ok: true; shadowPath: string; fragDir: string } | { ok: false; error: string }> => {
     const shadowPath = makeShadowPathForSource(opts.userDataDir, opts.effectiveLoadPath);
     const fragDir = `${shadowPath}.vars`;
@@ -68,7 +71,11 @@ export const commitLoadedCodebookSession = async (opts: {
     opts.setShadowXmlPath(shadowPath);
     opts.setVarFragmentStoreDir(fragDir);
     opts.setVarFragmentOrder([]);
-    opts.setDocumentLanguages?.(opts.documentLanguages ?? []);
+    if (opts.setDocumentLanguageProfile) {
+        opts.setDocumentLanguageProfile(opts.languageProfile ?? null);
+    } else {
+        opts.setDocumentLanguages?.(opts.documentLanguages ?? []);
+    }
 
     return { ok: true, shadowPath, fragDir };
 };
@@ -87,6 +94,7 @@ export const commitNewCodebookSession = (opts: {
     setShadowXmlPath: (path: string | null) => void;
     setVarXmlIndex: (index: null) => void;
     setDocumentLanguages?: (languages: string[]) => void;
+    setDocumentLanguageProfile?: (profile: DdiLanguageProfile | null) => void;
 }) => {
     opts.setLoadedCodebook({ name: 'codeBook', children: [] } as JsonValue);
     opts.setLoadedCodebookSourcePath(null);
@@ -101,5 +109,6 @@ export const commitNewCodebookSession = (opts: {
     opts.clearVarFragmentStore();
     opts.setShadowXmlPath(null);
     opts.setVarXmlIndex(null);
-    opts.setDocumentLanguages?.([]);
+    if (opts.setDocumentLanguageProfile) opts.setDocumentLanguageProfile(null);
+    else opts.setDocumentLanguages?.([]);
 };

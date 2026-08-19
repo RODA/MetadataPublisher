@@ -2,6 +2,16 @@
 
 import * as fs from 'fs';
 import type { JsonValue } from '../dditree.types';
+import {
+    classifyDdiLanguageEvidence,
+    type DdiLanguageEvidence,
+    type DdiLanguageProfile,
+} from '../language/ddiLanguageProfile';
+import {
+    scopeForDdiPath,
+    translationGroupPathForDdiText,
+    translationPolicyForDdiText,
+} from '../language/ddiLanguageEvidenceFromTree';
 
 type NodeLike = {
     name: string;
@@ -15,6 +25,7 @@ export type ParsedCodebookXml = {
     tree: JsonValue | null;
     embeddedB64: string | null;
     languages: string[];
+    languageProfile?: DdiLanguageProfile;
 };
 
 export type ParseCodebookXmlOptions = {
@@ -102,6 +113,19 @@ class IncrementalCodebookParser {
     private failed = false;
     private languages: string[] = [];
     private languageKeys = new Set<string>();
+    private evidence: DdiLanguageEvidence[] = [];
+    private evidenceStack: Array<{
+        name: string;
+        path: string;
+        effectiveLanguage: string | null;
+        explicitLanguage: boolean;
+        anchor: string | null;
+        directText: string[];
+        categoryValue: string;
+        payload: boolean;
+    }> = [];
+    private evidenceOccurrences = new Map<string, number>();
+    private declaredRootLanguage: string | null = null;
 
     constructor(private options: ParseCodebookXmlOptions = {}) {}
 
@@ -128,6 +152,9 @@ class IncrementalCodebookParser {
             tree: this.root as unknown as JsonValue,
             embeddedB64,
             languages: [...this.languages],
+            languageProfile: classifyDdiLanguageEvidence(this.evidence, {
+                declaredRootLanguage: this.declaredRootLanguage,
+            }),
         };
     }
 
@@ -163,6 +190,11 @@ class IncrementalCodebookParser {
 
     private async handleText(text: string): Promise<void> {
         if (!text) return;
+        const evidenceFrame = this.evidenceStack[this.evidenceStack.length - 1];
+        if (evidenceFrame && !evidenceFrame.payload) {
+            const decoded = decodeXml(text);
+            if (decoded) evidenceFrame.directText.push(decoded);
+        }
         if (this.skipDepth > 0) {
             if (this.captureEmbedded) {
                 const compact = text.replace(/\s+/g, '');
@@ -194,6 +226,7 @@ class IncrementalCodebookParser {
             return;
         }
         if (markup.startsWith('</')) {
+            this.closeEvidenceFrame();
             this.handleCloseTag();
             return;
         }
@@ -215,6 +248,40 @@ class IncrementalCodebookParser {
             this.languageKeys.add(languageKey);
             this.languages.push(language);
         }
+
+        const parentEvidence = this.evidenceStack[this.evidenceStack.length - 1];
+        const declarationEntry = Object.entries(attrs).find(([key]) => {
+            const normalized = key.toLowerCase();
+            return normalized === 'xml:lang' || normalized === 'xml-lang' || normalized.endsWith('}lang');
+        });
+        const declarationPresent = !!declarationEntry;
+        const declarationValue = String(declarationEntry?.[1] ?? '').trim();
+        const effectiveLanguage = declarationPresent
+            ? (declarationValue || null)
+            : (parentEvidence?.effectiveLanguage ?? null);
+        const normalizedElement = name.toLowerCase();
+        const nodeId = String(attrs.ID ?? attrs.id ?? '').trim();
+        const nodeName = String(attrs.name ?? '').trim();
+        const anchor = nodeId
+            || (normalizedElement === 'var' && nodeName ? `var:${nodeName}` : null)
+            || parentEvidence?.anchor
+            || null;
+        const path = parentEvidence ? `${parentEvidence.path}/${name}` : name;
+        const evidenceFrame = {
+            name,
+            path,
+            effectiveLanguage,
+            explicitLanguage: declarationPresent && !!declarationValue,
+            anchor,
+            directText: [] as string[],
+            categoryValue: '',
+            payload: normalizedElement === 'notes'
+                && String(attrs.ID ?? attrs.id ?? '').trim().toLowerCase() === 'rawdata'
+                && String(attrs.subject ?? '').trim().toLowerCase().includes('serialized gzip'),
+        };
+        if (!parentEvidence && declarationValue) this.declaredRootLanguage = declarationValue;
+        this.evidenceStack.push(evidenceFrame);
+        if (selfClosing) this.closeEvidenceFrame();
 
         if (this.skipDepth > 0) {
             if (!selfClosing) this.skipDepth += 1;
@@ -254,6 +321,40 @@ class IncrementalCodebookParser {
             return;
         }
         if (this.stack.length) this.stack.pop();
+    }
+
+    private closeEvidenceFrame(): void {
+        const frame = this.evidenceStack.pop();
+        if (!frame) return;
+        const text = frame.directText.join(' ').replace(/\s+/gu, ' ').trim();
+        const element = frame.name;
+        const policy = text && !frame.payload
+            ? translationPolicyForDdiText(element, frame.path)
+            : null;
+        const parent = this.evidenceStack[this.evidenceStack.length - 1];
+        if (text && element.toLowerCase() === 'catvalu' && parent?.name.toLowerCase() === 'catgry') {
+            parent.categoryValue = text;
+        }
+        if (!text || !policy) return;
+        const parentName = parent?.name.toLowerCase() ?? '';
+        const discriminator = element.toLowerCase() === 'labl' && parentName === 'catgry'
+            ? `category=${parent?.categoryValue ?? ''}`
+            : '';
+        const groupPath = translationGroupPathForDdiText(element, frame.path);
+        const base = [groupPath, frame.anchor ?? '', discriminator].join('|');
+        const occurrenceKey = `${base}|${frame.effectiveLanguage ?? ''}`;
+        const occurrence = (this.evidenceOccurrences.get(occurrenceKey) ?? 0) + 1;
+        this.evidenceOccurrences.set(occurrenceKey, occurrence);
+        this.evidence.push({
+            groupKey: `${base}|${occurrence}`,
+            path: frame.path,
+            scope: scopeForDdiPath(frame.path),
+            language: frame.effectiveLanguage,
+            text,
+            policy,
+            explicitLanguage: frame.explicitLanguage,
+            likelyLocalizedFragment: element.toLowerCase() === 'labl' && parentName === 'catgry',
+        });
     }
 }
 

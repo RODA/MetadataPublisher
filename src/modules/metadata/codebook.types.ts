@@ -2,6 +2,7 @@
 
 import { DDIBundle, JsonValue } from "./dditree.types";
 import type { Backend, BackendRunOptions } from '../backend';
+import type { DdiLanguageProfile } from './language/ddiLanguageProfile';
 
 export type ElementAttribute = {
     name: string;
@@ -89,7 +90,12 @@ export type LoadCodebookFailureReason =
     | 'descriptor-build-failed'
     | 'load-failed';
 export type LoadCodebookResult =
-    | { ok: true; codebook: JsonValue; documentLanguages?: string[] }
+    | {
+        ok: true;
+        codebook: JsonValue;
+        documentLanguages?: string[];
+        languageProfile?: DdiLanguageProfile;
+    }
     | { ok: false; reason: LoadCodebookFailureReason; error: string };
 export type LoadCodebookResultLoader = (
     backend: Backend,

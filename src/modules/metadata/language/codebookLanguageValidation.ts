@@ -4,6 +4,7 @@ import * as fs from 'fs';
 import * as path from 'path';
 import {
     getDocumentLanguageState,
+    getDocumentLanguageProfile,
     getLoadedCodebook,
     getPendingLabelTranslationReviews,
     getVarFragmentOrder,
@@ -41,6 +42,19 @@ const readStoredFragment = async (variableName: string): Promise<string> => {
 };
 
 export const validateCurrentCodebookLanguages = async (): Promise<CodebookLanguageValidationResult> => {
+    const profile = getDocumentLanguageProfile();
+    if (profile && !profile.publicationEligible) {
+        const details = profile.issues
+            .filter((issue) => issue.severity === 'error')
+            .slice(0, 12)
+            .map((issue) => `- ${issue.message}`);
+        return {
+            ok: false,
+            issues: [],
+            pendingReviewKeys: [],
+            error: `DDI language profile validation failed:\n${details.join('\n')}`,
+        };
+    }
     const languageState = getDocumentLanguageState();
     const languages = languageState.languages;
     if (languages.length < 2) {

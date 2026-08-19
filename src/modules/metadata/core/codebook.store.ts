@@ -3,6 +3,7 @@
 import type { JsonValue } from '../dditree.types';
 import type { ElementIndex } from '../codebook.types';
 import type { VarXmlIndex } from '../fragments/varXmlIndex';
+import type { DdiLanguageProfile } from '../language/ddiLanguageProfile';
 
 export type CodebookImportSource = 'menu' | 'dragdrop' | 'unknown';
 
@@ -40,6 +41,7 @@ export type CodebookState = {
     codebookDirty: boolean;
     dataDscrTouched: boolean;
     documentLanguages: string[];
+    languageProfile: DdiLanguageProfile | null;
     selectedDocumentLanguage: string | null;
     pendingLabelTranslationReviews: Map<string, Set<string>>;
 };
@@ -69,6 +71,7 @@ const createInitialState = function(): CodebookState {
         codebookDirty: false,
         dataDscrTouched: false,
         documentLanguages: [],
+        languageProfile: null,
         selectedDocumentLanguage: null,
         pendingLabelTranslationReviews: new Map()
     };

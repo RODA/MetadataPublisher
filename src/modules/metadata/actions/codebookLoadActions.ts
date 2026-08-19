@@ -23,6 +23,7 @@ import {
     setVarFragmentOrder,
     setVarFragmentStoreDir,
     setDocumentLanguages,
+    setDocumentLanguageProfile,
 } from '../codebook';
 import * as Types from '../codebook.types';
 import type { CodebookImportSource } from '../core/codebook.store';
@@ -231,7 +232,9 @@ export const createCodebookLoadActions = (deps: CodebookLoadActionsDeps) => {
                 setVarFragmentStoreDir,
                 setVarFragmentOrder,
                 setDocumentLanguages,
+                setDocumentLanguageProfile,
                 documentLanguages: result.ok ? (result.documentLanguages ?? []) : [],
+                languageProfile: result.ok ? (result.languageProfile ?? null) : null,
             });
             if (!committed.ok) {
                 hostDialogs.showErrorBox(i18n.t('messages.load.failed'), committed.error);
