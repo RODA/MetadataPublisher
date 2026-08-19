@@ -63,15 +63,21 @@ const resolveNativeCommandTimeoutMs = (): number => {
 
 const resolveNativeRBinaryPath = (rscript: string): string => {
     if (process.platform === 'darwin') {
-        const execCandidate = path.join(path.dirname(rscript), 'exec', 'R');
-        if (fs.existsSync(execCandidate)) return execCandidate;
+        const launcherCandidate = path.join(path.dirname(rscript), 'R');
+        if (fs.existsSync(launcherCandidate)) return launcherCandidate;
     }
-
+    const resolvedRscript = (() => {
+        try {
+            return fs.realpathSync(rscript);
+        } catch {
+            return rscript;
+        }
+    })();
     if (process.platform !== 'win32') {
-        return rscript.replace(/Rscript(?:\.exe)?$/i, 'R');
+        return resolvedRscript.replace(/Rscript(?:\.exe)?$/i, 'R');
     }
 
-    const scriptDir = path.dirname(rscript);
+    const scriptDir = path.dirname(resolvedRscript);
     const candidates = [
         path.join(scriptDir, 'Rterm.exe'),
         path.join(scriptDir, 'x64', 'Rterm.exe'),
@@ -83,7 +89,7 @@ const resolveNativeRBinaryPath = (rscript: string): string => {
         if (fs.existsSync(candidate)) return candidate;
     }
 
-    return rscript.replace(/Rscript(?:\.exe)?$/i, 'R.exe');
+    return resolvedRscript.replace(/Rscript(?:\.exe)?$/i, 'R.exe');
 };
 
 const prependEnvPath = (currentValue: string | undefined, valueToAdd: string, separator: string): string => {
@@ -702,24 +708,27 @@ const findSystemRscript = (): string | null => {
 };
 
 const getNativeRscriptCandidates = async (): Promise<RscriptCandidate[]> => {
-    const candidates: RscriptCandidate[] = [];
+    const bundledCandidates: RscriptCandidate[] = [];
     const bundled = resolveBundledRscriptPath({ fromDir: __dirname });
     if (bundled) {
         const runtimeLibraryDir = resolveRuntimeLibraryDirFromRscript(bundled);
-        candidates.push({
+        bundledCandidates.push({
             rscriptPath: bundled,
             runtimeLibraryDir: runtimeLibraryDir || undefined,
             label: 'bundled',
         });
     }
+    const systemCandidates: RscriptCandidate[] = [];
     const system = findSystemRscript();
-    if (system && !candidates.some((candidate) => path.resolve(candidate.rscriptPath) === path.resolve(system))) {
-        candidates.push({
+    if (system && !bundledCandidates.some((candidate) => path.resolve(candidate.rscriptPath) === path.resolve(system))) {
+        systemCandidates.push({
             rscriptPath: system,
             label: 'system',
         });
     }
-    return candidates;
+    return process.env.MP_NATIVE_R_PREFER_SYSTEM === 'true'
+        ? [...systemCandidates, ...bundledCandidates]
+        : [...bundledCandidates, ...systemCandidates];
 };
 
 const initializeNativeR = async (): Promise<BackendInitStatus> => {
