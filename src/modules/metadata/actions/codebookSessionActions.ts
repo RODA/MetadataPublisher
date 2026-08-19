@@ -18,6 +18,7 @@ import {
     setShadowXmlPath,
     setVarXmlIndex,
     setDocumentLanguages,
+    setDocumentLanguageProfile,
     getDocumentLanguageState,
 } from '../codebook';
 import { dumpCodebookJson } from '../core/codebookDiagnostics';
@@ -85,6 +86,7 @@ export const createCodebookSessionActions = (deps: CodebookSessionActionsDeps) =
                 setShadowXmlPath,
                 setVarXmlIndex,
                 setDocumentLanguages,
+                setDocumentLanguageProfile,
             });
 
             // Publish only after every session field has been reset, so both

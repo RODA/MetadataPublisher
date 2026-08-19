@@ -4,9 +4,9 @@
   "description": "A metadata publishing tool",
   "main": "dist/main.js",
   "scripts": {
-    "build": "tsc && node scripts/build-renderer.js",
+    "build": "tsc && node scripts/build-language-profile.js && node scripts/build-renderer.js",
     "build:portal": "npm run build:web",
-    "build:web": "tsc && node scripts/build-portal.js",
+    "build:web": "tsc && node scripts/build-language-profile.js && node scripts/build-portal.js",
     "dev:web": "node scripts/serve-web.js --replace-port",
     "serve": "npm run dev:web",
     "serve:portal": "npm run dev:web",

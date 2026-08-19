@@ -39,6 +39,31 @@ const portalAuxiliaryWindows = createPortalAuxiliaryWindows({
 
 (window as any).metadataPublisherCreatePortalAppClient = portalAuxiliaryWindows.createAppClient;
 
+const languageProfileEnvelope = () => ({
+    source: 'metadata-publisher',
+    contractVersion: 1,
+    type: 'metadata-publisher:language-profile',
+    profile: cdb.getDocumentLanguageProfile(),
+});
+
+const publishLanguageProfileToHost = () => {
+    if (window.parent === window) return;
+    window.parent.postMessage(languageProfileEnvelope(), window.location.origin);
+};
+
+(window as any).metadataPublisherLanguageProfile = Object.freeze({
+    contractVersion: 1,
+    getCurrent: () => cdb.getDocumentLanguageProfile(),
+});
+
+cdb.codebookStore.subscribe(() => publishLanguageProfileToHost());
+window.addEventListener('message', (event) => {
+    if (event.origin !== window.location.origin) return;
+    if (event.data?.type !== 'metadata-publisher:get-language-profile') return;
+    const target = event.source as WindowProxy | null;
+    target?.postMessage(languageProfileEnvelope(), { targetOrigin: event.origin });
+});
+
 let ddiBundlePromise: Promise<void> | null = null;
 
 const ensureDdiBundle = async (): Promise<void> => {

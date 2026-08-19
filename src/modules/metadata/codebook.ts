@@ -14,6 +14,7 @@ import {
     normalizeDocumentLanguages,
 } from './language/multilingualLabels';
 import { parseXmlToTree } from './mutations/codebookXmlTree';
+import type { DdiLanguageProfile } from './language/ddiLanguageProfile';
 
 const logger = createLogger('metadata:codebook');
 
@@ -174,6 +175,20 @@ export const setDocumentLanguages = (languages: string[]) => {
         pendingLabelTranslationReviews: new Map(),
     });
 };
+
+export const setDocumentLanguageProfile = (profile: DdiLanguageProfile | null) => {
+    const languages = normalizeDocumentLanguages(profile?.selectableDocumentLanguages ?? []);
+    codebookStore.update({
+        languageProfile: profile,
+        documentLanguages: languages,
+        selectedDocumentLanguage: languages[0] ?? null,
+        pendingLabelTranslationReviews: new Map(),
+    });
+};
+
+export const getDocumentLanguageProfile = (): DdiLanguageProfile | null => (
+    codebookStore.getState().languageProfile
+);
 
 export const getDocumentLanguageState = (): DocumentLanguageState => {
     const state = codebookStore.getState();
