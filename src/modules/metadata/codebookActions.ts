@@ -6,6 +6,7 @@ import { createLogger } from '../../library/logger';
 import { getDDIElement } from './codebook';
 import {
     getAllVarXmlOverrides,
+    getDocumentLanguageState,
     getLoadedCodebookSourcePath,
     getShadowXmlPath,
     getVarXmlIndex,
@@ -36,6 +37,7 @@ import * as appEnvironment from '../../host/electron/appEnvironment';
 import * as hostView from '../../host/electron/codebookHostView';
 import { createShadowRebuildController } from './fragments/shadowXml';
 import { createBackgroundVarIndexController } from './fragments/backgroundVarIndex';
+import { primeVariableLanguageProjections } from './fragments/variableLanguageProjectionCache';
 
 const timingLogger = createLogger('metadata:timing');
 const shadowLogger = createLogger('metadata:shadow-rebuild');
@@ -162,6 +164,9 @@ const backgroundVarIndex = createBackgroundVarIndexController({
     readFragment,
     setVarXmlFragment,
     persistVarFragmentAndOrder,
+    primeLanguageProjections: (name, xml) => {
+        primeVariableLanguageProjections(name, xml, getDocumentLanguageState().languages);
+    },
     isUserActive,
     onResult: (result) => {
         if (!result.ok) {

@@ -17,7 +17,7 @@ const makeTempDir = async () => {
 const makeActions = (overrides = {}) => {
     const calls = [];
     const actions = createCodebookLoadActions({
-        getWindow: () => null,
+        getWindow: () => overrides.window ?? null,
         dropTempDir: overrides.dropTempDir,
         loadCodebook: async () => assert.fail('loadCodebook fallback should not run'),
         loadCodebookResult: async () => ({
@@ -38,6 +38,38 @@ const makeActions = (overrides = {}) => {
     });
     return { actions, calls };
 };
+
+test('portal loading can hide an internal source name from the user-facing message', async () => {
+    const tmp = await makeTempDir();
+    const sourcePath = path.join(tmp, 'host-document-private-hash.xml');
+    await fs.promises.writeFile(sourcePath, '<codeBook/>');
+    const messages = [];
+    const window = {
+        isDestroyed: () => false,
+        webContents: {
+            send: (channel, message) => {
+                if (channel === 'addCover') messages.push(message);
+            },
+        },
+    };
+
+    try {
+        const { actions } = makeActions({
+            window,
+            dropTempDir: tmp,
+            getUserDataDir: () => tmp,
+            confirmDiscardUnsavedChanges: async () => true,
+        });
+
+        assert.deepEqual(await actions.loadCodebookFile(sourcePath, 'unknown', {
+            showSourceName: false,
+        }), { ok: true });
+        assert.ok(messages.length > 0);
+        assert.equal(messages.some((message) => message.includes('host-document-private-hash.xml')), false);
+    } finally {
+        await fs.promises.rm(tmp, { recursive: true, force: true });
+    }
+});
 
 test('loading a non-XML codebook aborts a previous background XML index without scheduling a new one', async () => {
     const tmp = await makeTempDir();

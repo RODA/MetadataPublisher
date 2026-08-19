@@ -15,6 +15,10 @@ import {
 } from './language/multilingualLabels';
 import { parseXmlToTree } from './mutations/codebookXmlTree';
 import type { DdiLanguageProfile } from './language/ddiLanguageProfile';
+import {
+    clearVariableLanguageProjections,
+    observeVariableXmlFragment,
+} from './fragments/variableLanguageProjectionCache';
 
 const logger = createLogger('metadata:codebook');
 
@@ -65,6 +69,7 @@ export const clearVarXmlOverrides = () => {
 };
 
 export const clearVarXmlFragments = () => {
+    clearVariableLanguageProjections();
     codebookStore.update({
         varXmlFragments: new Map()
     });
@@ -103,6 +108,7 @@ export const isDataDscrTouched = () => codebookStore.getState().dataDscrTouched;
 
 export const setVarXmlOverride = (name: string, xml: string, prefix = '') => {
     if (!name) return;
+    observeVariableXmlFragment(name, xml);
     const next = new Map(codebookStore.getState().varXmlOverrides);
     next.set(String(name), {
         xml: String(xml ?? ''),
@@ -122,6 +128,7 @@ export const getAllVarXmlOverrides = () => codebookStore.getState().varXmlOverri
 
 export const setVarXmlFragment = (name: string, xml: string, prefix = '') => {
     if (!name) return;
+    observeVariableXmlFragment(name, xml);
     const next = new Map(codebookStore.getState().varXmlFragments);
     next.set(String(name), {
         xml: String(xml ?? ''),

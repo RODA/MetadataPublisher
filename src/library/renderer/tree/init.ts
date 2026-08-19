@@ -261,9 +261,14 @@ export const initTree: InitTree = () => {
   let currentDocumentLanguageState: DocumentLanguageState | null = null;
   const refreshForDocumentLanguage = async () => {
     const selectedVariable = getRendererDatasetSelectedVariable() || getLastRendererDatasetSelectedVariable();
-    try { await refreshVariableList(selectedVariable || undefined); } catch {}
+    try {
+      await refreshVariableList(selectedVariable || undefined, {
+        languageOnly: true,
+        refreshSelectedDetails: false,
+      });
+    } catch {}
     if (selectedVariable) {
-      try { coms.send('reloadVariableDetails', selectedVariable); } catch {}
+      try { coms.send('reloadVariableLanguage', selectedVariable); } catch {}
       try { coms.send('docVarChanged'); } catch {}
     }
   };

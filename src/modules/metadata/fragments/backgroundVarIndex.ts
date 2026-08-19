@@ -18,6 +18,7 @@ type BackgroundVarIndexDeps = {
     readFragment: (filePath: string, start: number, end: number) => Promise<string>;
     setVarXmlFragment: (name: string, xml: string, prefix?: string) => void;
     persistVarFragmentAndOrder: (name: string, xml: string) => Promise<void>;
+    primeLanguageProjections?: (name: string, xml: string) => void;
     isUserActive: (idleMs: number) => boolean;
     onResult?: (result: BackgroundVarIndexResult) => void;
 };
@@ -176,6 +177,12 @@ export const createBackgroundVarIndexController = (deps: BackgroundVarIndexDeps)
                     try { await deps.persistVarFragmentAndOrder(varName, xml); } catch (error) {
                         failures += 1;
                         log.warn('failed to persist background-indexed variable fragment', { name: varName, error });
+                    }
+                    if (!deps.isUserActive(1200)) {
+                        try { deps.primeLanguageProjections?.(varName, xml); } catch (error) {
+                            failures += 1;
+                            log.debug('failed to prime variable language projections', { name: varName, error });
+                        }
                     }
                     const signal = deriveVarSignalsFromVarXmlJs(xml);
                     if (!signal) continue;

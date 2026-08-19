@@ -38,6 +38,7 @@ test('keeps invoke route surface explicit', () => {
         'get-monolang',
         'get-tree-label-mode',
         'get-variable-categories-from-fragment',
+        'get-variable-language-projection',
         'get-variable-meta-batch',
         'get-variable-metadata',
         'get-variable-names',
