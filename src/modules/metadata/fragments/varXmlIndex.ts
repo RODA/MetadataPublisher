@@ -43,7 +43,7 @@ export const startVarXmlIndex = (filePath: string): VarXmlIndex => {
 
     // State machine for scanning <var ...> ... </var> blocks in byte space.
     let fileOffset = 0; // bytes processed so far
-    let buf = Buffer.alloc(0);
+    let buf: Uint8Array<ArrayBufferLike> = new Uint8Array(0);
 
     // Root <codeBook ...> start tag capture (for xmlns).
     let codebookTagBuf = '';
@@ -55,7 +55,24 @@ export const startVarXmlIndex = (filePath: string): VarXmlIndex => {
     let captureStartOffset = 0;
     let capturePrefix = '';
 
-    const ensureLatin1 = () => buf.toString('latin1');
+    const ensureLatin1 = () => {
+        // XML markup is ASCII. Decode byte-for-byte so character indexes stay
+        // identical to file offsets without depending on Node's global Buffer
+        // (which is deliberately absent in the browser portal).
+        let text = '';
+        const chunkSize = 32 * 1024;
+        for (let offset = 0; offset < buf.length; offset += chunkSize) {
+            text += String.fromCharCode(...buf.subarray(offset, offset + chunkSize));
+        }
+        return text;
+    };
+
+    const appendBytes = (left: Uint8Array, right: Uint8Array): Uint8Array => {
+        const combined = new Uint8Array(left.length + right.length);
+        combined.set(left, 0);
+        combined.set(right, left.length);
+        return combined;
+    };
 
     const consumePrefix = (n: number) => {
         buf = buf.subarray(n);
@@ -151,10 +168,10 @@ export const startVarXmlIndex = (filePath: string): VarXmlIndex => {
     };
 
     stream = fs.createReadStream(filePath, { highWaterMark: 64 * 1024 });
-    stream.on('data', (chunk: Buffer | string) => {
+    stream.on('data', (chunk: Uint8Array | string) => {
         if (stopped) return;
-        const b = Buffer.isBuffer(chunk) ? chunk : Buffer.from(chunk, 'utf8');
-        buf = Buffer.concat([buf, b]);
+        const bytes = typeof chunk === 'string' ? new TextEncoder().encode(chunk) : new Uint8Array(chunk);
+        buf = appendBytes(buf, bytes);
         // Prevent unbounded memory; keep a sliding window.
         if (buf.length > 8 * 1024 * 1024) {
             // If we’re not capturing, we can safely drop the prefix.

@@ -92,6 +92,12 @@ test('reads variable fragments from memory, override, disk store, and source ind
             prefix: 'mx',
             xmlns: 'ddi:test',
         });
+
+        const sourceOverCacheXml = '<var name="source" ID="cached"><labl>Stale cache</labl></var>';
+        cdb.setVarXmlFragment('source', sourceOverCacheXml, 'cached');
+        const sourceOverCache = await readVarXmlFragmentFast('source', { preferSource: true });
+        assert.equal(sourceOverCache.xml, '<var name="source" ID="V1"><labl>From source</labl></var>');
+        assert.equal(sourceOverCache.prefix, 's');
         assert.deepEqual(await readVarXmlFragmentFast('override'), {
             xml: '<var name="override"/>',
             prefix: 'ox',

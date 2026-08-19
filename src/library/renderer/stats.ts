@@ -21,9 +21,10 @@ import { coms } from '../../modules/coms';
 import { getRendererWeightVariableName } from './weightVariableState';
 import { normalizeOptionalBoolean } from '../../modules/metadata/core/optionalBoolean';
 import { createLifecycleOwnerRegistry } from './lifecycleOwners';
-import { normalizeSummaryDetails, normalizeTableDetails } from './shared';
+import { normalizeStringList, normalizeSummaryDetails, normalizeTableDetails } from './shared';
 import { runOwnedTask } from './ownedAsync';
 import { mountStatsView, StatsMessage, StatsView } from './statsView';
+import { overlayStatsCategoryLabels } from './statsLanguage';
 
 const STATS_COLUMN_CONFIGS: StatsColumnConfig[] = [
   { key: 'cpd', labelKey: 'page.stats.frequency.cumulative' },
@@ -345,7 +346,18 @@ export const loadVariableDetails: LoadVariableDetails = async (varName, opts) =>
       : normalized.categories || { possibleWeight: normalized.possibleWeight } as VariableCategories;
     renderLabelsArea(varName, resolvedCategories, { statsAvailable: !!normalized.stats });
   }
-  if (!statsOwner.signal.aborted) renderStatsArea(varName, normalized.stats);
+  if (!statsOwner.signal.aborted) {
+    const localizedStats = overlayStatsCategoryLabels(
+      normalized.stats,
+      fragmentCategories
+        ? {
+            values: normalizeStringList(fragmentCategories.values),
+            labels: normalizeStringList(fragmentCategories.labels),
+          }
+        : null,
+    );
+    renderStatsArea(varName, localizedStats);
+  }
 };
 
 try {

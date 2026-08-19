@@ -17,7 +17,10 @@ type RegisterVariableMetadataIpcOptions = {
     getBackend: () => Backend;
     ipcMain: IpcMain;
     readVarMetaFromFragment: (varName: string, xml: string) => unknown | null;
-    readVarXmlFragmentFast: (varName: string) => Promise<VarXmlFragment | null>;
+    readVarXmlFragmentFast: (
+        varName: string,
+        options?: { preferSource?: boolean }
+    ) => Promise<VarXmlFragment | null>;
 };
 
 const errorMessage = (error: unknown): string => String((error as any)?.message ?? error);
@@ -37,7 +40,7 @@ export const registerVariableMetadataIpc = (options: RegisterVariableMetadataIpc
             const name = String((row as any).name ?? (row as any).Name ?? '').trim();
             if (!name) return row;
             try {
-                const fragment = await readVarXmlFragmentFast(name);
+                const fragment = await readVarXmlFragmentFast(name, { preferSource: true });
                 const signal = fragment?.xml ? deriveVarSignalsFromVarXmlJs(fragment.xml, language) : null;
                 if (!signal) return row;
                 return { ...(row as Record<string, unknown>), label: signal.label ?? '' };

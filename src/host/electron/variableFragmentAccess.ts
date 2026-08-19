@@ -21,7 +21,8 @@ export type VarXmlFragment = {
 const log = createLogger('host:variable-fragment');
 
 export const readVarXmlFragmentFast = async (
-    varName: string
+    varName: string,
+    options: { preferSource?: boolean } = {}
 ): Promise<VarXmlFragment | null> => {
     const name = String(varName || '').trim();
     if (!name) return null;
@@ -30,11 +31,9 @@ export const readVarXmlFragmentFast = async (
     const entry = index?.vars.get(name) ?? null;
     const xmlns = index?.xmlns || '';
 
-    // The order is intentional: prefer the cheapest and most recently edited
-    // representation before reading persisted or immutable source data.
-    const mem = cdb.getVarXmlFragment(name);
-    if (mem?.xml) return { xml: mem.xml, prefix: mem.prefix || entry?.prefix || '', xmlns };
-
+    // Explicit overrides are curator edits and therefore always win. Cached
+    // fragments, by contrast, may have been produced by the dataset backend
+    // before every localized DDI label was available.
     const ov = cdb.getVarXmlOverride(name);
     if (ov?.xml) {
         try { cdb.setVarXmlFragment(name, ov.xml, ov.prefix || entry?.prefix || ''); } catch (error) {
@@ -42,6 +41,23 @@ export const readVarXmlFragmentFast = async (
         }
         return { xml: ov.xml, prefix: ov.prefix || entry?.prefix || '', xmlns };
     }
+
+    if (options.preferSource && index?.error) {
+        throw new Error(`source-index-error:${index.error}`);
+    }
+
+    if (options.preferSource && index && sourcePath && entry) {
+        const xml = await readFragment(sourcePath, entry.start, entry.end);
+        try { cdb.setVarXmlFragment(name, xml, entry.prefix || ''); } catch (error) {
+            log.warn('failed to cache language-authoritative variable XML fragment', { name, error });
+        }
+        void cdbact.persistVarFragmentShadowVoid(name, xml);
+        return { xml, prefix: entry.prefix || '', xmlns };
+    }
+
+    // Otherwise prefer the cheapest cached representation.
+    const mem = cdb.getVarXmlFragment(name);
+    if (mem?.xml) return { xml: mem.xml, prefix: mem.prefix || entry?.prefix || '', xmlns };
 
     const storeDir = cdb.getVarFragmentStoreDir();
     if (storeDir) {
