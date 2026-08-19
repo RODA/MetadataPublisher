@@ -89,6 +89,7 @@ export function resolveBundledRDir(options: BundledRDirOptions = {}): string {
     [
       path.resolve(fromDir, '../../src/library/R'),
       path.resolve(fromDir, '../src/library/R'),
+      path.resolve(fromDir, '../../../src/library/R'),
       path.resolve(process.cwd(), 'src/library/R'),
     ],
     requiredFiles,
@@ -134,10 +135,12 @@ const portableRuntimeCandidates = (fromDir: string): string[] => {
     // consulting a separately maintained portable-runtime archive.
     path.resolve(fromDir, '../../R-runtime'),
     path.resolve(fromDir, '../R-runtime'),
+    path.resolve(fromDir, '../../../R-runtime'),
     path.resolve(process.cwd(), 'R-runtime'),
     ...macPortableCandidates,
     path.resolve(fromDir, '../../R_Portable'),
     path.resolve(fromDir, '../R_Portable'),
+    path.resolve(fromDir, '../../../R_Portable'),
     path.resolve(process.cwd(), 'R_Portable'),
   ].filter(Boolean);
 };
