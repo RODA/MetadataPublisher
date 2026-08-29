@@ -15,6 +15,7 @@ const DEFAULT_BASE_URL = 'https://github.com/dusadrian/binaries/releases/downloa
 
 const ARCHIVE_FILENAMES = {
   darwin: {
+    arm64: 'darwin-arm64.tar.gz',
     x64: 'darwin-x86.tar.gz',
   },
   linux: {

@@ -20,10 +20,16 @@ export type PortalInitialDocumentConfig = {
     displayName?: string;
 };
 
+export type PortalPersistenceConfig = {
+    saveUrl: string;
+    csrfToken: string;
+};
+
 export type PortalHostConfig = {
     schema: typeof PORTAL_HOST_CONFIG_SCHEMA;
     runtime: PortalWebRRuntimeConfig | PortalRemoteRuntimeConfig;
     initialDocument?: PortalInitialDocumentConfig;
+    persistence?: PortalPersistenceConfig;
     ui?: {
         notice?: string;
     };
@@ -112,10 +118,22 @@ export const parsePortalHostConfig = (value: unknown, baseHref: string): PortalH
         if (notice) ui = { notice };
     }
 
+    let persistence: PortalPersistenceConfig | undefined;
+    if (root.persistence !== undefined) {
+        const persistenceValue = recordValue(root.persistence, 'persistence');
+        const csrfToken = optionalString(persistenceValue.csrfToken, 'persistence.csrfToken');
+        if (!csrfToken) throw new Error('persistence.csrfToken is required.');
+        persistence = {
+            saveUrl: sameOriginUrl(persistenceValue.saveUrl, baseUrl, 'persistence.saveUrl'),
+            csrfToken,
+        };
+    }
+
     return {
         schema: PORTAL_HOST_CONFIG_SCHEMA,
         runtime,
         ...(initialDocument ? { initialDocument } : {}),
+        ...(persistence ? { persistence } : {}),
         ...(ui ? { ui } : {}),
     };
 };

@@ -26,11 +26,14 @@ test('remote host configuration resolves same-origin endpoints and initial docum
             displayName: 'Example',
         },
         ui: { notice: 'Draft metadata' },
+        persistence: { saveUrl: './api/drafts/current', csrfToken: 'csrf-token' },
     }, 'https://catalog.example/editor/');
     assert.equal(config.runtime.apiBaseUrl, 'https://catalog.example/editor/api');
     assert.equal(config.initialDocument.sourceUrl, 'https://catalog.example/editor/api/documents/example/source');
     assert.equal(config.initialDocument.sha256, 'a'.repeat(64));
     assert.equal(config.ui.notice, 'Draft metadata');
+    assert.equal(config.persistence.saveUrl, 'https://catalog.example/editor/api/drafts/current');
+    assert.equal(config.persistence.csrfToken, 'csrf-token');
 });
 
 test('host configuration rejects cross-origin services and malformed checksums', () => {
@@ -43,6 +46,11 @@ test('host configuration rejects cross-origin services and malformed checksums',
         runtime: { kind: 'webr' },
         initialDocument: { sourceUrl: './source.xml', sha256: 'invalid' },
     }, 'https://catalog.example/editor/'), /SHA-256/u);
+    assert.throws(() => parsePortalHostConfig({
+        schema: PORTAL_HOST_CONFIG_SCHEMA,
+        runtime: { kind: 'webr' },
+        persistence: { saveUrl: './draft' },
+    }, 'https://catalog.example/editor/'), /csrfToken is required/u);
 });
 
 test('missing host configuration preserves standalone WebR behavior', async () => {

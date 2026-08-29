@@ -1,6 +1,11 @@
 import { installAppClientTransport, invokeTypedMain } from './transport/appClient';
 import { IpcInvoke } from './transport/ipcRoutes';
-import { localIpcInstance, registerPortalWindow } from './transport/portalIpcBridge';
+import {
+    localIpcInstance,
+    registerPortalExportHandler,
+    registerPortalWindow,
+    waitForPortalExportWrite,
+} from './transport/portalIpcBridge';
 import { registerBackend, getBackend } from './modules/backend';
 import { createWebRBackend } from './modules/backend/webRBackend';
 import { createHttpMetadataBackend } from './modules/backend/httpMetadataBackend';
@@ -259,10 +264,51 @@ const createConfiguredBackend = (config: PortalHostConfig) => (
         })
 );
 
+const configureHostPersistence = (config: PortalHostConfig): void => {
+    if (!config.persistence) {
+        registerPortalExportHandler(null);
+        return;
+    }
+    registerPortalExportHandler(async (bytes) => {
+        const response = await fetch(config.persistence!.saveUrl, {
+            method: 'PUT',
+            credentials: 'same-origin',
+            cache: 'no-store',
+            headers: {
+                'content-type': 'application/xml; charset=utf-8',
+                'x-csrf-token': config.persistence!.csrfToken,
+            },
+            body: bytes as unknown as BodyInit,
+        });
+        if (!response.ok) {
+            const payload = await response.json().catch(() => null) as { message?: string } | null;
+            throw new Error(payload?.message || `The host could not save the metadata draft (${response.status}).`);
+        }
+    });
+
+    const save = codebookActions.promptSaveDDIXml?.bind(codebookActions);
+    const saveAs = codebookActions.promptSaveAsDDIXml?.bind(codebookActions);
+    const persist = async (operation: (() => Promise<boolean>) | undefined): Promise<boolean> => {
+        if (!operation) return false;
+        const exported = await operation();
+        if (!exported) return false;
+        try {
+            await waitForPortalExportWrite();
+            return true;
+        } catch (error) {
+            cdb.setCodebookDirty(true);
+            throw error;
+        }
+    };
+    codebookActions.promptSaveDDIXml = () => persist(save);
+    codebookActions.promptSaveAsDDIXml = () => persist(saveAs);
+};
+
 // 4. Load host configuration, initialize the runtime, and start the UI.
 (async () => {
     try {
         const hostConfig = await loadPortalHostConfig();
+        configureHostPersistence(hostConfig);
         registerBackend(createConfiguredBackend(hostConfig));
         cover.addCover(hostConfig.runtime.kind === 'remote'
             ? 'Initializing remote metadata workspace...'

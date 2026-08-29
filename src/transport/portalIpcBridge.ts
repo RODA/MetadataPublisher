@@ -9,7 +9,10 @@ class LocalIpc {
     constructor() {
         registerWriteHook((path, data) => {
             if (path === '/virtual/export.xml') {
-                void handleVirtualExportWrite(data);
+                pendingPortalExport = handleVirtualExportWrite(data).then(
+                    () => ({}),
+                    (error) => ({ error })
+                );
             }
         });
     }
@@ -81,7 +84,21 @@ export const unregisterPortalWindow = (win: any): void => {
 };
 
 let saveFileHandle: any = null;
+let portalExportHandler: ((bytes: Uint8Array, filename: string) => Promise<void>) | null = null;
+let pendingPortalExport: Promise<{ error?: unknown }> = Promise.resolve({});
 const portalOpenFileInputId = 'metadata-publisher-browser-file-input';
+
+export const registerPortalExportHandler = (
+    handler: ((bytes: Uint8Array, filename: string) => Promise<void>) | null
+): void => {
+    portalExportHandler = handler;
+};
+
+export const waitForPortalExportWrite = async (): Promise<void> => {
+    const result = await pendingPortalExport;
+    pendingPortalExport = Promise.resolve({});
+    if (result.error) throw result.error;
+};
 
 const triggerDownload = (bytes: Uint8Array, filename: string) => {
     const blob = new Blob([bytes as any], { type: 'text/xml' });
@@ -97,6 +114,10 @@ const triggerDownload = (bytes: Uint8Array, filename: string) => {
 
 export const handleVirtualExportWrite = async (data: string | Uint8Array, filename = 'codebook.xml') => {
     const bytes = typeof data === 'string' ? new TextEncoder().encode(data) : data;
+    if (portalExportHandler) {
+        await portalExportHandler(bytes, filename);
+        return;
+    }
     if (saveFileHandle) {
         try {
             const writable = await saveFileHandle.createWritable();
@@ -175,6 +196,10 @@ export const dialog = {
         return chooseFileWithInput();
     },
     showSaveDialog: async (win: any, options: any) => {
+        if (portalExportHandler) {
+            saveFileHandle = null;
+            return { canceled: false, filePath: '/virtual/export.xml' };
+        }
         try {
             if (typeof window !== 'undefined' && 'showSaveFilePicker' in window) {
                 const handle = await (window as any).showSaveFilePicker({
