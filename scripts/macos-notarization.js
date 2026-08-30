@@ -106,14 +106,54 @@ function submit() {
     const dmgPaths = productDmgPaths();
 
     for (const dmgPath of dmgPaths) {
-        console.log(`Submitting ${dmgPath}`);
-        runInherited([
-            'notarytool',
-            'submit',
-            dmgPath,
-            '--keychain-profile',
-            keychainProfile
-        ]);
+        console.log(`Submitting ${dmgPath}; waiting for the notary service.`);
+
+        const result = spawnSync(
+            'xcrun',
+            [
+                'notarytool',
+                'submit',
+                dmgPath,
+                '--keychain-profile',
+                keychainProfile,
+                '--wait',
+                '--output-format',
+                'json'
+            ],
+            {
+                cwd: projectRoot,
+                encoding: 'utf8'
+            }
+        );
+
+        if (result.error) {
+            throw result.error;
+        }
+
+        process.stderr.write(String(result.stderr || ''));
+        const stdout = String(result.stdout || '');
+
+        let parsed;
+        try {
+            parsed = JSON.parse(stdout);
+        } catch {
+            fail(`Could not read the notary response for ${dmgPath}:\n${stdout}`);
+        }
+
+        const status = String(parsed.status || '(unknown)');
+        const id = String(parsed.id || '');
+        console.log(`${path.basename(dmgPath)}: ${status}${id ? ` (id ${id})` : ''}`);
+
+        // The status decides, not the exit code: notarytool can exit 0 on a rejected
+        // submission, and stapling a rejected disk image would then look like it had
+        // worked.
+        if (status !== 'Accepted') {
+            fail(
+                `${dmgPath} was not accepted (${status}).\n`
+                + `For the reasons, run: xcrun notarytool log ${id || '<submission-id>'} `
+                + `--keychain-profile ${keychainProfile}`
+            );
+        }
     }
 }
 
