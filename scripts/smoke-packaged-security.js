@@ -156,8 +156,8 @@ const launchPackagedSmoke = async (target) => {
         let stdout = '';
         let stderr = '';
         let timedOut = false;
-        // The in-app half (packagedSecuritySmoke.ts) budgets up to ~40s of its own
-        // waits before it writes a diagnostic report and exits. This timeout must stay
+        // The in-app half (packagedSecuritySmoke.ts) holds itself to a 45s overall
+        // budget before it writes a diagnostic report and exits. This timeout must stay
         // above that ceiling, otherwise a merely slow run is killed here and the app's
         // own explanation of the failure is never written.
         const timer = setTimeout(() => {
