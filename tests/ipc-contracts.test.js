@@ -63,6 +63,7 @@ test('keeps invoke route surface explicit', () => {
 
 test('keeps send and event route surfaces explicit', () => {
     assert.deepEqual(sortedValues(IpcSend), [
+        'app-update-action',
         'send-to',
         'set-dataset-split',
         'set-doc-split',
@@ -70,6 +71,7 @@ test('keeps send and event route surfaces explicit', () => {
     ]);
 
     assert.deepEqual(sortedValues(IpcEvent), [
+        'app-update-state',
         'documentLanguageChanged',
         'fontScaleChanged',
         'i18nLanguageChanged',

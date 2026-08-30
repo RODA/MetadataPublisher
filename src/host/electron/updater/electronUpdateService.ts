@@ -14,12 +14,9 @@ import type { App, BrowserWindow } from 'electron';
 import { autoUpdater as electronAutoUpdater } from 'electron-updater';
 import type { AppUpdater, ProgressInfo, UpdateInfo } from 'electron-updater';
 import { createLogger } from '../../../library/logger';
+import { IpcEvent } from '../../../transport/ipcRoutes';
 
 const logger = createLogger('host:updater');
-
-export const appUpdateChannels = {
-    state: 'metadata-publisher-updater-state',
-} as const;
 
 export type AppUpdateButtonMode = 'available' | 'downloading' | 'downloaded' | 'hidden';
 
@@ -34,14 +31,14 @@ export type ElectronUpdateServiceOptions = {
     enabled: boolean;
     getMainWindow(): BrowserWindow | null;
     reportError(error: unknown): void;
-    /** Asks the user whether to restart now; resolves true to install immediately. */
-    confirmInstall(version: string): Promise<boolean>;
     /** Reports that the application is already current, for a user-initiated check. */
     notifyUpToDate(): void;
 };
 
 export type ElectronUpdateService = {
     checkForUpdates(options?: { notifyWhenUpToDate?: boolean }): void;
+    /** The toolbar button was pressed: install the update it is offering. */
+    handleUpdateButton(): void;
 };
 
 const DEFAULT_FEED_URL = 'https://github.com/dusadrian/binaries/releases/download/DDI';
@@ -111,7 +108,7 @@ export const createElectronUpdateService = (
     const sendState = (state: AppUpdateState): void => {
         const win = options.getMainWindow();
         if (!win || win.isDestroyed() || win.webContents.isDestroyed()) return;
-        win.webContents.send(appUpdateChannels.state, state);
+        win.webContents.send(IpcEvent.appUpdateState, state);
     };
 
     const setProgress = (percent: number): void => {
@@ -176,13 +173,8 @@ export const createElectronUpdateService = (
         downloading = false;
         notifyWhenUpToDate = false;
         clearProgress();
+        // The toolbar button becomes the offer to install; nothing interrupts the user.
         sendState({ mode: 'downloaded', percent: 100, version: formatVersion(info) });
-
-        void options.confirmInstall(formatVersion(info)).then((install) => {
-            if (!install || installRequested) return;
-            installRequested = true;
-            autoUpdater.quitAndInstall();
-        }).catch((error) => options.reportError(error));
     });
 
     autoUpdater.on('error', (error) => {
@@ -224,6 +216,12 @@ export const createElectronUpdateService = (
                 .finally(() => {
                     checking = false;
                 });
+        },
+
+        handleUpdateButton(): void {
+            if (!downloaded || installRequested) return;
+            installRequested = true;
+            autoUpdater.quitAndInstall();
         },
     };
 };
