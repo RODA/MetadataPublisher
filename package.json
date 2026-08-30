@@ -1,6 +1,6 @@
 {
   "name": "metadata-publisher",
-  "version": "1.0.8",
+  "version": "1.0.7",
   "description": "A metadata publishing tool",
   "main": "dist/main.js",
   "scripts": {
@@ -107,6 +107,12 @@
         ]
       }
     ],
+    "nsis": {
+      "artifactName": "${productName}_setup_intel.exe"
+    },
+    "portable": {
+      "artifactName": "${productName}_intel.exe"
+    },
     "win": {
       "icon": "icons/icon.ico",
       "legalTrademarks": "Academic Non-Commercial License (see LICENSE file for details).",
@@ -140,6 +146,7 @@
       ]
     },
     "linux": {
+      "artifactName": "${productName}_intel.${ext}",
       "icon": "icons/icon.png",
       "category": "Utility",
       "vendor": "RODA",

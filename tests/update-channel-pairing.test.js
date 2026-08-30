@@ -47,3 +47,39 @@ test('the macOS lanes publish the update channel, not only the disk image', () =
         assert.match(source, /build\/output\/\*-mac\.yml$/m, `${workflow} should upload the metadata`);
     }
 });
+
+test('every platform lane publishes its update channel', () => {
+    const fs = require('node:fs');
+    const path = require('node:path');
+    const source = fs.readFileSync(
+        path.join(__dirname, '..', '.github/workflows/build-binaries.yml'),
+        'utf8'
+    );
+
+    // Each lane names a channel, so the metadata file matches what the running build
+    // asks for; without it the app requests a channel nothing ever published.
+    const channelFlags = source.match(/-c\.publish\.channel=latest-x64/g) || [];
+    assert.equal(channelFlags.length, 3, 'linux, windows and macOS should each set a channel');
+
+    assert.match(source, /build\/output\/latest\*-linux\.yml/, 'linux should upload its metadata');
+    assert.match(source, /build\/output\/latest\*\.yml/, 'windows should upload its metadata');
+
+    // Signing rewrites the installer after its checksum was recorded.
+    const signIndex = source.indexOf('Sign Windows artifacts');
+    const refreshIndex = source.indexOf('Refresh Windows update metadata');
+    const uploadIndex = source.indexOf('Upload Windows files to GitHub release');
+    assert.ok(signIndex > 0 && refreshIndex > signIndex && uploadIndex > refreshIndex,
+        'the metadata refresh must run after signing and before upload');
+});
+
+test('Windows and Linux artifacts are named by electron-builder, not renamed after', () => {
+    const fs = require('node:fs');
+    const path = require('node:path');
+    const pkg = JSON.parse(fs.readFileSync(path.join(__dirname, '..', 'package.json'), 'utf8'));
+
+    // The update metadata records the name of the file electron-builder produced, so
+    // renaming afterwards would leave the updater pointing at a file that is not there.
+    assert.equal(pkg.build.nsis.artifactName, '${productName}_setup_intel.exe');
+    assert.equal(pkg.build.portable.artifactName, '${productName}_intel.exe');
+    assert.equal(pkg.build.linux.artifactName, '${productName}_intel.${ext}');
+});
