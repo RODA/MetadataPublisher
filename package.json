@@ -36,6 +36,7 @@
     "dist": "cross-env MP_SKIP_CODESIGN=true node scripts/dist-dispatch.js",
     "dist:sign": "node scripts/dist-dispatch.js",
     "dist:publishRODA": "npm run build && electron-builder --publish onTagOrDraft -c.publish.provider=github -c.publish.owner=RODA -c.publish.repo=MetadataPublisher",
+    "fetch:intel": "node scripts/fetch-intel-artifacts.js",
     "publish": "node scripts/publish-artifacts.js",
     "submit": "node scripts/macos-notarization.js submit",
     "history": "node scripts/macos-notarization.js history",
