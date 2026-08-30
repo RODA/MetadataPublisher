@@ -23,15 +23,12 @@ function productDmgPaths() {
     const packagePath = path.join(projectRoot, 'package.json');
     const pkg = JSON.parse(fs.readFileSync(packagePath, 'utf8'));
     const productName = String(pkg.build?.productName || pkg.name || 'MetadataPublisher').trim();
-    const version = String(pkg.version || '').trim();
 
-    if (!version) {
-        fail(`Missing version in ${packagePath}`);
-    }
-
+    // These names must track the ones the rename scripts produce, which are
+    // deliberately version-free so the published download links stay stable.
     const nameFile = productName.replace(/\s+/g, '_');
-    const siliconDmg = path.join(projectRoot, 'build', 'output', `${nameFile}_${version}_silicon.dmg`);
-    const intelDmg = path.join(projectRoot, 'build', 'output', `${nameFile}_${version}_intel.dmg`);
+    const siliconDmg = path.join(projectRoot, 'build', 'output', `${nameFile}_silicon.dmg`);
+    const intelDmg = path.join(projectRoot, 'build', 'output', `${nameFile}_intel.dmg`);
 
     const paths = [];
     if (fs.existsSync(siliconDmg)) paths.push(siliconDmg);

@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Renames macOS disk images to stable product, version, and architecture names.
+# Renames macOS disk images to stable product and architecture names.
 
 set -euo pipefail
 
@@ -10,10 +10,10 @@ NAME_FILE=$(printf '%s' "$NAME" | sed 's/[[:space:]]\+/_/g')
 
 # Expected electron-builder outputs (current config produces mac DMGs)
 ORIGINAL_APPLE_ARM="build/output/${NAME}-${VERSION}-arm64.dmg"
-NEW_APPLE_ARM="${NAME_FILE}_${VERSION}_silicon.dmg"
+NEW_APPLE_ARM="${NAME_FILE}_silicon.dmg"
 
 ORIGINAL_APPLE_INTEL="build/output/${NAME}-${VERSION}.dmg"
-NEW_APPLE_INTEL="${NAME_FILE}_${VERSION}_intel.dmg"
+NEW_APPLE_INTEL="${NAME_FILE}_intel.dmg"
 
 renamed_any=0
 
