@@ -88,6 +88,10 @@ function run(cmd, args, opts = {}) {
   if (isMac) {
     // GitHub Actions owns the x64 lane; local macOS builds only emit Apple Silicon.
     builderArgs.unshift('--mac', '--arm64');
+    // electron-builder only adds an architecture to the update metadata name on
+    // Linux, so both macOS architectures would otherwise write latest-mac.yml and
+    // clobber each other in the release. The channel keeps them apart.
+    builderArgs.push('-c.publish.channel=latest-arm64');
     if (skipCodeSign) {
       process.env.CSC_IDENTITY_AUTO_DISCOVERY = 'false';
       builderArgs.push('-c.mac.identity=null');

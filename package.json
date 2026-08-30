@@ -35,8 +35,8 @@
     "predist": "cross-env NODE_ENV=production node scripts/check-env.js",
     "dist": "cross-env MP_SKIP_CODESIGN=true node scripts/dist-dispatch.js",
     "dist:sign": "node scripts/dist-dispatch.js",
-    "dist:publishRODA": "npm run build && electron-builder --publish onTagOrDraft",
-    "publish": "node scripts/publish-dmg.js",
+    "dist:publishRODA": "npm run build && electron-builder --publish onTagOrDraft -c.publish.provider=github -c.publish.owner=RODA -c.publish.repo=MetadataPublisher",
+    "publish": "node scripts/publish-artifacts.js",
     "submit": "node scripts/macos-notarization.js submit",
     "history": "node scripts/macos-notarization.js history",
     "staple": "node scripts/macos-notarization.js staple",
@@ -122,12 +122,20 @@
       "extendInfo": {
         "NSHumanReadableCopyright": "© 2025 Adrian Dusa — Academic Non-Commercial License (see LICENSE file for details)."
       },
-      "target": {
-        "target": "dmg",
-        "arch": [
-          "arm64"
-        ]
-      }
+      "target": [
+        {
+          "target": "dmg",
+          "arch": [
+            "arm64"
+          ]
+        },
+        {
+          "target": "zip",
+          "arch": [
+            "arm64"
+          ]
+        }
+      ]
     },
     "linux": {
       "icon": "icons/icon.png",
@@ -141,9 +149,8 @@
       }
     },
     "publish": {
-      "provider": "github",
-      "owner": "RODA",
-      "repo": "MetadataPublisher"
+      "provider": "generic",
+      "url": "https://github.com/dusadrian/binaries/releases/download/DDI"
     }
   },
   "devDependencies": {
