@@ -10,10 +10,10 @@ $nameForFile = ($name -replace "\s+", "_")
 
 # Define original and new file names
 $installerOriginalFile = "build/output/${name} Setup $version.exe"
-$installerNewName = "${nameForFile}_setup_${version}_intel.exe"
+$installerNewName = "${nameForFile}_setup_intel.exe"
 
 $portableOriginalFile = "build/output/${name} $version.exe"
-$portableNewName = "${nameForFile}_${version}_intel.exe"
+$portableNewName = "${nameForFile}_intel.exe"
 
 function Rename-ArtifactFile {
     param(

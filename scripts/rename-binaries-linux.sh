@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Renames Linux packages to stable product, version, architecture, and format names.
+# Renames Linux packages to stable product, architecture, and format names.
 
 set -euo pipefail
 
@@ -9,11 +9,11 @@ NAME=$(node -p "(p=> (p.build && p.build.productName) ? p.build.productName : p.
 NAME_FILE=$(printf '%s' "$NAME" | sed 's/[[:space:]]\+/_/g')
 
 ORIGINAL_LINUX_ARM="build/output/${NAME}-${VERSION}-arm64.AppImage"
-NEW_LINUX_ARM="${NAME_FILE}_${VERSION}_silicon.AppImage"
+NEW_LINUX_ARM="${NAME_FILE}_silicon.AppImage"
 ORIGINAL_LINUX_INTEL="build/output/${NAME}-${VERSION}.AppImage"
-NEW_LINUX_INTEL="${NAME_FILE}_${VERSION}_intel.AppImage"
+NEW_LINUX_INTEL="${NAME_FILE}_intel.AppImage"
 ORIGINAL_LINUX_DEB="build/output/${NAME,,}_${VERSION}_amd64.deb"
-NEW_LINUX_DEB="${NAME_FILE}_${VERSION}_intel.deb"
+NEW_LINUX_DEB="${NAME_FILE}_intel.deb"
 
 renamed_any=0
 
