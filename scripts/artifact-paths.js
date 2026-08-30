@@ -53,4 +53,27 @@ const updateChannelPaths = () => {
         .map((name) => path.join(outputDir, name));
 };
 
-module.exports = { projectRoot, productFileName, productDmgPaths, updateChannelPaths };
+/** The unpacked application bundles electron-builder left behind, one per architecture. */
+const productAppPaths = () => {
+    const outputDir = path.join(projectRoot, 'build', 'output');
+    if (!fs.existsSync(outputDir)) return [];
+
+    return fs.readdirSync(outputDir, { withFileTypes: true })
+        .filter((entry) => entry.isDirectory() && entry.name.startsWith('mac'))
+        .map((entry) => path.join(outputDir, entry.name, 'MetadataPublisher.app'))
+        .filter((candidate) => fs.existsSync(candidate));
+};
+
+/** The per-architecture auto-update metadata files, `<channel>-mac.yml`. */
+const updateChannelMetadataPaths = () => {
+    return updateChannelPaths().filter((candidate) => candidate.endsWith('-mac.yml'));
+};
+
+module.exports = {
+    projectRoot,
+    productFileName,
+    productDmgPaths,
+    productAppPaths,
+    updateChannelPaths,
+    updateChannelMetadataPaths,
+};
