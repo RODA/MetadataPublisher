@@ -8,7 +8,20 @@ export type StartupFailureReporter = (title: string, error: unknown) => void;
 
 const logger = createLogger('host:startup');
 
-export const createStartupFailureReporter = (dialog: Dialog): StartupFailureReporter => {
+export type StartupFailureReporterOptions = {
+    /**
+     * Suppresses the modal error box. `dialog.showErrorBox` blocks the main process
+     * until a human dismisses it, so in an automated or headless run it turns any
+     * startup failure into an unkillable hang that hides the failure it was meant to
+     * report. Unattended runs get the log line only.
+     */
+    suppressDialog?: boolean;
+};
+
+export const createStartupFailureReporter = (
+    dialog: Dialog,
+    options: StartupFailureReporterOptions = {}
+): StartupFailureReporter => {
     return (title: string, error: unknown): void => {
         const details = error instanceof Error
             ? `${error.message}${error.stack ? `\n\n${error.stack}` : ''}`
@@ -16,6 +29,8 @@ export const createStartupFailureReporter = (dialog: Dialog): StartupFailureRepo
         const message = `${title}\n\n${details}`;
 
         logger.error('startup failure', { title, error });
+
+        if (options.suppressDialog) return;
 
         try {
             dialog.showErrorBox('MetadataPublisher startup error', message);
