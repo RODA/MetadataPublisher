@@ -30,6 +30,8 @@ type CodebookActions = {
 type BuildMainMenuTemplateOptions = {
     auxiliaryWindows: AuxiliaryWindowManager;
     backendBoot: BackendBootGate;
+    /** Starts a user-initiated update check, which reports when already current. */
+    checkForUpdates?: () => void;
     codebookActions: CodebookActions;
     dialog: Dialog;
     getLocale: () => string;
@@ -252,6 +254,13 @@ export const buildMainMenuTemplate = (options: BuildMainMenuTemplateOptions): Me
     template.push({
         label: t('menu.help'),
         submenu: [
+            {
+                label: t('menu.help.checkUpdates'),
+                click: () => {
+                    try { options.checkForUpdates?.(); } catch (error) { reportMenuError('check-updates', error); }
+                },
+            },
+            { type: 'separator' },
             {
                 label: t('menu.help.about'),
                 click: () => auxiliaryWindows.createAboutWindow(),

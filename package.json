@@ -170,6 +170,7 @@
   },
   "dependencies": {
     "@myriaddreamin/typst-ts-node-compiler": "0.7.0",
+    "electron-updater": "^6.8.9",
     "pako": "^2.1.0",
     "preact": "^10.29.2",
     "sortablejs": "^1.15.6",
