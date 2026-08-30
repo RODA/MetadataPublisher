@@ -1,9 +1,16 @@
 #!/usr/bin/env node
 
+const crypto = require('crypto');
+const fs = require('fs');
 const path = require('path');
 const { spawnSync } = require('child_process');
 
-const { projectRoot, productDmgPaths } = require('./artifact-paths');
+const {
+    projectRoot,
+    productAppPaths,
+    productDmgPaths,
+    updateChannelMetadataPaths
+} = require('./artifact-paths');
 const keychainProfile = String(
     process.env.METADATAPUBLISHER_NOTARY_PROFILE || 'developer-id-notary'
 ).trim();
@@ -20,6 +27,21 @@ function fail(message) {
 function requireMacOS() {
     if (process.platform !== 'darwin') {
         fail('macOS notarization commands must run on macOS.');
+    }
+}
+
+function runCommand(command, args) {
+    const result = spawnSync(command, args, {
+        cwd: projectRoot,
+        stdio: 'inherit'
+    });
+
+    if (result.error) {
+        throw result.error;
+    }
+
+    if (result.status !== 0) {
+        fail(`${command} failed with exit code ${String(result.status)}.`);
     }
 }
 
@@ -158,16 +180,89 @@ function showRecentHistory(count) {
     }
 }
 
+function fileHash(filePath, algorithm, encoding) {
+    return crypto.createHash(algorithm).update(fs.readFileSync(filePath)).digest(encoding);
+}
+
+/**
+ * Rebuilds the updater ZIP from the stapled application.
+ *
+ * electron-builder writes the ZIP while packaging, which is before the notary has seen
+ * the app, so the copy inside it is signed but carries no stapled ticket. Left alone, an
+ * update installs an app that has to reach Apple to validate and fails behind a captive
+ * portal or an offline machine. Re-zipping after stapling, and rewriting the checksum
+ * the metadata records for it, means the update installs the same stapled app the disk
+ * image carries.
+ */
+function rebuildUpdaterZip(appPath, channelPath) {
+    const yaml = require('js-yaml');
+    const { appBuilderPath } = require('app-builder-bin');
+
+    const outputDir = path.dirname(channelPath);
+    const latest = yaml.load(fs.readFileSync(channelPath, 'utf8')) || {};
+    const files = Array.isArray(latest.files) ? latest.files : [];
+    const zipEntry = files.find((entry) => /\.zip$/i.test(String((entry || {}).url || '')));
+
+    if (!zipEntry) {
+        fail(`No updater ZIP is listed in ${channelPath}.`);
+    }
+
+    const zipPath = path.join(outputDir, String(zipEntry.url));
+    const blockMapPath = `${zipPath}.blockmap`;
+    const temporaryZipPath = `${zipPath}.stapled`;
+    const temporaryBlockMapPath = `${blockMapPath}.stapled`;
+
+    fs.rmSync(temporaryZipPath, { force: true });
+    fs.rmSync(temporaryBlockMapPath, { force: true });
+
+    console.log(`Rebuilding ${path.basename(zipPath)} from the stapled application.`);
+    runCommand('ditto', ['-c', '-k', '--sequesterRsrc', '--keepParent', appPath, temporaryZipPath]);
+    runCommand(appBuilderPath, [
+        'blockmap',
+        '--input', temporaryZipPath,
+        '--output', temporaryBlockMapPath
+    ]);
+
+    fs.renameSync(temporaryZipPath, zipPath);
+    fs.renameSync(temporaryBlockMapPath, blockMapPath);
+
+    const sha512 = fileHash(zipPath, 'sha512', 'base64');
+    zipEntry.size = fs.statSync(zipPath).size;
+    zipEntry.sha512 = sha512;
+    // The disk image is renamed after packaging, so its entry here would point at a name
+    // that no longer exists. The updater only ever reads the ZIP.
+    latest.files = [zipEntry];
+    latest.path = String(zipEntry.url);
+    latest.sha512 = sha512;
+
+    fs.writeFileSync(channelPath, yaml.dump(latest, { lineWidth: -1, noRefs: true }));
+}
+
 function staple() {
     const dmgPaths = productDmgPaths();
+    const appPaths = productAppPaths();
+
+    // The application is stapled first: the updater ZIP is rebuilt from it, so it has to
+    // carry its ticket before that copy is made.
+    for (const appPath of appPaths) {
+        console.log(`Stapling ${appPath}`);
+        runInherited(['stapler', 'staple', appPath]);
+        runInherited(['stapler', 'validate', appPath]);
+    }
+
+    for (const channelPath of updateChannelMetadataPaths()) {
+        const appPath = appPaths[0];
+        if (!appPath) {
+            console.warn(`No built application found, so ${path.basename(channelPath)} was left alone.`);
+            continue;
+        }
+        rebuildUpdaterZip(appPath, channelPath);
+    }
 
     for (const dmgPath of dmgPaths) {
         console.log(`Stapling ${dmgPath}`);
-        runInherited([
-            'stapler',
-            'staple',
-            dmgPath
-        ]);
+        runInherited(['stapler', 'staple', dmgPath]);
+        runInherited(['stapler', 'validate', dmgPath]);
     }
 }
 
@@ -197,4 +292,8 @@ function main() {
     fail('Unknown notarization action. Expected submit, history, or staple.');
 }
 
-main();
+if (require.main === module) {
+    main();
+}
+
+module.exports = { rebuildUpdaterZip };
