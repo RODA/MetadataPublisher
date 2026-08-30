@@ -6,7 +6,9 @@ const path = require('path');
 const { spawnSync } = require('child_process');
 
 const {
+    archForChannelMetadata,
     projectRoot,
+    productAppPathForArch,
     productAppPaths,
     productDmgPaths,
     updateChannelMetadataPaths
@@ -250,12 +252,27 @@ function staple() {
         runInherited(['stapler', 'validate', appPath]);
     }
 
+    // Each channel is rebuilt from the application of its own architecture. Using
+    // whichever application happened to be present would hand one architecture's users
+    // a binary built for the other.
     for (const channelPath of updateChannelMetadataPaths()) {
-        const appPath = appPaths[0];
-        if (!appPath) {
-            console.warn(`No built application found, so ${path.basename(channelPath)} was left alone.`);
+        const channelName = path.basename(channelPath);
+        const arch = archForChannelMetadata(channelPath);
+
+        if (!arch) {
+            console.warn(`Cannot tell which architecture ${channelName} belongs to; leaving it alone.`);
             continue;
         }
+
+        const appPath = productAppPathForArch(arch);
+        if (!appPath) {
+            console.warn(
+                `No ${arch} application is present, so ${channelName} and its ZIP were left alone. `
+                + 'Their architecture has to be stapled where that build was produced.'
+            );
+            continue;
+        }
+
         rebuildUpdaterZip(appPath, channelPath);
     }
 
