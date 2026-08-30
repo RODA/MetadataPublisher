@@ -32,8 +32,10 @@ import { createCodebookPdfActions } from './modules/metadata/actions/codebookPdf
 app.setName('MetadataPublisher');
 
 const log = createLogger('main');
-const reportStartupFailure = createStartupFailureReporter(dialog);
 const packagedSecuritySmokeOutput = process.env.MP_PACKAGED_SECURITY_SMOKE_OUTPUT || '';
+const reportStartupFailure = createStartupFailureReporter(dialog, {
+    suppressDialog: Boolean(packagedSecuritySmokeOutput),
+});
 configureLinuxRendering(app);
 registerMainProcessDiagnostics(app, reportStartupFailure);
 
