@@ -1,12 +1,23 @@
 /** Centralizes native open/save dialogs and normalizes cancellation to null. */
 
 import { BrowserWindow, dialog } from 'electron';
+import { createLogger } from '../../library/logger';
+import { isUnattendedRun } from '../../library/runMode';
 import type { CodebookPdfFrequencyTableStyle } from '../../modules/metadata/pdf/codebookPdfModel';
+
+const logger = createLogger('host:dialogs');
 
 export const showErrorBox = (
     title: string,
     message: string
 ) => {
+    // Modal and synchronous: with nobody to dismiss it, an unattended run wedges here
+    // indefinitely and the error being reported never reaches the log.
+    if (isUnattendedRun()) {
+        logger.error('suppressed modal error dialog', { title, message });
+        return;
+    }
+
     dialog.showErrorBox(title, message);
 };
 
