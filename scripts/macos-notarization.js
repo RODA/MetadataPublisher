@@ -9,6 +9,11 @@ const keychainProfile = String(
     process.env.METADATAPUBLISHER_NOTARY_PROFILE || 'developer-id-notary'
 ).trim();
 
+// One submit run covers every DMG present, so the default shows both the silicon
+// and the intel result from the most recent run. Override with, for example,
+// `npm run history -- 6`.
+const DEFAULT_HISTORY_ENTRIES = 2;
+
 function fail(message) {
     throw new Error(message);
 }
@@ -91,7 +96,7 @@ function readHistory() {
             : [];
 }
 
-function latestHistoryEntry(history) {
+function historyNewestFirst(history) {
     return history.slice().sort((left, right) => {
         const leftTime = Date.parse(String(left.createdDate || ''));
         const rightTime = Date.parse(String(right.createdDate || ''));
@@ -99,7 +104,7 @@ function latestHistoryEntry(history) {
         const normalizedRight = Number.isFinite(rightTime) ? rightTime : 0;
 
         return normalizedRight - normalizedLeft;
-    })[0];
+    });
 }
 
 function submit() {
@@ -157,18 +162,23 @@ function submit() {
     }
 }
 
-function showLatestHistory() {
-    const latest = latestHistoryEntry(readHistory());
+function showRecentHistory(count) {
+    const history = historyNewestFirst(readHistory());
 
-    if (!latest) {
+    if (!history.length) {
         fail('No notarization submissions were returned.');
     }
 
-    console.log('Latest submission:');
-    console.log(`Name: ${String(latest.name || '(unknown)')}`);
-    console.log(`Status: ${String(latest.status || '(unknown)')}`);
-    console.log(`Created: ${String(latest.createdDate || '(unknown)')}`);
-    console.log(`ID: ${String(latest.id || '(unknown)')}`);
+    const entries = history.slice(0, count);
+    console.log(`Showing ${entries.length} of ${history.length} submission(s), newest first:`);
+
+    for (const entry of entries) {
+        console.log('');
+        console.log(`Name: ${String(entry.name || '(unknown)')}`);
+        console.log(`Status: ${String(entry.status || '(unknown)')}`);
+        console.log(`Created: ${String(entry.createdDate || '(unknown)')}`);
+        console.log(`ID: ${String(entry.id || '(unknown)')}`);
+    }
 }
 
 function staple() {
@@ -194,7 +204,11 @@ function main() {
     }
 
     if (action === 'history') {
-        showLatestHistory();
+        const requested = Number(process.argv[3]);
+        const count = Number.isInteger(requested) && requested > 0
+            ? requested
+            : DEFAULT_HISTORY_ENTRIES;
+        showRecentHistory(count);
         return;
     }
 
