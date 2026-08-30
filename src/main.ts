@@ -27,6 +27,7 @@ import { createMainProcessMainWindow } from './host/electron/mainProcessMainWind
 import { buildMainMenuTemplate, ensureDefaultTreeLabelMode } from './host/electron/mainProcessMenu';
 import { registerMainProcessIpc } from './host/electron/mainProcessIpc';
 import { runPackagedSecuritySmoke } from './host/electron/packagedSecuritySmoke';
+import { createElectronUpdateService } from './host/electron/updater/electronUpdateService';
 import * as hostDialogs from './host/electron/codebookFileDialogs';
 import { createUnsavedChangesPrompt } from './host/electron/unsavedChangesPrompt';
 import { createCodebookPdfActions } from './modules/metadata/actions/codebookPdfActions';
@@ -108,6 +109,7 @@ const rebuildApplicationMenu = () => {
         settings,
         t: (key) => i18n.t(key),
         confirmDiscardUnsavedChanges,
+        checkForUpdates: () => updateService.checkForUpdates({ notifyWhenUpToDate: true }),
     }));
     Menu.setApplicationMenu(mainMenu);
 };
@@ -121,6 +123,38 @@ const backendBoot = createBackendBootController({
         // Routed through the shared helper so an unattended run logs instead of
         // blocking on a modal nobody can dismiss.
         hostDialogs.showErrorBox(i18n.t('messages.rerror'), message);
+    },
+});
+
+const updateService = createElectronUpdateService({
+    app,
+    // The packaged security smoke drives the app unattended; a background network
+    // check and a restart prompt have no place in it.
+    enabled: !isUnattendedRun(),
+    getMainWindow: () => (mainWindow && !mainWindow.isDestroyed() ? mainWindow : null),
+    reportError: (error) => log.warn('update check failed', { error }),
+    confirmInstall: async (version) => {
+        const win = mainWindow && !mainWindow.isDestroyed() ? mainWindow : null;
+        if (!win || isUnattendedRun()) return false;
+
+        const { response } = await dialog.showMessageBox(win, {
+            type: 'question',
+            buttons: [i18n.t('menu.help.updateRestart'), i18n.t('menu.help.updateLater')],
+            defaultId: 0,
+            cancelId: 1,
+            message: i18n.t('menu.help.updateReady', { version }),
+            detail: i18n.t('menu.help.updateReadyDetail'),
+        });
+
+        return response === 0;
+    },
+    notifyUpToDate: () => {
+        const win = mainWindow && !mainWindow.isDestroyed() ? mainWindow : null;
+        if (!win || isUnattendedRun()) return;
+        void dialog.showMessageBox(win, {
+            type: 'info',
+            message: i18n.t('menu.help.updateNone'),
+        }).catch((error) => log.warn('failed to report update status', { error }));
     },
 });
 
@@ -150,6 +184,7 @@ function createMainWindow() {
         markBackendReady: () => {
             if (!packagedSecuritySmokeOutput) {
                 backendBoot.markMainWindowReady();
+                updateService.checkForUpdates();
             }
         },
     });
