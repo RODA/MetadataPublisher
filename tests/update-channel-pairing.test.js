@@ -30,3 +30,20 @@ test('the staple step pairs channels with applications rather than taking the fi
     assert.match(source, /productAppPathForArch\(arch\)/);
     assert.doesNotMatch(source, /const appPath = appPaths\[0\]/);
 });
+
+test('the macOS lanes publish the update channel, not only the disk image', () => {
+    const fs = require('node:fs');
+    const path = require('node:path');
+    const workflows = [
+        '.github/workflows/build-binaries.yml',
+        '.github/workflows/build-macos-intel.yml',
+    ];
+
+    for (const workflow of workflows) {
+        const source = fs.readFileSync(path.join(__dirname, '..', workflow), 'utf8');
+        // Uploading the disk image alone leaves that architecture without an update
+        // channel, which is silent: the build succeeds and updating simply never works.
+        assert.match(source, /build\/output\/\*-mac\.zip$/m, `${workflow} should upload the ZIP`);
+        assert.match(source, /build\/output\/\*-mac\.yml$/m, `${workflow} should upload the metadata`);
+    }
+});
