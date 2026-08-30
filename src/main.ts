@@ -129,25 +129,10 @@ const backendBoot = createBackendBootController({
 const updateService = createElectronUpdateService({
     app,
     // The packaged security smoke drives the app unattended; a background network
-    // check and a restart prompt have no place in it.
+    // check has no place in it.
     enabled: !isUnattendedRun(),
     getMainWindow: () => (mainWindow && !mainWindow.isDestroyed() ? mainWindow : null),
     reportError: (error) => log.warn('update check failed', { error }),
-    confirmInstall: async (version) => {
-        const win = mainWindow && !mainWindow.isDestroyed() ? mainWindow : null;
-        if (!win || isUnattendedRun()) return false;
-
-        const { response } = await dialog.showMessageBox(win, {
-            type: 'question',
-            buttons: [i18n.t('menu.help.updateRestart'), i18n.t('menu.help.updateLater')],
-            defaultId: 0,
-            cancelId: 1,
-            message: i18n.t('menu.help.updateReady', { version }),
-            detail: i18n.t('menu.help.updateReadyDetail'),
-        });
-
-        return response === 0;
-    },
     notifyUpToDate: () => {
         const win = mainWindow && !mainWindow.isDestroyed() ? mainWindow : null;
         if (!win || isUnattendedRun()) return;
@@ -226,6 +211,7 @@ function setupIPC() {
         settings,
         t: (key, vars) => i18n.t(key, vars),
         windowIds: windowid,
+        onAppUpdateAction: () => updateService.handleUpdateButton(),
     });
 }
 

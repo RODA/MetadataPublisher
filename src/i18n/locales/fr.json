@@ -535,5 +535,6 @@
   "editor.add_var_title": "Ajouter une nouvelle variable",
   "editor.add_var_desc": "Entrez un nom unique pour la nouvelle variable :",
   "editor.cancel": "Annuler",
-  "editor.create": "Créer"
+  "editor.create": "Créer",
+  "updater.button": "Mettre à jour"
 }
