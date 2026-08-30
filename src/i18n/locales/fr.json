@@ -536,5 +536,6 @@
   "editor.add_var_desc": "Entrez un nom unique pour la nouvelle variable :",
   "editor.cancel": "Annuler",
   "editor.create": "Créer",
-  "updater.button": "Mettre à jour"
+  "updater.button": "Mettre à jour",
+  "updater.downloading": "Téléchargement de la mise à jour"
 }
