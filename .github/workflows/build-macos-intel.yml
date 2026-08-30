@@ -61,7 +61,7 @@ jobs:
         run: npm run build
 
       - name: Build Electron app (macOS Intel, signed)
-        run: npx electron-builder --mac dmg --x64 --publish never -c.mac.forceCodeSigning=true
+        run: npx electron-builder --mac dmg zip --x64 --publish never -c.mac.forceCodeSigning=true -c.publish.channel=latest-x64
 
       - name: Verify macOS code signature
         shell: bash

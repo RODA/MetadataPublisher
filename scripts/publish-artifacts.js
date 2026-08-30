@@ -1,10 +1,10 @@
 #!/usr/bin/env node
-/** Uploads the built macOS disk images to the download release. */
+/** Uploads the built macOS disk images and update channel to the download release. */
 
 const path = require('path');
 const { spawnSync } = require('child_process');
 
-const { projectRoot, productDmgPaths } = require('./artifact-paths');
+const { projectRoot, productDmgPaths, updateChannelPaths } = require('./artifact-paths');
 
 const targetRepo = String(process.env.MP_PUBLISH_REPO || 'dusadrian/binaries').trim();
 const targetTag = String(process.env.MP_PUBLISH_TAG || 'DDI').trim();
@@ -56,7 +56,7 @@ function upload(dmgPaths) {
     ];
 
     console.log(`Uploading to ${targetRepo} (${targetTag}):`);
-    for (const dmgPath of dmgPaths) console.log(`  ${path.basename(dmgPath)}`);
+    for (const filePath of dmgPaths) console.log(`  ${path.basename(filePath)}`);
 
     const result = spawnSync('gh', args, { cwd: projectRoot, stdio: 'inherit' });
 
@@ -65,7 +65,7 @@ function upload(dmgPaths) {
         fail(`gh release upload failed with exit code ${String(result.status)}.`);
     }
 
-    console.log(`Uploaded ${dmgPaths.length} disk image(s).`);
+    console.log(`Uploaded ${dmgPaths.length} file(s).`);
 }
 
 function main() {
@@ -73,19 +73,28 @@ function main() {
     const dmgPaths = productDmgPaths();
 
     if (process.platform === 'darwin') {
+        // Only the disk images are stapled; the zip is verified through the metadata
+        // checksum instead, and a blockmap and a yml carry no signature at all.
         assertStapled(dmgPaths);
     } else {
         // stapler only exists on macOS; publishing from elsewhere cannot verify.
         console.warn('Not running on macOS, so the staple check was skipped.');
     }
 
-    upload(dmgPaths);
+    const updatePaths = updateChannelPaths();
+    if (!updatePaths.some((entry) => entry.endsWith('-mac.yml'))) {
+        console.warn(
+            'No <channel>-mac.yml found, so this upload carries no auto-update metadata.'
+        );
+    }
+
+    upload([...dmgPaths, ...updatePaths]);
 }
 
 try {
     main();
 } catch (error) {
-    console.error('[publish-dmg] Failed.');
+    console.error('[publish-artifacts] Failed.');
     console.error(error instanceof Error ? error.message : String(error));
     process.exit(1);
 }

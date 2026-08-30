@@ -37,4 +37,20 @@ const productDmgPaths = ({ required = true } = {}) => {
     return paths;
 };
 
-module.exports = { projectRoot, productFileName, productDmgPaths };
+/**
+ * The macOS auto-update channel: the per-architecture metadata file, the zip it points
+ * at, and that zip's blockmap. These keep the names electron-builder gave them, because
+ * the metadata records those names and their checksums; renaming any of them breaks
+ * updating. Only the disk image is renamed for humans.
+ */
+const updateChannelPaths = () => {
+    const outputDir = path.join(projectRoot, 'build', 'output');
+    if (!fs.existsSync(outputDir)) return [];
+
+    return fs.readdirSync(outputDir)
+        .filter((name) => /-mac\.yml$/.test(name) || /\.zip$/.test(name) || /\.zip\.blockmap$/.test(name))
+        .sort()
+        .map((name) => path.join(outputDir, name));
+};
+
+module.exports = { projectRoot, productFileName, productDmgPaths, updateChannelPaths };

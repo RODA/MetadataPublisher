@@ -33,11 +33,18 @@ if [ "$renamed_any" -eq 0 ]; then
     echo "No matching artifacts found to rename in build/output for version $VERSION." >&2
 fi
 
-# Clean up auxiliary files we don't want to distribute
-echo "Cleaning up .yml, .yaml, and .blockmap files in build/output..."
+# Clean up auxiliary files we don't want to distribute.
+# The update channel metadata and the zip it points at are kept: auto-update reads
+# <channel>-mac.yml and downloads the zip, which must therefore keep the name
+# electron-builder gave it and recorded in that file. Only the disk image is renamed,
+# because that is the human-facing download.
+echo "Cleaning up auxiliary files in build/output (keeping update metadata)..."
 for f in build/output/*; do
     if [ -f "$f" ]; then
         case "$f" in
+            *-mac.yml|*.zip.blockmap)
+                : # part of the update channel
+                ;;
             *.yml|*.yaml|*.blockmap)
                 echo "Removing $(basename "$f")"
                 rm -f "$f"
