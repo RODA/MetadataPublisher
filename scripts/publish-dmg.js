@@ -1,0 +1,91 @@
+#!/usr/bin/env node
+/** Uploads the built macOS disk images to the download release. */
+
+const path = require('path');
+const { spawnSync } = require('child_process');
+
+const { projectRoot, productDmgPaths } = require('./artifact-paths');
+
+const targetRepo = String(process.env.MP_PUBLISH_REPO || 'dusadrian/binaries').trim();
+const targetTag = String(process.env.MP_PUBLISH_TAG || 'DDI').trim();
+
+const allowUnstapled = process.argv.slice(2).includes('--allow-unstapled');
+
+function fail(message) {
+    throw new Error(message);
+}
+
+function requireGitHubCli() {
+    const result = spawnSync('gh', ['--version'], { encoding: 'utf8' });
+    if (result.error || result.status !== 0) {
+        fail('The GitHub CLI (gh) is required to publish. Install it and run `gh auth login`.');
+    }
+}
+
+/**
+ * An unstapled disk image still shows the Gatekeeper warning on a machine that has
+ * never seen it, which defeats the point of notarizing at all. Uploading one is the
+ * easiest mistake to make in this flow, so it is refused rather than warned about.
+ */
+function assertStapled(dmgPaths) {
+    if (allowUnstapled) {
+        console.warn('Skipping the staple check because --allow-unstapled was passed.');
+        return;
+    }
+
+    const unstapled = dmgPaths.filter((dmgPath) => {
+        const result = spawnSync('xcrun', ['stapler', 'validate', dmgPath], { encoding: 'utf8' });
+        return result.error || result.status !== 0;
+    });
+
+    if (unstapled.length) {
+        fail(
+            `Not stapled:\n  ${unstapled.map((p) => path.basename(p)).join('\n  ')}\n`
+            + 'Run `npm run submit` and `npm run staple` first, '
+            + 'or pass --allow-unstapled to upload anyway.'
+        );
+    }
+}
+
+function upload(dmgPaths) {
+    const args = [
+        'release', 'upload', targetTag,
+        '--repo', targetRepo,
+        '--clobber',
+        ...dmgPaths,
+    ];
+
+    console.log(`Uploading to ${targetRepo} (${targetTag}):`);
+    for (const dmgPath of dmgPaths) console.log(`  ${path.basename(dmgPath)}`);
+
+    const result = spawnSync('gh', args, { cwd: projectRoot, stdio: 'inherit' });
+
+    if (result.error) throw result.error;
+    if (result.status !== 0) {
+        fail(`gh release upload failed with exit code ${String(result.status)}.`);
+    }
+
+    console.log(`Uploaded ${dmgPaths.length} disk image(s).`);
+}
+
+function main() {
+    requireGitHubCli();
+    const dmgPaths = productDmgPaths();
+
+    if (process.platform === 'darwin') {
+        assertStapled(dmgPaths);
+    } else {
+        // stapler only exists on macOS; publishing from elsewhere cannot verify.
+        console.warn('Not running on macOS, so the staple check was skipped.');
+    }
+
+    upload(dmgPaths);
+}
+
+try {
+    main();
+} catch (error) {
+    console.error('[publish-dmg] Failed.');
+    console.error(error instanceof Error ? error.message : String(error));
+    process.exit(1);
+}
