@@ -1,10 +1,9 @@
 #!/usr/bin/env node
 
-const fs = require('fs');
 const path = require('path');
 const { spawnSync } = require('child_process');
 
-const projectRoot = path.resolve(__dirname, '..');
+const { projectRoot, productDmgPaths } = require('./artifact-paths');
 const keychainProfile = String(
     process.env.METADATAPUBLISHER_NOTARY_PROFILE || 'developer-id-notary'
 ).trim();
@@ -22,28 +21,6 @@ function requireMacOS() {
     if (process.platform !== 'darwin') {
         fail('macOS notarization commands must run on macOS.');
     }
-}
-
-function productDmgPaths() {
-    const packagePath = path.join(projectRoot, 'package.json');
-    const pkg = JSON.parse(fs.readFileSync(packagePath, 'utf8'));
-    const productName = String(pkg.build?.productName || pkg.name || 'MetadataPublisher').trim();
-
-    // These names must track the ones the rename scripts produce, which are
-    // deliberately version-free so the published download links stay stable.
-    const nameFile = productName.replace(/\s+/g, '_');
-    const siliconDmg = path.join(projectRoot, 'build', 'output', `${nameFile}_silicon.dmg`);
-    const intelDmg = path.join(projectRoot, 'build', 'output', `${nameFile}_intel.dmg`);
-
-    const paths = [];
-    if (fs.existsSync(siliconDmg)) paths.push(siliconDmg);
-    if (fs.existsSync(intelDmg)) paths.push(intelDmg);
-
-    if (paths.length === 0) {
-        fail(`Missing built DMG: looked for ${siliconDmg} and ${intelDmg}`);
-    }
-
-    return paths;
 }
 
 function runInherited(args) {
