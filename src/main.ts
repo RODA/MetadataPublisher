@@ -11,6 +11,7 @@ import * as os from "os";
 import { i18n } from './i18n';
 import * as utils from './library/utils';
 import { createLogger } from './library/logger';
+import { isUnattendedRun } from './library/runMode';
 import * as cdbact from './modules/metadata/codebookActions';
 import * as cdb from './modules/metadata/codebook';
 import { settings } from './modules/settings';
@@ -26,6 +27,7 @@ import { createMainProcessMainWindow } from './host/electron/mainProcessMainWind
 import { buildMainMenuTemplate, ensureDefaultTreeLabelMode } from './host/electron/mainProcessMenu';
 import { registerMainProcessIpc } from './host/electron/mainProcessIpc';
 import { runPackagedSecuritySmoke } from './host/electron/packagedSecuritySmoke';
+import * as hostDialogs from './host/electron/codebookFileDialogs';
 import { createUnsavedChangesPrompt } from './host/electron/unsavedChangesPrompt';
 import { createCodebookPdfActions } from './modules/metadata/actions/codebookPdfActions';
 
@@ -34,7 +36,7 @@ app.setName('MetadataPublisher');
 const log = createLogger('main');
 const packagedSecuritySmokeOutput = process.env.MP_PACKAGED_SECURITY_SMOKE_OUTPUT || '';
 const reportStartupFailure = createStartupFailureReporter(dialog, {
-    suppressDialog: Boolean(packagedSecuritySmokeOutput),
+    suppressDialog: isUnattendedRun(),
 });
 configureLinuxRendering(app);
 registerMainProcessDiagnostics(app, reportStartupFailure);
@@ -116,7 +118,9 @@ const backendBoot = createBackendBootController({
     safeSend,
     rebuildApplicationMenu,
     showBootError: (message) => {
-        dialog.showErrorBox(i18n.t('messages.rerror'), message);
+        // Routed through the shared helper so an unattended run logs instead of
+        // blocking on a modal nobody can dismiss.
+        hostDialogs.showErrorBox(i18n.t('messages.rerror'), message);
     },
 });
 
