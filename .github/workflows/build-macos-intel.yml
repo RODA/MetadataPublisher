@@ -75,6 +75,10 @@ jobs:
           codesign --verify --deep --strict --verbose=2 "$app_path"
           codesign --display --verbose=2 "$app_path"
 
+      - name: Verify notarization readiness
+        shell: bash
+        run: npm run verify:mac-signing
+
       - name: Smoke packaged app security
         run: npm run smoke:packaged-security
 

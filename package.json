@@ -31,6 +31,7 @@
     "smoke:picker-lifecycle": "npm run build && electron scripts/smoke-picker-lifecycle.js /Users/dusadrian/_ESS9RO_v2.xml",
     "smoke:typst": "npm run build && electron scripts/smoke-typst.js",
     "smoke:packaged-security": "node scripts/smoke-packaged-security.js",
+    "verify:mac-signing": "node scripts/verify-macos-signing.js",
     "predist": "cross-env NODE_ENV=production node scripts/check-env.js",
     "dist": "cross-env MP_SKIP_CODESIGN=true node scripts/dist-dispatch.js",
     "dist:sign": "node scripts/dist-dispatch.js",
