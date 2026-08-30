@@ -12,8 +12,21 @@ ORIGINAL_LINUX_ARM="build/output/${NAME}-${VERSION}-arm64.AppImage"
 NEW_LINUX_ARM="${NAME_FILE}_silicon.AppImage"
 ORIGINAL_LINUX_INTEL="build/output/${NAME}-${VERSION}.AppImage"
 NEW_LINUX_INTEL="${NAME_FILE}_intel.AppImage"
-ORIGINAL_LINUX_DEB="build/output/${NAME,,}_${VERSION}_amd64.deb"
+# electron-builder names the deb from the package.json "name" field, not from a
+# lowercased productName: "metadata-publisher", not "metadatapublisher".
+PKG_NAME=$(node -p "require('./package.json').name")
+ORIGINAL_LINUX_DEB="build/output/${PKG_NAME}_${VERSION}_amd64.deb"
 NEW_LINUX_DEB="${NAME_FILE}_intel.deb"
+
+if [ ! -f "$ORIGINAL_LINUX_DEB" ]; then
+    # Fall back to whatever deb was actually produced, so an upstream naming
+    # change cannot silently leave a versioned file in the release again.
+    FOUND_DEB=$(find build/output -maxdepth 1 -type f -name "*.deb" ! -name "$NEW_LINUX_DEB" | head -n 1)
+    if [ -n "$FOUND_DEB" ]; then
+        echo "Expected $ORIGINAL_LINUX_DEB; using $FOUND_DEB instead." >&2
+        ORIGINAL_LINUX_DEB="$FOUND_DEB"
+    fi
+fi
 
 renamed_any=0
 
