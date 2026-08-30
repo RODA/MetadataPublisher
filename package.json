@@ -118,6 +118,7 @@
     },
     "mac": {
       "icon": "icons/icon.icns",
+      "artifactName": "${productName}-${version}-${arch}-${os}.${ext}",
       "category": "public.app-category.productivity",
       "extendInfo": {
         "NSHumanReadableCopyright": "© 2025 Adrian Dusa — Academic Non-Commercial License (see LICENSE file for details)."
