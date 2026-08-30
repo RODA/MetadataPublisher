@@ -536,5 +536,6 @@
   "editor.add_var_desc": "Introduceți un nume unic pentru noua variabilă:",
   "editor.cancel": "Anulă",
   "editor.create": "Creează",
-  "updater.button": "Actualizează"
+  "updater.button": "Actualizează",
+  "updater.downloading": "Se descarcă actualizarea"
 }

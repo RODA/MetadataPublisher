@@ -34,12 +34,20 @@ const installStyles = (): void => {
     const style = document.createElement('style');
     style.id = STYLE_ID;
     style.textContent = `
+        @keyframes app-update-download {
+            0%   { transform: translateY(-7px); opacity: 0; }
+            30%  { transform: translateY(0);    opacity: 1; }
+            70%  { transform: translateY(0);    opacity: 1; }
+            100% { transform: translateY(7px);  opacity: 0; }
+        }
+
         .app-update-button {
             /* The toolbar is filled in after this runs, so the button cannot rely on
-               being appended last. Ordering it explicitly keeps it at the right edge
-               whatever else arrives afterwards. */
+               being appended last; ordering it explicitly keeps it last. It carries no
+               auto margin of its own: the zoom group already has one, and a second
+               would split the free space between them and leave a gap. This way the
+               zoom group stays right-aligned and is pushed inwards by the button. */
             order: 9999;
-            margin-left: auto;
             display: inline-flex;
             align-items: center;
             justify-content: center;
@@ -64,18 +72,30 @@ const installStyles = (): void => {
             white-space: nowrap;
         }
 
-        .app-update-button:hover {
+        .app-update-button[data-update-mode="downloaded"]:hover {
             width: 86px;
             padding: 0 12px;
             background: #0b66e4;
         }
 
-        .app-update-button:hover .update-icon {
+        .app-update-button[data-update-mode="downloaded"]:hover .update-icon {
             display: none;
         }
 
-        .app-update-button:hover .update-text {
+        .app-update-button[data-update-mode="downloaded"]:hover .update-text {
             display: inline-block;
+        }
+
+        /* While the download runs the same button stays in place with the arrow
+           travelling downwards, so the update is visibly on its way rather than the
+           control vanishing and reappearing. */
+        .app-update-button[data-update-mode="downloading"] {
+            cursor: progress;
+            background: #5aa2ee;
+        }
+
+        .app-update-button[data-update-mode="downloading"] .update-icon {
+            animation: app-update-download 1.4s infinite linear;
         }
 
         .app-update-button:active {
@@ -130,6 +150,12 @@ const translate = (key: string, fallback: string): string => {
     return translated && translated !== key ? translated : fallback;
 };
 
+const downloadingLabel = (state: AppUpdateState): string => {
+    const base = translate('updater.downloading', 'Downloading update');
+    const percent = Math.round(state.percent || 0);
+    return percent > 0 ? `${base} ${percent}%` : base;
+};
+
 export const installUpdateButton = (): void => {
     const attach = (): void => {
         const toolbar = document.getElementById('toolbar');
@@ -157,8 +183,17 @@ export const installUpdateButton = (): void => {
 
             button.dataset.updateMode = state.mode;
 
-            // Only a downloaded update is actionable. Anything else leaves the toolbar
-            // as it was rather than showing a control that cannot do anything yet.
+            if (state.mode === 'downloading') {
+                const progress = downloadingLabel(state);
+                button.title = progress;
+                button.setAttribute('aria-label', progress);
+                button.classList.remove('hidden');
+                button.disabled = true;
+                return;
+            }
+
+            // Anything other than a finished download leaves the toolbar as it was,
+            // rather than showing a control that cannot do anything yet.
             if (state.mode !== 'downloaded') {
                 button.classList.add('hidden');
                 button.disabled = false;
