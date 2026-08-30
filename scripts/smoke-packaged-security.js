@@ -10,6 +10,8 @@ const asar = require('@electron/asar');
 
 const rootDir = path.resolve(__dirname, '..');
 
+const LAUNCH_TIMEOUT_MS = Number(process.env.MP_PACKAGED_SECURITY_SMOKE_TIMEOUT_MS) || 60000;
+
 const normalizeAsarEntry = (entry) => {
     // @electron/asar uses the host path separator when listing an archive, even
     // though the package contents are logically platform-independent paths.
@@ -153,10 +155,18 @@ const launchPackagedSmoke = async (target) => {
         });
         let stdout = '';
         let stderr = '';
+        let timedOut = false;
+        // The in-app half (packagedSecuritySmoke.ts) budgets up to ~40s of its own
+        // waits before it writes a diagnostic report and exits. This timeout must stay
+        // above that ceiling, otherwise a merely slow run is killed here and the app's
+        // own explanation of the failure is never written.
         const timer = setTimeout(() => {
-            child.kill('SIGKILL');
-            reject(new Error('Packaged security smoke timed out.'));
-        }, 15000);
+            timedOut = true;
+            // SIGTERM first so the app can flush a partial report; SIGKILL only if it
+            // ignores that.
+            child.kill('SIGTERM');
+            setTimeout(() => child.kill('SIGKILL'), 2000).unref();
+        }, LAUNCH_TIMEOUT_MS);
 
         child.stdout.on('data', (chunk) => {
             stdout += chunk.toString();
@@ -167,14 +177,33 @@ const launchPackagedSmoke = async (target) => {
         child.on('error', reject);
         child.on('exit', (code, signal) => {
             clearTimeout(timer);
-            resolve({ code, signal, stdout, stderr });
+            resolve({ code, signal, stdout, stderr, timedOut });
         });
     });
 
+    const describeChild = () => {
+        // Without this the CI log shows only "timed out", discarding every clue the
+        // packaged app printed about why it never finished.
+        const partial = fs.existsSync(markerPath)
+            ? fs.readFileSync(markerPath, 'utf8')
+            : '(no report file written)';
+        return (
+            `exit=${result.code}; signal=${result.signal || ''}\n` +
+            `--- stdout ---\n${result.stdout || '(empty)'}\n` +
+            `--- stderr ---\n${result.stderr || '(empty)'}\n` +
+            `--- report ---\n${partial}`
+        );
+    };
+
+    if (result.timedOut) {
+        throw new Error(
+            `Packaged security smoke timed out after ${LAUNCH_TIMEOUT_MS}ms.\n${describeChild()}`
+        );
+    }
+
     if (!fs.existsSync(markerPath)) {
         throw new Error(
-            `Packaged app did not produce a security report.\n` +
-            `exit=${result.code}; signal=${result.signal || ''}\n${result.stderr}`
+            `Packaged app did not produce a security report.\n${describeChild()}`
         );
     }
 
