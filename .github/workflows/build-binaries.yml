@@ -71,7 +71,7 @@ jobs:
         run: npm run build
 
       - name: Build Electron app (Linux Intel)
-        run: npx electron-builder --linux AppImage deb --x64 --publish never
+        run: npx electron-builder --linux AppImage deb --x64 --publish never -c.publish.channel=latest-x64
 
       - name: Configure Chromium sandbox for packaged smoke
         run: |
@@ -94,7 +94,13 @@ jobs:
           GH_TOKEN: ${{ secrets.RELEASE_UPLOAD_TOKEN != '' && secrets.RELEASE_UPLOAD_TOKEN || github.token }}
         run: |
           set -euo pipefail
-          files=(build/output/*.AppImage build/output/*.deb)
+          shopt -s nullglob
+          files=(
+            build/output/*.AppImage
+            build/output/*.deb
+            build/output/*.AppImage.blockmap
+            build/output/latest*-linux.yml
+          )
           cmd=(gh release upload "$RELEASE_TAG" --repo "$TARGET_REPO")
           if [ "$OVERWRITE_RELEASE_ASSETS" = "true" ]; then
             cmd+=(--clobber)
@@ -130,7 +136,7 @@ jobs:
         run: npm run build
 
       - name: Build Electron app (Windows Intel)
-        run: npx electron-builder --win nsis portable --x64 --publish never
+        run: npx electron-builder --win nsis portable --x64 --publish never -c.publish.channel=latest-x64
 
       - name: Smoke packaged app security
         run: npm run smoke:packaged-security
@@ -157,6 +163,9 @@ jobs:
           timestamp-rfc3161: http://timestamp.acs.microsoft.com
           timestamp-digest: SHA256
 
+      - name: Refresh Windows update metadata
+        run: node scripts/refresh-windows-update-metadata.js
+
       - name: Upload Windows files to GitHub release
         if: ${{ inputs.release_tag != '' }}
         shell: bash
@@ -167,7 +176,12 @@ jobs:
           GH_TOKEN: ${{ secrets.RELEASE_UPLOAD_TOKEN != '' && secrets.RELEASE_UPLOAD_TOKEN || github.token }}
         run: |
           set -euo pipefail
-          files=(build/output/*.exe)
+          shopt -s nullglob
+          files=(
+            build/output/*.exe
+            build/output/*.exe.blockmap
+            build/output/latest*.yml
+          )
           cmd=(gh release upload "$RELEASE_TAG" --repo "$TARGET_REPO")
           if [ "$OVERWRITE_RELEASE_ASSETS" = "true" ]; then
             cmd+=(--clobber)
