@@ -247,7 +247,21 @@ jobs:
           GH_TOKEN: ${{ secrets.RELEASE_UPLOAD_TOKEN != '' && secrets.RELEASE_UPLOAD_TOKEN || github.token }}
         run: |
           set -euo pipefail
-          files=(build/output/*.dmg)
+          # The disk image is the human download; the ZIP, its blockmap and the
+          # per-architecture metadata are what auto-update reads. Publishing the disk
+          # image alone would leave this architecture with no update channel.
+          shopt -s nullglob
+          files=(
+            build/output/*.dmg
+            build/output/*-mac.zip
+            build/output/*-mac.zip.blockmap
+            build/output/*-mac.yml
+          )
+          if [ ${#files[@]} -eq 0 ]; then
+            echo "::error::No macOS artifacts were found to upload."
+            exit 1
+          fi
+          printf 'Uploading %s\n' "${files[@]}"
           cmd=(gh release upload "$RELEASE_TAG" --repo "$TARGET_REPO")
           if [ "$OVERWRITE_RELEASE_ASSETS" = "true" ]; then
             cmd+=(--clobber)
