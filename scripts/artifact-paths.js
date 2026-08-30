@@ -69,11 +69,39 @@ const updateChannelMetadataPaths = () => {
     return updateChannelPaths().filter((candidate) => candidate.endsWith('-mac.yml'));
 };
 
+/** The architecture a `<channel>-mac.yml` belongs to, from the channel its build set. */
+const archForChannelMetadata = (channelPath) => {
+    const name = path.basename(channelPath);
+    const match = /^latest-([a-z0-9_]+)-mac\.yml$/i.exec(name);
+    return match ? match[1].toLowerCase() : null;
+};
+
+/**
+ * The unpacked application for one architecture. electron-builder names the directory
+ * after the architecture except for x64, which gets a bare `mac`. Pairing has to be
+ * exact: rebuilding one architecture's updater ZIP from another's application would
+ * hand those users a binary that cannot run.
+ */
+const productAppPathForArch = (arch) => {
+    const directories = {
+        arm64: 'mac-arm64',
+        x64: 'mac',
+        universal: 'mac-universal',
+    };
+    const directory = directories[arch];
+    if (!directory) return null;
+
+    const candidate = path.join(projectRoot, 'build', 'output', directory, 'MetadataPublisher.app');
+    return fs.existsSync(candidate) ? candidate : null;
+};
+
 module.exports = {
     projectRoot,
     productFileName,
     productDmgPaths,
     productAppPaths,
+    productAppPathForArch,
     updateChannelPaths,
     updateChannelMetadataPaths,
+    archForChannelMetadata,
 };
