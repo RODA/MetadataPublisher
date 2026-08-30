@@ -8,22 +8,39 @@ NAME=$(node -p "(p=> (p.build && p.build.productName) ? p.build.productName : p.
 # Use a filename-safe variant (replace spaces with underscores)
 NAME_FILE=$(printf '%s' "$NAME" | sed 's/[[:space:]]\+/_/g')
 
-# Expected electron-builder outputs (current config produces mac DMGs)
-ORIGINAL_APPLE_ARM="build/output/${NAME}-${VERSION}-arm64.dmg"
+# mac.artifactName pins the architecture into every macOS artifact name, so both
+# architectures are labelled rather than x64 being identified by the absence of a
+# suffix. find_dmg falls back to a glob so a naming change upstream surfaces as an
+# unrenamed file rather than silently renaming nothing.
+find_dmg() {
+    arch="$1"
+    expected="build/output/${NAME}-${VERSION}-${arch}-mac.dmg"
+    if [ -f "$expected" ]; then
+        printf '%s' "$expected"
+        return
+    fi
+    found=$(find build/output -maxdepth 1 -type f -name "*-${arch}-mac.dmg" | head -n 1)
+    if [ -n "$found" ]; then
+        echo "Expected $expected; using $found instead." >&2
+        printf '%s' "$found"
+    fi
+}
+
+ORIGINAL_APPLE_ARM=$(find_dmg arm64)
 NEW_APPLE_ARM="${NAME_FILE}_silicon.dmg"
 
-ORIGINAL_APPLE_INTEL="build/output/${NAME}-${VERSION}.dmg"
+ORIGINAL_APPLE_INTEL=$(find_dmg x64)
 NEW_APPLE_INTEL="${NAME_FILE}_intel.dmg"
 
 renamed_any=0
 
-if [ -f "$ORIGINAL_APPLE_ARM" ]; then
+if [ -n "$ORIGINAL_APPLE_ARM" ] && [ -f "$ORIGINAL_APPLE_ARM" ]; then
     echo "Renaming $(basename "$ORIGINAL_APPLE_ARM") -> $NEW_APPLE_ARM"
     mv "$ORIGINAL_APPLE_ARM" "build/output/$NEW_APPLE_ARM"
     renamed_any=1
 fi
 
-if [ -f "$ORIGINAL_APPLE_INTEL" ]; then
+if [ -n "$ORIGINAL_APPLE_INTEL" ] && [ -f "$ORIGINAL_APPLE_INTEL" ]; then
     echo "Renaming $(basename "$ORIGINAL_APPLE_INTEL") -> $NEW_APPLE_INTEL"
     mv "$ORIGINAL_APPLE_INTEL" "build/output/$NEW_APPLE_INTEL"
     renamed_any=1
