@@ -2,6 +2,8 @@
 
 import type { App, BrowserWindow, Dialog, IpcMain } from 'electron';
 import type { Backend } from '../../modules/backend';
+import { createLogger } from '../../library/logger';
+import { IpcSend } from '../../transport/ipcRoutes';
 import { registerAboutInfoIpc } from './aboutInfoIpc';
 import { createApplyCodebookMutation, createApplyCodebookMutations, registerCodebookCoreIpc } from './codebookCoreIpc';
 import { registerDdiInsertElementIpc } from './ddiInsertElementIpc';
@@ -24,6 +26,8 @@ import { registerVariableUpdateIpc } from './variableUpdateIpc';
 import { registerVariableXmlCommandIpc } from './variableXmlCommandIpc';
 import { registerDatasetEditorIpc } from './datasetEditorIpc';
 
+const log = createLogger('host:ipc');
+
 type SafeSend = (win: BrowserWindow | null, channel: string, ...args: any[]) => void;
 
 type SettingsStore = {
@@ -38,6 +42,8 @@ type CodebookActions = {
 };
 
 type RegisterMainProcessIpcOptions = {
+    /** Installs the downloaded update when the toolbar button is pressed. */
+    onAppUpdateAction?: () => void;
     app: App;
     auxiliaryWindows: AuxiliaryWindowManager;
     backendBoot: BackendBootController;
@@ -82,6 +88,13 @@ export const registerMainProcessIpc = (options: RegisterMainProcessIpcOptions): 
         registerLayoutSettingsIpc({ ipcMain: options.ipcMain, settings: options.settings });
         registerFontScaleIpc({ ipcMain: options.ipcMain, settings: options.settings });
         registerDdiLookupIpc({ ipcMain: options.ipcMain });
+        options.ipcMain.on(IpcSend.appUpdateAction, () => {
+            try {
+                options.onAppUpdateAction?.();
+            } catch (error) {
+                log.warn('failed to act on the update button', { error });
+            }
+        });
         registerDroppedFileIpc({
             ipcMain: options.ipcMain,
             backendBoot: options.backendBoot,

@@ -1,5 +1,6 @@
 /** Boots the main renderer, installs host event handlers, and initializes the editor UI. */
 
+import { installUpdateButton } from './updateButton';
 import { createLogger } from '../../library/logger';
 import { cover } from '../../modules/cover';
 import { renderer } from '../../library/renderer';
@@ -134,6 +135,7 @@ export const startMainWindowApp = () => {
     const owner = mainWindowOwners.begin('main-window-app');
     try {
         installMainWindowEventHandlers(owner);
+        installUpdateButton();
         (window as typeof window & { metadataPublisherRendererReady?: string })
             .metadataPublisherRendererReady = 'main';
         if (document.readyState === 'loading') {

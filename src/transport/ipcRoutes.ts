@@ -47,12 +47,14 @@ export const IpcInvoke = {
 
 export const IpcSend = {
     sendTo: 'send-to',
+    appUpdateAction: 'app-update-action',
     splitDatasetSet: 'set-dataset-split',
     splitDocSet: 'set-doc-split',
     splitMetaSet: 'set-meta-split',
 } as const;
 
 export const IpcEvent = {
+    appUpdateState: 'app-update-state',
     fontScaleChanged: 'fontScaleChanged',
     i18nLanguageChanged: 'i18nLanguageChanged',
     documentLanguageChanged: 'documentLanguageChanged',
