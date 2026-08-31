@@ -23,12 +23,6 @@
   "menu.language": "Langue",
   "menu.help": "Aide",
   "menu.help.about": "À propos de Metadata Publisher",
-  "menu.help.checkUpdates": "Rechercher des mises à jour...",
-  "menu.help.updateNone": "MetadataPublisher est à jour.",
-  "menu.help.updateReady": "La version {version} est prête à être installée.",
-  "menu.help.updateReadyDetail": "La mise à jour sera appliquée au redémarrage de l'application.",
-  "menu.help.updateRestart": "Redémarrer maintenant",
-  "menu.help.updateLater": "Plus tard",
   "languageName.en": "English",
   "languageName.fr": "Français",
   "languageName.ro": "Română",
@@ -537,5 +531,7 @@
   "editor.cancel": "Annuler",
   "editor.create": "Créer",
   "updater.button": "Mettre à jour",
-  "updater.downloading": "Téléchargement de la mise à jour"
+  "updater.downloading": "Téléchargement",
+  "messages.update.installFailed": "La mise à jour n'a pas pu être installée.",
+  "updater.available": "Télécharger la mise à jour"
 }

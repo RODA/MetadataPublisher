@@ -109,7 +109,6 @@ const rebuildApplicationMenu = () => {
         settings,
         t: (key) => i18n.t(key),
         confirmDiscardUnsavedChanges,
-        checkForUpdates: () => updateService.checkForUpdates({ notifyWhenUpToDate: true }),
     }));
     Menu.setApplicationMenu(mainMenu);
 };
@@ -133,13 +132,14 @@ const updateService = createElectronUpdateService({
     enabled: !isUnattendedRun(),
     getMainWindow: () => (mainWindow && !mainWindow.isDestroyed() ? mainWindow : null),
     reportError: (error) => log.warn('update check failed', { error }),
-    notifyUpToDate: () => {
+    reportInstallFailure: (detail) => {
         const win = mainWindow && !mainWindow.isDestroyed() ? mainWindow : null;
         if (!win || isUnattendedRun()) return;
         void dialog.showMessageBox(win, {
-            type: 'info',
-            message: i18n.t('menu.help.updateNone'),
-        }).catch((error) => log.warn('failed to report update status', { error }));
+            type: 'error',
+            message: i18n.t('messages.update.installFailed'),
+            detail,
+        }).catch((error) => log.warn('failed to report the update failure', { error }));
     },
 });
 

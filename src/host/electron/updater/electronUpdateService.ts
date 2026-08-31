@@ -31,12 +31,12 @@ export type ElectronUpdateServiceOptions = {
     enabled: boolean;
     getMainWindow(): BrowserWindow | null;
     reportError(error: unknown): void;
-    /** Reports that the application is already current, for a user-initiated check. */
-    notifyUpToDate(): void;
+    /** Reports that an install the user asked for could not be completed. */
+    reportInstallFailure(detail: string): void;
 };
 
 export type ElectronUpdateService = {
-    checkForUpdates(options?: { notifyWhenUpToDate?: boolean }): void;
+    checkForUpdates(): void;
     /** The toolbar button was pressed: install the update it is offering. */
     handleUpdateButton(): void;
 };
@@ -99,10 +99,10 @@ export const createElectronUpdateService = (
     autoUpdater.channel = updateChannelForThisBuild();
 
     let checking = false;
+    let available = false;
     let downloading = false;
     let downloaded = false;
     let installRequested = false;
-    let notifyWhenUpToDate = false;
     let availableInfo: UpdateInfo | null = null;
 
     const sendState = (state: AppUpdateState): void => {
@@ -125,36 +125,25 @@ export const createElectronUpdateService = (
 
     const resetTransientState = (): void => {
         checking = false;
+        available = false;
         downloading = false;
         clearProgress();
         sendState({ mode: 'hidden', percent: 0, version: '' });
     };
 
+    // The download is offered rather than started: the package runs to hundreds of
+    // megabytes, which is not something to spend on someone's connection uninvited.
     autoUpdater.on('update-available', (info) => {
         availableInfo = info;
+        available = true;
         downloaded = false;
-        if (downloading) return;
-
-        downloading = true;
-        setProgress(0);
-        sendState({ mode: 'downloading', percent: 0, version: formatVersion(info) });
-
-        void autoUpdater.downloadUpdate().catch((error) => {
-            downloading = false;
-            clearProgress();
-            resetTransientState();
-            options.reportError(error);
-        });
+        downloading = false;
+        sendState({ mode: 'available', percent: 0, version: formatVersion(info) });
     });
 
     autoUpdater.on('update-not-available', () => {
-        const shouldNotify = notifyWhenUpToDate;
-        notifyWhenUpToDate = false;
         resetTransientState();
-        if (shouldNotify) {
-            logger.info('no update available');
-            options.notifyUpToDate();
-        }
+        logger.info('no update available');
     });
 
     autoUpdater.on('download-progress', (progress: ProgressInfo) => {
@@ -171,27 +160,59 @@ export const createElectronUpdateService = (
         availableInfo = info;
         downloaded = true;
         downloading = false;
-        notifyWhenUpToDate = false;
+        available = false;
         clearProgress();
         // The toolbar button becomes the offer to install; nothing interrupts the user.
         sendState({ mode: 'downloaded', percent: 100, version: formatVersion(info) });
     });
 
     autoUpdater.on('error', (error) => {
+        const failedWhileInstalling = installRequested;
         installRequested = false;
-        notifyWhenUpToDate = false;
-        resetTransientState();
 
         if (isMissingUpdateMetadataError(error)) {
+            resetTransientState();
             logger.info('no update metadata published yet', { error: String(error) });
             return;
         }
 
+        // An install the user asked for is the one failure they are waiting on. Hiding
+        // the button here, as every other error does, would leave them with a control
+        // that vanished and nothing to show for it.
+        if (downloading) {
+            downloading = false;
+            available = true;
+            clearProgress();
+            logger.error('failed to download the update', { error: String(error) });
+            sendState({
+                mode: 'available',
+                percent: 0,
+                version: formatVersion(availableInfo),
+            });
+            options.reportError(error);
+            return;
+        }
+
+        if (failedWhileInstalling) {
+            logger.error('failed to install the update', { error: String(error) });
+            clearProgress();
+            sendState({
+                mode: 'downloaded',
+                percent: 100,
+                version: formatVersion(availableInfo),
+            });
+            options.reportInstallFailure(
+                error instanceof Error ? error.message : String(error)
+            );
+            return;
+        }
+
+        resetTransientState();
         options.reportError(error);
     });
 
     return {
-        checkForUpdates(checkOptions): void {
+        checkForUpdates(): void {
             if (!options.app.isPackaged) {
                 // An unpackaged run has no embedded configuration to read, so point it at
                 // the same release the packaged build would use.
@@ -199,9 +220,8 @@ export const createElectronUpdateService = (
                 autoUpdater.forceDevUpdateConfig = true;
             }
 
-            if (!options.enabled || checking || downloading || downloaded) return;
+            if (!options.enabled || checking || available || downloading || downloaded) return;
 
-            notifyWhenUpToDate = Boolean(checkOptions?.notifyWhenUpToDate);
             checking = true;
             logger.info('checking for updates', { channel: autoUpdater.channel });
 
@@ -219,9 +239,33 @@ export const createElectronUpdateService = (
         },
 
         handleUpdateButton(): void {
-            if (!downloaded || installRequested) return;
-            installRequested = true;
-            autoUpdater.quitAndInstall();
+            // One button, two jobs: it fetches the update it is offering, and once that
+            // is on disk the same press installs it.
+            if (downloaded) {
+                if (installRequested) return;
+                installRequested = true;
+                // isForceRunAfter, so the application comes back by itself once the
+                // update is in place. Without it Windows and Linux install and stay
+                // closed.
+                autoUpdater.quitAndInstall(false, true);
+                return;
+            }
+
+            if (!available || downloading || !availableInfo) return;
+
+            available = false;
+            downloading = true;
+            setProgress(0);
+            sendState({
+                mode: 'downloading',
+                percent: 0,
+                version: formatVersion(availableInfo),
+            });
+
+            void autoUpdater.downloadUpdate().catch((error) => {
+                // The error handler restores the offer; this only records the cause.
+                logger.error('download request failed', { error: String(error) });
+            });
         },
     };
 };

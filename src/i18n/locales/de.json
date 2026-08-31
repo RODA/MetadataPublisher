@@ -23,12 +23,6 @@
   "menu.language": "Sprache",
   "menu.help": "Hilfe",
   "menu.help.about": "Über Metadata Publisher",
-  "menu.help.checkUpdates": "Nach Updates suchen...",
-  "menu.help.updateNone": "MetadataPublisher ist aktuell.",
-  "menu.help.updateReady": "Version {version} kann installiert werden.",
-  "menu.help.updateReadyDetail": "Das Update wird beim Neustart der Anwendung angewendet.",
-  "menu.help.updateRestart": "Jetzt neu starten",
-  "menu.help.updateLater": "Später",
   "languageName.en": "English",
   "languageName.fr": "Français",
   "languageName.ro": "Română",
@@ -537,5 +531,7 @@
   "editor.cancel": "Abbrechen",
   "editor.create": "Erstellen",
   "updater.button": "Aktualisieren",
-  "updater.downloading": "Update wird heruntergeladen"
+  "updater.downloading": "Herunterladen",
+  "messages.update.installFailed": "Das Update konnte nicht installiert werden.",
+  "updater.available": "Update herunterladen"
 }

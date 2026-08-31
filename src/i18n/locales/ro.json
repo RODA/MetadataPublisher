@@ -23,12 +23,6 @@
   "menu.language": "Limbă",
   "menu.help": "Ajutor",
   "menu.help.about": "Despre Metadata Publisher",
-  "menu.help.checkUpdates": "Caută actualizări...",
-  "menu.help.updateNone": "MetadataPublisher este la zi.",
-  "menu.help.updateReady": "Versiunea {version} este gata de instalare.",
-  "menu.help.updateReadyDetail": "Actualizarea va fi aplicată la repornirea aplicației.",
-  "menu.help.updateRestart": "Repornește acum",
-  "menu.help.updateLater": "Mai târziu",
   "languageName.en": "English",
   "languageName.fr": "Français",
   "languageName.ro": "Română",
@@ -537,5 +531,7 @@
   "editor.cancel": "Anulă",
   "editor.create": "Creează",
   "updater.button": "Actualizează",
-  "updater.downloading": "Se descarcă actualizarea"
+  "updater.downloading": "Se descarcă",
+  "messages.update.installFailed": "Actualizarea nu a putut fi instalată.",
+  "updater.available": "Descarcă actualizarea"
 }
