@@ -32,6 +32,8 @@ test('GitHub Actions keeps its explicit macOS Intel build', () => {
 test('each macOS lane publishes its own update channel', () => {
     // electron-builder only puts an architecture in the update metadata name on Linux,
     // so without distinct channels the two macOS builds overwrite each other's metadata.
+    // x64 is the configured default; only the local Apple Silicon build overrides it,
+    // and it does so through a direct spawn rather than a shell.
     assert.match(dispatcher, /-c\.publish\.channel=latest-arm64/);
-    assert.match(combinedWorkflow, /-c\.publish\.channel=latest-x64/);
+    assert.doesNotMatch(combinedWorkflow, /-c\.publish\.channel/);
 });

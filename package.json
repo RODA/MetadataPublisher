@@ -159,7 +159,8 @@
     },
     "publish": {
       "provider": "generic",
-      "url": "https://github.com/dusadrian/binaries/releases/download/DDI"
+      "url": "https://github.com/dusadrian/binaries/releases/download/DDI",
+      "channel": "latest-x64"
     }
   },
   "devDependencies": {
@@ -169,6 +170,7 @@
     "@types/uuid": "^10.0.0",
     "@typescript-eslint/eslint-plugin": "^8.50.0",
     "@typescript-eslint/parser": "^8.50.0",
+    "app-builder-bin": "5.0.0-alpha.12",
     "cross-env": "^10.1.0",
     "electron": "^39.1.1",
     "electron-builder": "^26.4.0",
