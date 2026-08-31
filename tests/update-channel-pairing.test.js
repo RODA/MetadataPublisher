@@ -56,10 +56,13 @@ test('every platform lane publishes its update channel', () => {
         'utf8'
     );
 
-    // Each lane names a channel, so the metadata file matches what the running build
-    // asks for; without it the app requests a channel nothing ever published.
-    const channelFlags = source.match(/-c\.publish\.channel=latest-x64/g) || [];
-    assert.equal(channelFlags.length, 3, 'linux, windows and macOS should each set a channel');
+    // The channel is configured rather than passed on the command line: the Windows
+    // lane runs under PowerShell, which splits -c.publish.channel=... and leaves
+    // electron-builder reading the remainder as a config file path.
+    const pkg = JSON.parse(fs.readFileSync(path.join(__dirname, '..', 'package.json'), 'utf8'));
+    assert.equal(pkg.build.publish.channel, 'latest-x64');
+    assert.doesNotMatch(source, /-c\.publish\.channel/,
+        'no lane should pass the channel as an argument');
 
     assert.match(source, /build\/output\/latest\*-linux\.yml/, 'linux should upload its metadata');
     assert.match(source, /build\/output\/latest\*\.yml/, 'windows should upload its metadata');
@@ -70,6 +73,10 @@ test('every platform lane publishes its update channel', () => {
     const uploadIndex = source.indexOf('Upload Windows files to GitHub release');
     assert.ok(signIndex > 0 && refreshIndex > signIndex && uploadIndex > refreshIndex,
         'the metadata refresh must run after signing and before upload');
+
+    // The refresh helper invokes app-builder directly. Keep it declared here instead
+    // of relying on electron-builder to install an internal transitive dependency.
+    assert.equal(pkg.devDependencies['app-builder-bin'], '5.0.0-alpha.12');
 });
 
 test('Windows and Linux artifacts are named by electron-builder, not renamed after', () => {

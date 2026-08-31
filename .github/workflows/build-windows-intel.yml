@@ -52,7 +52,7 @@ jobs:
         run: npm run build
 
       - name: Build Electron app (Windows Intel)
-        run: npx electron-builder --win nsis portable --x64 --publish never -c.publish.channel=latest-x64
+        run: npx electron-builder --win nsis portable --x64 --publish never
 
       - name: Smoke packaged app security
         run: npm run smoke:packaged-security

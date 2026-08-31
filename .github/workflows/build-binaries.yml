@@ -71,7 +71,7 @@ jobs:
         run: npm run build
 
       - name: Build Electron app (Linux Intel)
-        run: npx electron-builder --linux AppImage deb --x64 --publish never -c.publish.channel=latest-x64
+        run: npx electron-builder --linux AppImage deb --x64 --publish never
 
       - name: Configure Chromium sandbox for packaged smoke
         run: |
@@ -136,7 +136,7 @@ jobs:
         run: npm run build
 
       - name: Build Electron app (Windows Intel)
-        run: npx electron-builder --win nsis portable --x64 --publish never -c.publish.channel=latest-x64
+        run: npx electron-builder --win nsis portable --x64 --publish never
 
       - name: Smoke packaged app security
         run: npm run smoke:packaged-security
@@ -227,7 +227,7 @@ jobs:
         run: npm run build
 
       - name: Build Electron app (macOS Intel, signed)
-        run: npx electron-builder --mac dmg zip --x64 --publish never -c.mac.forceCodeSigning=true -c.publish.channel=latest-x64
+        run: npx electron-builder --mac dmg zip --x64 --publish never -c.mac.forceCodeSigning=true
 
       - name: Verify macOS code signature
         shell: bash
