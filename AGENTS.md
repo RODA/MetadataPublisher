@@ -19,3 +19,4 @@ repository:
   but done`, then return to the original backlog.
 - Maintain the same checklist in final answers across turns. Do not replace the
   checklist with a new plan unless the user asks for a new plan.
+- Do not add body in the commit messages

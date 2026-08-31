@@ -50,7 +50,7 @@ jobs:
         run: npm run build
 
       - name: Build Electron app (Linux Intel)
-        run: npx electron-builder --linux AppImage deb --x64 --publish never -c.publish.channel=latest-x64
+        run: npx electron-builder --linux AppImage deb --x64 --publish never
 
       - name: Configure Chromium sandbox for packaged smoke
         run: |
