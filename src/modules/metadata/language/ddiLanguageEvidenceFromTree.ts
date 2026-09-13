@@ -32,6 +32,24 @@ const languageDeclaration = (node: LabelNode): { present: boolean; value: string
     return { present: false, value: '' };
 };
 
+const attributeValue = (attributes: Record<string, unknown>, expected: string): unknown => {
+    const key = Object.keys(attributes).find((name) => name.toLowerCase() === expected.toLowerCase());
+    return key === undefined ? undefined : attributes[key];
+};
+
+const booleanAttribute = (attributes: Record<string, unknown>, name: string): boolean | undefined => {
+    const value = attributeValue(attributes, name);
+    if (value === undefined || value === null || String(value).trim() === '') return undefined;
+    return /^(?:true|1)$/iu.test(String(value).trim());
+};
+
+const translationSourceLanguages = (attributes: Record<string, unknown>): string[] => (
+    String(attributeValue(attributes, 'translationSourceLanguage') ?? '')
+        .trim()
+        .split(/\s+/u)
+        .filter(Boolean)
+);
+
 const textOf = (node: LabelNode): string => (
     typeof node.value === 'string' || typeof node.value === 'number'
         ? String(node.value).replace(/\s+/gu, ' ').trim()
@@ -138,6 +156,10 @@ export const collectDdiLanguageEvidenceFromTree = (root: LabelNode): {
                 policy,
                 explicitLanguage: declaration.present && !!declaration.value,
                 likelyLocalizedFragment: element.toLowerCase() === 'labl' && parentName === 'catgry',
+                isTranslated: booleanAttribute(attrs, 'isTranslated'),
+                isTranslatable: booleanAttribute(attrs, 'isTranslatable'),
+                translationSourceLanguages: translationSourceLanguages(attrs),
+                translationDate: String(attributeValue(attrs, 'translationDate') ?? '').trim() || null,
             });
         }
         for (const child of Array.isArray(node.children) ? node.children : []) {
