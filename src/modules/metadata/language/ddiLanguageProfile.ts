@@ -25,6 +25,10 @@ export type DdiLanguageEvidence = {
     policy: DdiTranslationPolicy;
     explicitLanguage?: boolean;
     likelyLocalizedFragment?: boolean;
+    isTranslated?: boolean;
+    isTranslatable?: boolean;
+    translationSourceLanguages?: string[];
+    translationDate?: string | null;
 };
 
 export type DdiLanguageProfileIssue = {
@@ -62,6 +66,12 @@ export type DdiLanguageProfile = {
         parallel: number;
         ambiguous: number;
     };
+    translationProvenance: {
+        explicitTranslatedValues: number;
+        translatedLanguages: string[];
+        sourceLanguages: string[];
+        datedValues: number;
+    };
     issues: DdiLanguageProfileIssue[];
     requiresReview: boolean;
     publicationEligible: boolean;
@@ -91,6 +101,12 @@ export const classifyDdiLanguageEvidence = (
         ...item,
         language: normalizeLanguageTag(item.language) || null,
         text: String(item.text ?? '').trim(),
+        translationSourceLanguages: unique(
+            (item.translationSourceLanguages ?? [])
+                .map(normalizeLanguageTag)
+                .filter(Boolean),
+        ),
+        translationDate: String(item.translationDate ?? '').trim() || null,
     }));
 
     for (const item of normalizedEvidence) {
@@ -111,6 +127,17 @@ export const classifyDdiLanguageEvidence = (
                 path: item.path,
                 groupKey: item.groupKey,
                 message: `${item.path}: language-bearing content has no effective language.`,
+            });
+        }
+        for (const sourceLanguage of item.translationSourceLanguages) {
+            if (structurallyValidLanguageTag(sourceLanguage)) continue;
+            issues.push({
+                severity: 'error',
+                code: 'invalid-language-tag',
+                language: sourceLanguage,
+                path: item.path,
+                groupKey: item.groupKey,
+                message: `${item.path}: invalid translation source language tag ${sourceLanguage}.`,
             });
         }
     }
@@ -168,10 +195,33 @@ export const classifyDdiLanguageEvidence = (
 
     let primaryLanguage: DdiLanguageProfile['primaryLanguage'] = null;
     const requestedPrimary = normalizeLanguageTag(options.primaryLanguage);
+    const translationSourceCounts = new Map<string, number>();
+    for (const item of normalizedEvidence) {
+        if (item.isTranslated !== true) continue;
+        for (const sourceLanguage of item.translationSourceLanguages) {
+            if (!languageEvidence.has(sourceLanguage)) continue;
+            translationSourceCounts.set(
+                sourceLanguage,
+                (translationSourceCounts.get(sourceLanguage) ?? 0) + 1,
+            );
+        }
+    }
+    const rankedTranslationSources = [...translationSourceCounts.entries()].sort(
+        (left, right) => right[1] - left[1] || left[0].localeCompare(right[0]),
+    );
     if (requestedPrimary) {
         primaryLanguage = { code: requestedPrimary, source: 'curator-declared', confidence: 'high' };
     } else if (declaredRootLanguage) {
         primaryLanguage = { code: declaredRootLanguage, source: 'root-declared', confidence: 'high' };
+    } else if (
+        rankedTranslationSources[0]
+        && rankedTranslationSources[0][1] > (rankedTranslationSources[1]?.[1] ?? 0)
+    ) {
+        primaryLanguage = {
+            code: rankedTranslationSources[0][0],
+            source: 'content-inferred',
+            confidence: 'high',
+        };
     } else if (observedLanguages.length === 1 && observedLanguages[0]) {
         primaryLanguage = { code: observedLanguages[0].code, source: 'content-inferred', confidence: 'high' };
     } else if (observedLanguages.length > 1 && observedLanguages[0]) {
@@ -294,6 +344,18 @@ export const classifyDdiLanguageEvidence = (
             total: groups.size,
             parallel: parallelGroupCount,
             ambiguous: ambiguousLanguages.length,
+        },
+        translationProvenance: {
+            explicitTranslatedValues: normalizedEvidence.filter((item) => item.isTranslated === true).length,
+            translatedLanguages: unique(normalizedEvidence
+                .filter((item) => item.isTranslated === true && item.language)
+                .map((item) => item.language!)),
+            sourceLanguages: unique(normalizedEvidence
+                .filter((item) => item.isTranslated === true)
+                .flatMap((item) => item.translationSourceLanguages)),
+            datedValues: normalizedEvidence.filter((item) => (
+                item.isTranslated === true && !!item.translationDate
+            )).length,
         },
         issues,
         requiresReview: classification === 'language-ambiguous' || classification === 'partially-multilingual',

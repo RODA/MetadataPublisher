@@ -6,6 +6,9 @@ const {
     classifyDdiLanguageEvidence,
 } = require('../dist/modules/metadata/language/ddiLanguageProfile');
 const { parseCodebookXmlJsFromText } = require('../dist/modules/metadata/io/xmlLoad');
+const {
+    classifyDdiLanguageProfileFromTree,
+} = require('../dist/modules/metadata/language/ddiLanguageEvidenceFromTree');
 
 const profileFromXml = async (body, rootAttributes = '') => {
     const parsed = await parseCodebookXmlJsFromText(
@@ -59,6 +62,73 @@ test('complete parallel Romanian and English evidence is selectable', async () =
     ].join(''));
     assert.equal(profile.classification, 'multilingual');
     assert.deepEqual(profile.selectableDocumentLanguages, ['ro', 'en']);
+});
+
+test('DDI 2.6 translation provenance identifies the source language independent of XML order', async () => {
+    const profile = await profileFromXml([
+        '<stdyDscr><citation><titlStmt>',
+        '<titl xml:lang="en" isTranslated="true" translationSourceLanguage="ro" translationDate="2026-09-12">Study</titl>',
+        '<titl xml:lang="ro" isTranslated="false">Studiu</titl>',
+        '</titlStmt></citation></stdyDscr>',
+    ].join(''));
+    assert.equal(profile.classification, 'multilingual');
+    assert.equal(profile.primaryLanguage.code, 'ro');
+    assert.equal(profile.primaryLanguage.confidence, 'high');
+    assert.deepEqual(profile.translationProvenance, {
+        explicitTranslatedValues: 1,
+        translatedLanguages: ['en'],
+        sourceLanguages: ['ro'],
+        datedValues: 1,
+    });
+});
+
+test('invalid DDI translation source language invalidates the profile', async () => {
+    const profile = await profileFromXml([
+        '<stdyDscr><citation><titlStmt>',
+        '<titl xml:lang="ro">Studiu</titl>',
+        '<titl xml:lang="en" isTranslated="true" translationSourceLanguage="not_a_language">Study</titl>',
+        '</titlStmt></citation></stdyDscr>',
+    ].join(''));
+    assert.equal(profile.classification, 'language-invalid');
+    assert.ok(profile.issues.some((issue) => (
+        issue.code === 'invalid-language-tag' && issue.language === 'not_a_language'
+    )));
+});
+
+test('tree classification reads DDI 2.6 translation provenance', () => {
+    const profile = classifyDdiLanguageProfileFromTree({
+        name: 'codeBook',
+        children: [{
+            name: 'stdyDscr',
+            children: [{
+                name: 'titl',
+                value: 'Study',
+                attributes: {
+                    'xml:lang': 'en',
+                    isTranslated: 'true',
+                    translationSourceLanguage: 'ro',
+                },
+            }, {
+                name: 'titl',
+                value: 'Studiu',
+                attributes: { 'xml:lang': 'ro' },
+            }],
+        }],
+    });
+    assert.equal(profile.primaryLanguage.code, 'ro');
+    assert.deepEqual(profile.translationProvenance.translatedLanguages, ['en']);
+    assert.deepEqual(profile.translationProvenance.sourceLanguages, ['ro']);
+});
+
+test('the shipped DDIwR 0.21 schema exposes DDI 2.6 translation attributes', () => {
+    const elements = require('../src/library/renderer/tree/json/elements.json');
+    for (const element of ['labl', 'titl', 'abstract', 'txt', 'concept']) {
+        assert.equal(elements[element].attributes.isTranslated.type, 'boolean');
+        assert.equal(elements[element].attributes.isTranslated.default, 'false');
+        assert.equal(elements[element].attributes.isTranslatable.default, 'true');
+        assert.equal(elements[element].attributes.translationSourceLanguage.type, 'string');
+        assert.equal(elements[element].attributes.translationDate.type, 'date');
+    }
 });
 
 test('DDI parallel titles pair parTitl with titl across languages', async () => {

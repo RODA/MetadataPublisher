@@ -35,7 +35,7 @@
     "predist": "cross-env NODE_ENV=production node scripts/check-env.js",
     "dist": "cross-env MP_SKIP_CODESIGN=true node scripts/dist-dispatch.js",
     "dist:sign": "node scripts/dist-dispatch.js",
-    "dist:publishRODA": "npm run build && electron-builder --publish onTagOrDraft -c.publish.provider=github -c.publish.owner=RODA -c.publish.repo=MetadataPublisher",
+    "dist:publishRODA": "npm run build:web && node scripts/publish-web-roda.js",
     "fetch:intel": "node scripts/fetch-intel-artifacts.js",
     "publish": "node scripts/publish-artifacts.js",
     "submit": "node scripts/macos-notarization.js submit",
