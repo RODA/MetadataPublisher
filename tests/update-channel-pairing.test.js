@@ -79,6 +79,23 @@ test('every platform lane publishes its update channel', () => {
     assert.equal(pkg.devDependencies['app-builder-bin'], '5.0.0-alpha.12');
 });
 
+test('the RODA publisher builds and deploys the web portal only', () => {
+    const fs = require('node:fs');
+    const path = require('node:path');
+    const pkg = JSON.parse(fs.readFileSync(path.join(__dirname, '..', 'package.json'), 'utf8'));
+    const command = pkg.scripts['dist:publishRODA'];
+    const publisher = fs.readFileSync(
+        path.join(__dirname, '..', 'scripts/publish-web-roda.js'),
+        'utf8'
+    );
+
+    assert.equal(command, 'npm run build:web && node scripts/publish-web-roda.js');
+    assert.doesNotMatch(command, /electron-builder/,
+        'publishing the web portal must not build desktop applications');
+    assert.match(publisher, /metadata-publisher\/dist\//);
+    assert.match(publisher, /'--delete'/);
+});
+
 test('Windows and Linux artifacts are named by electron-builder, not renamed after', () => {
     const fs = require('node:fs');
     const path = require('node:path');

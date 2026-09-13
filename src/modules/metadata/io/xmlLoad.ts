@@ -123,6 +123,10 @@ class IncrementalCodebookParser {
         directText: string[];
         categoryValue: string;
         payload: boolean;
+        isTranslated?: boolean;
+        isTranslatable?: boolean;
+        translationSourceLanguages: string[];
+        translationDate: string | null;
     }> = [];
     private evidenceOccurrences = new Map<string, number>();
     private declaredRootLanguage: string | null = null;
@@ -241,6 +245,17 @@ class IncrementalCodebookParser {
         const name = localName(rawName);
 
         const attrs = parseAttrs(attrsRaw);
+        const attrValue = (expected: string): string | undefined => {
+            const key = Object.keys(attrs).find((candidate) => (
+                candidate.toLowerCase() === expected.toLowerCase()
+            ));
+            return key === undefined ? undefined : attrs[key];
+        };
+        const booleanAttr = (expected: string): boolean | undefined => {
+            const value = attrValue(expected);
+            if (value === undefined || !value.trim()) return undefined;
+            return /^(?:true|1)$/iu.test(value.trim());
+        };
         const languageEntry = Object.entries(attrs).find(([key]) => key.toLowerCase() === 'xml:lang');
         const language = String(languageEntry?.[1] ?? '').trim();
         const languageKey = language.toLowerCase();
@@ -275,6 +290,13 @@ class IncrementalCodebookParser {
             anchor,
             directText: [] as string[],
             categoryValue: '',
+            isTranslated: booleanAttr('isTranslated'),
+            isTranslatable: booleanAttr('isTranslatable'),
+            translationSourceLanguages: String(attrValue('translationSourceLanguage') ?? '')
+                .trim()
+                .split(/\s+/u)
+                .filter(Boolean),
+            translationDate: String(attrValue('translationDate') ?? '').trim() || null,
             payload: normalizedElement === 'notes'
                 && String(attrs.ID ?? attrs.id ?? '').trim().toLowerCase() === 'rawdata'
                 && String(attrs.subject ?? '').trim().toLowerCase().includes('serialized gzip'),
@@ -354,6 +376,10 @@ class IncrementalCodebookParser {
             policy,
             explicitLanguage: frame.explicitLanguage,
             likelyLocalizedFragment: element.toLowerCase() === 'labl' && parentName === 'catgry',
+            isTranslated: frame.isTranslated,
+            isTranslatable: frame.isTranslatable,
+            translationSourceLanguages: frame.translationSourceLanguages,
+            translationDate: frame.translationDate,
         });
     }
 }
