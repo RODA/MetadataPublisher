@@ -259,7 +259,33 @@ export const initTree: InitTree = () => {
   const dropTarget = document.getElementById('dropArea') as HTMLElement | null;
   const topToolbar = document.getElementById('toolbar') as HTMLElement | null;
   let currentDocumentLanguageState: DocumentLanguageState | null = null;
+  let documentLanguageRefreshGeneration = 0;
+  let documentLanguageRefreshInProgress = false;
+  const syncDocumentLanguageLoadingState = () => {
+    if (!topToolbar) return;
+    const group = topToolbar.querySelector('.document-language') as HTMLDivElement | null;
+    if (!group) return;
+    const select = group.querySelector('.document-language__select') as (HTMLElement & { disabled: boolean }) | null;
+    if (select) select.disabled = documentLanguageRefreshInProgress;
+    group.setAttribute('aria-busy', documentLanguageRefreshInProgress ? 'true' : 'false');
+    group.querySelector('.document-language__loading')?.remove();
+    if (!documentLanguageRefreshInProgress) return;
+    const loading = document.createElement('span');
+    loading.className = 'document-language__loading';
+    loading.setAttribute('role', 'status');
+    loading.setAttribute('aria-live', 'polite');
+    const spinner = document.createElement('span');
+    spinner.className = 'spinner-mini';
+    spinner.setAttribute('aria-hidden', 'true');
+    const text = document.createElement('span');
+    text.textContent = i18n.t('toolbar.loadingLanguageLabels');
+    loading.append(spinner, text);
+    group.appendChild(loading);
+  };
   const refreshForDocumentLanguage = async () => {
+    const generation = ++documentLanguageRefreshGeneration;
+    documentLanguageRefreshInProgress = true;
+    syncDocumentLanguageLoadingState();
     const selectedVariable = getRendererDatasetSelectedVariable() || getLastRendererDatasetSelectedVariable();
     try {
       await refreshVariableList(selectedVariable || undefined, {
@@ -270,6 +296,10 @@ export const initTree: InitTree = () => {
     if (selectedVariable) {
       try { coms.send('reloadVariableLanguage', selectedVariable); } catch {}
       try { coms.send('docVarChanged'); } catch {}
+    }
+    if (generation === documentLanguageRefreshGeneration) {
+      documentLanguageRefreshInProgress = false;
+      syncDocumentLanguageLoadingState();
     }
   };
   const renderDocumentLanguageControl = (next: DocumentLanguageState) => {
@@ -306,7 +336,16 @@ export const initTree: InitTree = () => {
     select.style.width = `${Math.min(96, Math.max(44, 28 + (longestLanguage * 8)))}px`;
     label.addEventListener('click', () => select.focus());
     select.addEventListener('change', () => {
-      void invokeTypedMain(IpcInvoke.documentLanguageSet, select.value);
+      documentLanguageRefreshInProgress = true;
+      syncDocumentLanguageLoadingState();
+      void invokeTypedMain(IpcInvoke.documentLanguageSet, select.value).then((result) => {
+        if (result?.ok === true) return;
+        documentLanguageRefreshInProgress = false;
+        syncDocumentLanguageLoadingState();
+      }).catch(() => {
+        documentLanguageRefreshInProgress = false;
+        syncDocumentLanguageLoadingState();
+      });
     });
     group.appendChild(select);
 
@@ -328,6 +367,7 @@ export const initTree: InitTree = () => {
         group.appendChild(confirm);
       }
     }
+    syncDocumentLanguageLoadingState();
     if (previousLanguage && previousLanguage !== next.selectedLanguage) {
       void refreshForDocumentLanguage();
     }
