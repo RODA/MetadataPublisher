@@ -29,22 +29,6 @@ export const normalizeAttrName = (name: string): string => {
     return lower.replace(/[^a-z0-9]+/gi, '');
 };
 
-export const isRepeatableElement = (rawElements: Record<string, any> | null, base: string): boolean => {
-    const normBase = normalizeName(base);
-    const entry = rawElements ? (rawElements[normBase] || rawElements[base] || undefined) : undefined;
-    if (!entry) return false;
-    const value = (entry.repeatable ?? entry.isRepeatable ?? entry.multiple ?? entry.cardinality ?? entry.occurs ?? entry.maxOccurs) as any;
-    if (typeof value === 'boolean') return value;
-    if (typeof value === 'number') return value !== 1 && value !== 0;
-    if (typeof value === 'string') {
-        const normalized = value.toLowerCase();
-        if (normalized === 'true' || normalized === 'multiple' || normalized === 'many' || normalized === 'unbounded') return true;
-        const parsed = parseInt(normalized, 10);
-        if (!Number.isNaN(parsed)) return parsed !== 1 && parsed !== 0;
-    }
-    return false;
-};
-
 export const localizedCodebookTitle = (
     elementName: string,
     fallback: string | undefined,

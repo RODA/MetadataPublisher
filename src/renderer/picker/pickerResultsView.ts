@@ -1,10 +1,7 @@
 /** Renders searchable picker results with keyboard and pointer selection. */
 
-import {
-    escapeHTML,
-    isRepeatableElement,
-    normalizeName,
-} from './pickerHelpers';
+import { escapeHTML } from './pickerHelpers';
+import { isElementRepeatable } from '../../library/renderer/elementOccurrence';
 import type { PickerElement, PickerTreeLabelMode } from './pickerTypes';
 
 export const orderPickerResults = (list: PickerElement[], recommendedFirst: boolean): PickerElement[] => {
@@ -43,10 +40,11 @@ export const renderTreeLabel = (
     title: string,
     treeLabelMode: PickerTreeLabelMode,
     rawElements: Record<string, any> | null,
+    parentName: string | null,
 ) => {
     const labelText = document.createElement('span');
     labelText.className = 'tree__label-text';
-    const repeatableFlag = isRepeatableElement(rawElements, normalizeName(name));
+    const repeatableFlag = isElementRepeatable(rawElements, name, parentName);
     if (treeLabelMode === 'name') {
         labelText.textContent = name;
     } else if (treeLabelMode === 'title') {

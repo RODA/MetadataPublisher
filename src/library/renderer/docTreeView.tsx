@@ -9,13 +9,14 @@ export type DocTreeViewProps = {
   rootNode: DocTreeNode;
   selectedPath: number[] | null;
   formatLabel: (node: DocTreeNode) => string;
-  isRepeatable: (name: string) => boolean;
+  isRepeatable: (name: string, parentName: string | null) => boolean;
   onSelect: (name: string, path: number[]) => void;
 };
 
 type DocTreeNodeViewProps = Omit<DocTreeViewProps, 'rootNode'> & {
   rootNode: DocTreeNode;
   node: DocTreeNode;
+  parentName: string | null;
   path: number[];
   focusedPath: number[];
   collapsed: Set<string>;
@@ -98,6 +99,7 @@ const collectExpandablePaths = (node: DocTreeNode, path: number[] = [], out: str
 
 const DocTreeNodeView = ({
   node,
+  parentName,
   path,
   rootNode,
   focusedPath,
@@ -113,7 +115,7 @@ const DocTreeNodeView = ({
   const pathKey = pathKeyOf(path);
   const isCollapsed = collapsed.has(pathKey);
   const className = pathsEqual(selectedPath, path) ? 'tree__item is-selected' : 'tree__item';
-  const labelProps = isRepeatable(node.name)
+  const labelProps = isRepeatable(node.name, parentName)
     ? { 'data-repeatable': 'true' }
     : {};
   const handleSelect = () => onSelect(node.name, path);
@@ -168,6 +170,7 @@ const DocTreeNodeView = ({
             <DocTreeNodeView
               key={`${pathKey}/${index}/${child.name}`}
               node={child}
+              parentName={node.name}
               path={path.concat(index)}
               rootNode={rootNode}
               focusedPath={focusedPath}
@@ -229,6 +232,7 @@ export const DocTreeView = (props: DocTreeViewProps) => {
       <DocTreeNodeView
         {...props}
         node={props.rootNode}
+        parentName={null}
         path={[]}
         rootNode={props.rootNode}
         focusedPath={focusedPath}

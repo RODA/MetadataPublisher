@@ -46,7 +46,7 @@ export type SetDocSelectedPath = (path: number[] | null) => void;
 
 export type SetDocRepeatableElements = (elements: Record<string, unknown> | undefined) => void;
 
-export type IsRepeatable = (base: string) => boolean;
+export type IsRepeatable = (base: string, parentName?: string | null) => boolean;
 
 export type HasDocAllowedChildren = (name: string | null) => boolean;
 

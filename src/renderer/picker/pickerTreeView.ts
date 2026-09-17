@@ -80,7 +80,11 @@ export const renderPickerTreeView = (options: PickerTreeViewOptions): HTMLUListE
         return false;
     };
 
-    const buildNode = (node: any, pathSoFar: string[]): HTMLLIElement | null => {
+    const buildNode = (
+        node: any,
+        pathSoFar: string[],
+        parentName: string | null,
+    ): HTMLLIElement | null => {
         if (!node || typeof node !== 'object') return null;
         const name = typeof node.name === 'string' ? node.name : '';
         if (!name) return null;
@@ -89,7 +93,7 @@ export const renderPickerTreeView = (options: PickerTreeViewOptions): HTMLUListE
         const children = Array.isArray(node.children) ? node.children : [];
         const childLis: HTMLLIElement[] = [];
         children.forEach((childNode: any) => {
-            const childLi = buildNode(childNode, currentPath);
+            const childLi = buildNode(childNode, currentPath, name);
             if (childLi) childLis.push(childLi);
         });
         const hasChildren = childLis.length > 0;
@@ -111,7 +115,7 @@ export const renderPickerTreeView = (options: PickerTreeViewOptions): HTMLUListE
         const label = document.createElement('span');
         label.className = 'tree__label';
         const title = options.localizedTitle(name);
-        renderTreeLabel(label, name, title, options.treeLabelMode, options.rawElements);
+        renderTreeLabel(label, name, title, options.treeLabelMode, options.rawElements, parentName);
 
         row.appendChild(disc);
         row.appendChild(label);
@@ -160,14 +164,17 @@ export const renderPickerTreeView = (options: PickerTreeViewOptions): HTMLUListE
     };
 
     if (options.childMode && options.docRootName) {
-        const li = buildNode(treeRootForRender, []);
+        const li = buildNode(treeRootForRender, [], null);
         if (li) rootUl.appendChild(li);
     } else {
         const rootChildren: any[] = Array.isArray((treeRootForRender as any)?.children)
             ? (treeRootForRender as any).children as any[]
             : [];
         rootChildren.forEach((childNode) => {
-            const li = buildNode(childNode, []);
+            const rootName = typeof treeRootForRender?.name === 'string'
+                ? treeRootForRender.name
+                : null;
+            const li = buildNode(childNode, [], rootName);
             if (li) rootUl.appendChild(li);
         });
     }
