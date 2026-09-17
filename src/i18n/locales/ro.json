@@ -165,6 +165,7 @@
   "toolbar.moveUp": "Mută în sus",
   "toolbar.moveDown": "Mută în jos",
   "toolbar.contentLanguage": "Limba conținutului:",
+  "toolbar.loadingLanguageLabels": "Se încarcă etichetele variabilelor...",
   "toolbar.translationPending": "{count} în așteptare",
   "toolbar.confirmLanguage": "Confirmă {language}",
   "pdf.contents": "Cuprins",

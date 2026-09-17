@@ -165,6 +165,7 @@
   "toolbar.moveUp": "Nach oben verschieben",
   "toolbar.moveDown": "Nach unten verschieben",
   "toolbar.contentLanguage": "Inhaltssprache:",
+  "toolbar.loadingLanguageLabels": "Variablenbezeichnungen werden geladen...",
   "toolbar.translationPending": "{count} ausstehend",
   "toolbar.confirmLanguage": "{language} bestätigen",
   "pdf.contents": "Inhalt",

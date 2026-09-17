@@ -1689,6 +1689,17 @@ Now their labels begin exactly where the label "Variables" begins
   color: #8a4b00;
 }
 
+.document-language__loading {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  color: #334358;
+}
+
+.document-language__loading .spinner-mini {
+  flex: 0 0 auto;
+}
+
 .document-language__confirm {
   height: 26px;
   padding: 0 8px;
