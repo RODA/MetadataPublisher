@@ -142,14 +142,17 @@ function normToTree(
   mode: LabelMode,
   idPrefix = 'root',
   pathIdx: number[] = [],
+  parentName: string | null = null,
 ): TreeNode {
   const name = node.name || 'node';
   const title = elements?.[normalizeName(name)];
   const label = mode === 'name' ? name : mode === 'title' ? (title || name) : (title ? `${name}: ${title}` : name);
   const kids = Array.isArray(node.children) ? node.children : [];
-  const repeatable = isRepeatable(normalizeName(name));
+  const repeatable = isRepeatable(normalizeName(name), parentName);
   if (!kids.length) return { id: idPrefix, label, pathIdx, name, repeatable };
-  const children = kids.map((child, idx) => normToTree(child, elements, mode, `${idPrefix}.${idx}`, pathIdx.concat([idx])));
+  const children = kids.map((child, idx) => (
+    normToTree(child, elements, mode, `${idPrefix}.${idx}`, pathIdx.concat([idx]), name)
+  ));
   return { id: idPrefix, label, pathIdx, name, repeatable, children };
 }
 
@@ -415,11 +418,11 @@ export const initTree: InitTree = () => {
     if (!selectedPath || !selectedPath.length) return;
     const base = normalizeName(selectedName);
     if (base.toLowerCase() === 'var') return;
-    if (!isRepeatable(base)) return;
 
     const rootNode = getCurrentDocTreeRoot();
     const loc = getDocLocationByPath(rootNode, selectedPath);
     if (!loc || !loc.parent.children) return;
+    if (!isRepeatable(base, loc.parent.name)) return;
     const node: any = loc.node;
     const siblings = loc.parent.children;
     const normBase = base.toLowerCase();
@@ -532,7 +535,7 @@ export const initTree: InitTree = () => {
         const resolved = resolveNormPath(state.treeRoot, state.selectedPath.length ? state.selectedPath : []);
         if (resolved?.node?.name) {
           const baseName = String(resolved.node.name);
-          selectedRepeatable = isRepeatable(normalizeName(baseName));
+          selectedRepeatable = isRepeatable(normalizeName(baseName), resolved.parent?.name);
           const allowedKids = allowedChildrenFor(baseName);
           hasAllowedChildren = Array.isArray(allowedKids) && allowedKids.length > 0;
         }
@@ -971,6 +974,7 @@ export const initTree: InitTree = () => {
         }
         const name = resolved.node.name ? String(resolved.node.name) : '';
         if (!name) return;
+        if (!isRepeatable(normalizeName(name), resolved.parent.name)) return;
         const withNode: any = { name };
         if ('value' in resolved.node) withNode.value = '';
         if (resolved.node.attributes && typeof resolved.node.attributes === 'object') {
@@ -2087,7 +2091,7 @@ export const initTree: InitTree = () => {
               }
             }
           }
-          const repeatable = isRepeatable(normSeg);
+          const repeatable = isRepeatable(normSeg, node.name);
           if (existingIdx >= 0 && !repeatable) {
             node = kids[existingIdx];
             idxPath.push(existingIdx);
@@ -2105,7 +2109,6 @@ export const initTree: InitTree = () => {
         // - insertMode=child: attach under the currently selected doc element (or root var)
         // - insertMode=element (or unknown): attach under root var
         const normName = normalizeName(name);
-        const repeatable = isRepeatable(normName);
         const selectedPath = getDocSelectedPath();
 
         let parentNode: any = rootNode;
@@ -2125,6 +2128,7 @@ export const initTree: InitTree = () => {
           }
         }
         parentIdxPathForInsert = [...parentIdxPath];
+        const repeatable = isRepeatable(normName, parentNode.name);
 
         if (!parentNode.children) parentNode.children = [];
         const kids = parentNode.children as DocTreeTypes.DocTreeNode[];
@@ -3284,7 +3288,7 @@ export const initTree: InitTree = () => {
       }
 
       const baseName = normalizeName(String(node.name || ''));
-      const repeatable = isRepeatable(baseName);
+      const repeatable = isRepeatable(baseName, parent?.name);
 
       const delBtn = document.createElement('button');
       delBtn.id = 'btnDeleteNode';

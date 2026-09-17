@@ -39,7 +39,10 @@ export const updateDocAddButtons = () => {
     hasAllowedChildren = hasDocAllowedChildren(selectedName);
     // Sibling makes sense only for repeatable elements other than the local root "var"
     if (base.toLowerCase() !== 'var') {
-      repeatable = isRepeatable(base);
+      const selectedPath = getDocSelectedPath();
+      const rootNode = getCurrentDocTreeRoot();
+      const location = getDocLocationByPath(rootNode, selectedPath);
+      repeatable = isRepeatable(base, location?.parent.name);
     } else {
       repeatable = false;
     }

@@ -8,6 +8,7 @@ import { createLifecycleOwnerRegistry } from './lifecycleOwners';
 import { normalizeName } from './shared';
 import { renderDocMeta } from './docMeta';
 import { DocTreeView, mountDocTreeView } from './docTreeView';
+import { isElementRepeatable } from './elementOccurrence';
 
 const docTreeState = {
   docMetaContext: null as DocMetaTypes.DocMetaContext | null,
@@ -357,24 +358,9 @@ export const setDocRepeatableElements: DT.SetDocRepeatableElements = (elements) 
   docTreeState.repeatableElements = elements;
 };
 
-export const isRepeatable: DT.IsRepeatable = (base) => {
-  const e = docTreeState.repeatableElements
-    ? (docTreeState.repeatableElements[base] || docTreeState.repeatableElements[base + ''] || undefined)
-    : undefined;
-  if (!e) return false;
-  // Heuristics: consider common fields that denote multiplicity
-  const v = (e as any).repeatable ?? (e as any).isRepeatable ?? (e as any).multiple
-    ?? (e as any).cardinality ?? (e as any).occurs ?? (e as any).maxOccurs;
-  if (typeof v === 'boolean') return v;
-  if (typeof v === 'number') return v !== 1 && v !== 0;
-  if (typeof v === 'string') {
-    const s = v.toLowerCase();
-    if (s === 'true' || s === 'multiple' || s === 'many' || s === 'unbounded') return true;
-    const n = parseInt(s, 10);
-    if (!Number.isNaN(n)) return n !== 1 && n !== 0;
-  }
-  return false;
-};
+export const isRepeatable: DT.IsRepeatable = (base, parentName) => (
+  isElementRepeatable(docTreeState.repeatableElements as any, base, parentName)
+);
 
 export const hasDocAllowedChildren: DT.HasDocAllowedChildren = (name) => {
   if (!name || !docTreeState.repeatableElements) return false;
@@ -412,7 +398,7 @@ export const insertIntoDocTree: DT.InsertIntoDocTree = (root, parentName, childN
   const norm = (n: string) => normalizeName(n).toLowerCase();
   const targetNorm = norm(parentName);
   const childNorm = norm(childName);
-  const repeatable = isRepeatable(childNorm);
+  const repeatable = isRepeatable(childNorm, parentName);
 
   const visit = (node: DT.DocTreeNode): boolean => {
     if (norm(node.name) === targetNorm) {
@@ -434,10 +420,10 @@ export const insertIntoDocTree: DT.InsertIntoDocTree = (root, parentName, childN
 
 export const addSiblingInDocTree: DT.AddSiblingInDocTree = (root, path, targetName) => {
   if (!path || path.length === 0) return;
-  const repeatable = isRepeatable(normalizeName(targetName));
-  if (!repeatable) return;
   const loc = getDocLocationByPath(root, path);
   if (!loc || !loc.parent.children) return;
+  const repeatable = isRepeatable(normalizeName(targetName), loc.parent.name);
+  if (!repeatable) return;
   const baseName = String(targetName);
   const normBase = normalizeName(baseName).toLowerCase();
   const siblings = loc.parent.children;
@@ -566,7 +552,9 @@ export const renderDocTree: DT.RenderDocTree = (root) => {
       rootNode,
       selectedPath,
       formatLabel: (node: DT.DocTreeNode) => formatDocTreeNodeLabel(node, formatElementLabel),
-      isRepeatable: (name: string) => isRepeatable(normalizeName(name)),
+      isRepeatable: (name: string, parentName: string | null) => (
+        isRepeatable(normalizeName(name), parentName)
+      ),
       onSelect: selectItem,
     }),
   );
