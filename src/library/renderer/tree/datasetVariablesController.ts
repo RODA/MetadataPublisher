@@ -96,6 +96,27 @@ export const persistVariableColumnWidths = (
   } catch {}
 };
 
+export const buildLanguageProjectionBatches = (
+  variableNames: readonly string[],
+  visibleNames: readonly string[],
+  selectedName?: string,
+  batchSize = 40,
+): string[][] => {
+  const available = new Set(variableNames);
+  const priority = [...visibleNames, selectedName ?? '']
+    .map((name) => String(name ?? '').trim())
+    .filter((name, index, names) => !!name && available.has(name) && names.indexOf(name) === index);
+  const prioritized = new Set(priority);
+  const remaining = variableNames.filter((name) => !prioritized.has(name));
+  const batches: string[][] = [];
+  if (priority.length) batches.push(priority);
+  const size = Math.max(1, Math.floor(batchSize));
+  for (let index = 0; index < remaining.length; index += size) {
+    batches.push(remaining.slice(index, index + size));
+  }
+  return batches;
+};
+
 const normalizeMissing = (value: unknown): string | number | null => {
   if (value === null || value === undefined) return null;
   if (typeof value === 'string') {
@@ -315,21 +336,51 @@ export const createVariableTableController = ({
       if (options.languageOnly) {
         const current = getCachedVariableMetadata();
         if (!current?.length) return;
-        const projections = await runOwnedTask(
-          tableOwner,
-          () => invokeTypedMain(IpcInvoke.variableLanguageProjection, current.map((row) => row.name)),
+        const body = bodyElBefore;
+        const visibleNames = body
+          ? Array.from(body.querySelectorAll<HTMLElement>('.vars-table__row'))
+            .filter((row) => {
+              if (body.clientHeight <= 0) return false;
+              const top = row.offsetTop;
+              return top + row.offsetHeight > body.scrollTop && top < body.scrollTop + body.clientHeight;
+            })
+            .map((row) => String(row.dataset.varName ?? '').trim())
+            .filter(Boolean)
+          : [];
+        const batches = buildLanguageProjectionBatches(
+          current.map((row) => row.name),
+          visibleNames,
+          selectedName,
         );
-        if (projections.status !== 'completed') return;
-        const labels = new Map(
-          projections.value.map((row) => [String(row.name ?? ''), String(row.label ?? '')]),
-        );
-        const variables = current.map((row) => (
-          labels.has(row.name) ? { ...row, label: labels.get(row.name) ?? '' } : row
-        ));
-        updateVariableCache(variables);
-        renderVariableTable(variables);
-        const bodyElAfter = document.querySelector('.vars-table__body') as HTMLElement | null;
-        if (bodyElAfter) bodyElAfter.scrollTop = prevScrollTop;
+        let variables = current.map((row) => ({ ...row, label: '' }));
+        const publishLabels = (labels: Map<string, string>) => {
+          variables = variables.map((row) => (
+            labels.has(row.name) ? { ...row, label: labels.get(row.name) ?? '' } : row
+          ));
+          updateVariableCache(variables);
+          try {
+            body?.dispatchEvent(new CustomEvent('variable-language-labels', {
+              detail: { labels: Object.fromEntries(labels) },
+            }));
+          } catch {}
+        };
+        body?.setAttribute('aria-busy', 'true');
+        publishLabels(new Map(current.map((row) => [row.name, ''])));
+        try {
+          for (const batch of batches) {
+            const projections = await runOwnedTask(
+              tableOwner,
+              () => invokeTypedMain(IpcInvoke.variableLanguageProjection, batch),
+            );
+            if (projections.status !== 'completed') return;
+            publishLabels(new Map(
+              projections.value.map((row) => [String(row.name ?? ''), String(row.label ?? '')]),
+            ));
+          }
+        } finally {
+          body?.setAttribute('aria-busy', 'false');
+        }
+        if (body) body.scrollTop = prevScrollTop;
         return;
       }
       const metadata = await runOwnedTask(

@@ -228,6 +228,32 @@ export const VariableTableView = ({
   useEffect(() => {
     const body = bodyRef.current;
     if (!body) return undefined;
+    const onLanguageLabels = (event: Event) => {
+      const labels = (event as CustomEvent<{ labels?: Record<string, string> }>).detail?.labels;
+      if (!labels || typeof labels !== 'object') return;
+      setRows((current) => current.map((row) => (
+        Object.prototype.hasOwnProperty.call(labels, row.name)
+          ? { ...row, label: String(labels[row.name] ?? '') }
+          : row
+      )));
+      for (const row of Array.from(body.querySelectorAll<HTMLElement>('.vars-table__row'))) {
+        const name = String(row.dataset.varName ?? '').trim();
+        if (!name || !Object.prototype.hasOwnProperty.call(labels, name)) continue;
+        const input = row.querySelector('.vars-table__cell[data-column="label"] input') as HTMLInputElement | null;
+        if (!input) continue;
+        const label = String(labels[name] ?? '');
+        input.value = label;
+        input.title = label;
+        input.dataset.committedValue = label;
+      }
+    };
+    body.addEventListener('variable-language-labels', onLanguageLabels);
+    return () => body.removeEventListener('variable-language-labels', onLanguageLabels);
+  }, []);
+
+  useEffect(() => {
+    const body = bodyRef.current;
+    if (!body) return undefined;
     const onScroll = () => onVisibleProbe(body);
     body.addEventListener('scroll', onScroll);
     const frame = requestAnimationFrame(() => onVisibleProbe(body));

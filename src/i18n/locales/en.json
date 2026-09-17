@@ -165,6 +165,7 @@
   "toolbar.moveUp": "Move up",
   "toolbar.moveDown": "Move down",
   "toolbar.contentLanguage": "Content language:",
+  "toolbar.loadingLanguageLabels": "Loading variable labels...",
   "toolbar.translationPending": "{count} pending",
   "toolbar.confirmLanguage": "Confirm {language}",
   "pdf.contents": "Contents",

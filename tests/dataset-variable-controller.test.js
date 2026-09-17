@@ -5,6 +5,7 @@ const test = require('node:test');
 
 const {
     buildVariableColumns,
+    buildLanguageProjectionBatches,
     buildVariableMeasureOptions,
     buildVariableTypeOptions,
     createVariableLoadingController,
@@ -63,6 +64,18 @@ test('dataset variable helper persists widths and falls back on invalid storage'
 
     store.set(variableColumnWidthStorageKey, '["bad"]');
     assert.deepEqual(loadVariableColumnWidths(columns, storage), columns.map((column) => column.default));
+});
+
+test('language projection batches load visible and selected variables first', () => {
+    assert.deepEqual(
+        buildLanguageProjectionBatches(
+            ['v1', 'v2', 'v3', 'v4', 'v5', 'v6'],
+            ['v3', 'v4', 'v3', 'unknown'],
+            'v2',
+            2,
+        ),
+        [['v3', 'v4', 'v2'], ['v1', 'v5'], ['v6']],
+    );
 });
 
 test('dataset variable metadata normalization preserves array payload semantics', () => {
