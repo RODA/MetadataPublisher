@@ -35,6 +35,8 @@ class WebRBackend implements Backend {
     private webR: WebR | null = null;
     private initialized = false;
     private initPromise: Promise<BackendInitStatus> | null = null;
+    private commandTail: Promise<void> = Promise.resolve();
+    private generation = 0;
 
     constructor(private options: WebRBackendOptions = {}) {}
 
@@ -56,8 +58,13 @@ class WebRBackend implements Backend {
     }
 
     async run(cmd: string, opts?: BackendRunOptions): Promise<BackendRunResult> {
+        return this.enqueue(() => this.runSerial(cmd, opts));
+    }
+
+    private async runSerial(cmd: string, opts?: BackendRunOptions): Promise<BackendRunResult> {
+        const generation = this.generation;
         const status = await this.ensureReady();
-        if (status !== 'ready' || !this.webR) {
+        if (status !== 'ready' || !this.webR || generation !== this.generation) {
             return { ok: false, error: 'WebR backend is not ready' };
         }
 
@@ -76,14 +83,31 @@ class WebRBackend implements Backend {
     }
 
     async runMetadataCommand(request: unknown, opts?: BackendRunOptions): Promise<BackendRunResult> {
+        return this.enqueue(() => this.runMetadataSerial(request, opts));
+    }
+
+    private enqueue(task: () => Promise<BackendRunResult>): Promise<BackendRunResult> {
+        const generation = this.generation;
+        const result = this.commandTail.then(async () => {
+            if (generation !== this.generation) return { ok: false, error: 'R session changed' };
+            const answer = await task();
+            return generation === this.generation ? answer : { ok: false, error: 'R session changed' };
+        });
+        this.commandTail = result.then(() => {}, () => {});
+        return result;
+    }
+
+    private async runMetadataSerial(request: unknown, opts?: BackendRunOptions): Promise<BackendRunResult> {
+        const generation = this.generation;
         const status = await this.ensureReady();
-        if (status !== 'ready' || !this.webR) {
+        if (status !== 'ready' || !this.webR || generation !== this.generation) {
             return { ok: false, error: 'WebR backend is not ready' };
         }
 
         const returnFlag = opts?.returnValue === false ? 'FALSE' : 'TRUE';
         try {
             await this.syncRequestFileToWebR(request);
+            if (generation !== this.generation || !this.webR) throw new Error('R session changed');
             const raw = await this.webR.evalRString(
                 `run_metadata_command(${JSON.stringify(JSON.stringify(request))}, return = ${returnFlag})`
             );
@@ -167,6 +191,7 @@ class WebRBackend implements Backend {
     }
 
     shutdown(): void {
+        this.generation++;
         if (this.webR) {
             try {
                 this.webR.close();
