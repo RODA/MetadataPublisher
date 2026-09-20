@@ -12,6 +12,7 @@ const {
     runOrRecoverLoadedDataset,
     runMetadataCommandOrRecoverLoadedDataset,
     runMetadataCommandOrThrowNoUi,
+    variableMetadataRows,
 } = require('../dist/modules/metadata/runtime/rBackend');
 const {
     escapeForR,
@@ -205,6 +206,186 @@ test('metadata batch normalization preserves an absent possible-weight signal', 
     assert.deepEqual(calls[0].opts, { returnValue: undefined, priority: 'background' });
 });
 
+test('metadata batch consumes the DDIwR columnar projection', async () => {
+    const backend = {
+        mode: 'nativer',
+        ensureReady: async () => 'ready',
+        runMetadataCommand: async () => ({
+            ok: true,
+            result: {
+                abi: 1,
+                layout: 'columnar',
+                columns: [2, 1],
+                projection: {
+                    identity: {
+                        name: ['weight', 'group'],
+                        ID: ['weight-id', 'group-id'],
+                    },
+                    annotations: {
+                        label: ['Sampling weight', 'Group'],
+                        measurement: ['ratio', 'nominal'],
+                    },
+                    classification: ['num', 'cat'],
+                    weight_signal: {
+                        numeric_compatible: [true, false],
+                        has_labels: [false, true],
+                        has_observed_value: [true, true],
+                        has_negative_value: [false, false],
+                    },
+                    summaries: {
+                        width: [8, 1],
+                        decimals: [3, 0],
+                    },
+                    xml: ['<var name="weight"/>', '<var name="group"/>'],
+                    xml_metadata: {
+                        display_type: ['Numeric', 'Numeric'],
+                        measurement: ['ratio', 'nominal'],
+                        width: [8, 1],
+                        decimals: [3, 0],
+                    },
+                },
+            },
+        }),
+        run: async () => assert.fail('typed metadata command should be used'),
+    };
+
+    const rows = await getVariableMetadataBatch(
+        backend,
+        ['weight', 'group'],
+        async () => assert.fail('dataset reload should not run')
+    );
+
+    assert.deepEqual(rows, [
+        {
+            name: 'weight',
+            label: 'Sampling weight',
+            type: 'Numeric',
+            measure: 'ratio',
+            width: 8,
+            decimals: 3,
+            semantic_type: 'num',
+            possible_weight: true,
+            id: 'weight-id',
+            var_xml: '<var name="weight"/>',
+        },
+        {
+            name: 'group',
+            label: 'Group',
+            type: 'Numeric',
+            measure: 'nominal',
+            width: 1,
+            decimals: 0,
+            semantic_type: 'cat',
+            possible_weight: false,
+            id: 'group-id',
+            var_xml: '<var name="group"/>',
+        },
+    ]);
+});
+
+test('columnar metadata accepts auto-unboxed single-variable fields', () => {
+    assert.deepEqual(variableMetadataRows({
+        abi: 1,
+        layout: 'columnar',
+        projection: {
+            identity: { name: 'weight', ID: 'weight-id' },
+            annotations: { label: 'Weight', measurement: 'ratio' },
+            classification: 'num',
+            weight_signal: {
+                numeric_compatible: true,
+                has_labels: false,
+                has_observed_value: true,
+                has_negative_value: false,
+            },
+            summaries: { width: 8, decimals: 3 },
+            xml: '<var name="weight"/>',
+            xml_metadata: {
+                display_type: 'Numeric',
+                measurement: 'ratio',
+                width: 8,
+                decimals: 3,
+            },
+        },
+    }), [{
+        name: 'weight',
+        id: 'weight-id',
+        label: 'Weight',
+        type: 'Numeric',
+        measure: 'ratio',
+        width: 8,
+        decimals: 3,
+        semantic_type: 'num',
+        possible_weight: true,
+        var_xml: '<var name="weight"/>',
+    }]);
+});
+
+test('columnar metadata decodes named-list fields emitted by DDIwR', () => {
+    assert.deepEqual(variableMetadataRows({
+        abi: 1,
+        layout: 'columnar',
+        projection: {
+            identity: {
+                name: ['weight', 'group'],
+                ID: {
+                    weight: 'weight-id',
+                    group: 'group-id',
+                },
+            },
+            annotations: {
+                label: {
+                    weight: null,
+                    group: 'Group',
+                },
+                measurement: {
+                    weight: null,
+                    group: 'nominal',
+                },
+            },
+            classification: ['numcat', 'cat'],
+            weight_signal: {
+                numeric_compatible: [true, false],
+                has_labels: [false, true],
+                has_observed_value: [true, true],
+                has_negative_value: [false, false],
+            },
+            summaries: { width: [1, 1], decimals: [0, 0] },
+            xml: ['<var name="weight"/>', '<var name="group"/>'],
+            xml_metadata: {
+                display_type: ['Numeric', 'String'],
+                measurement: [null, null],
+                width: [1, 1],
+                decimals: [0, 0],
+            },
+        },
+    }), [
+        {
+            name: 'weight',
+            id: 'weight-id',
+            label: null,
+            type: 'Numeric',
+            measure: null,
+            width: 1,
+            decimals: 0,
+            semantic_type: 'numcat',
+            possible_weight: true,
+            var_xml: '<var name="weight"/>',
+        },
+        {
+            name: 'group',
+            id: 'group-id',
+            label: 'Group',
+            type: 'String',
+            measure: 'nominal',
+            width: 1,
+            decimals: 0,
+            semantic_type: 'cat',
+            possible_weight: false,
+            var_xml: '<var name="group"/>',
+        },
+    ]);
+});
+
 test('serializes variable signal batch update as one escaped JSON payload', async () => {
     const { backend, calls } = makeBackend();
     const items = [
@@ -287,7 +468,7 @@ test('serializes typed metadata R command protocol requests', () => {
             kind: 'convert-dataset',
             filePath: '/tmp/source"data\\file.sav',
         }),
-        'dataset <- DDIwR::convert("/tmp/source\\"data\\\\file.sav")'
+        'convert_dataset("/tmp/source\\"data\\\\file.sav")'
     );
 
     assert.equal(
