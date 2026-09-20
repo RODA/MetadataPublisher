@@ -55,9 +55,21 @@ export const registerDroppedFileIpc = (options: RegisterDroppedFileIpcOptions): 
             }
         }
 
-        let payload: Buffer;
+        let payload: Uint8Array;
         try {
-            payload = Buffer.isBuffer(data) ? data : Buffer.from(data);
+            const input: unknown = data;
+            if (input instanceof Uint8Array) {
+                payload = input;
+            }
+            else if (ArrayBuffer.isView(input)) {
+                payload = new Uint8Array(input.buffer, input.byteOffset, input.byteLength);
+            }
+            else if (input instanceof ArrayBuffer) {
+                payload = new Uint8Array(input);
+            }
+            else {
+                payload = new Uint8Array(input as ArrayLike<number>);
+            }
         } catch (error) {
             return {
                 ok: false,

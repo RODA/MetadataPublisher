@@ -1533,9 +1533,19 @@ export const initTree: InitTree = () => {
   const sendFileToMain = async (file: File) => {
     try {
       const bytes = new Uint8Array(await file.arrayBuffer());
-      await invokeTypedMain(IpcInvoke.loadDroppedFile, file.name, bytes);
+      const result = await invokeTypedMain(IpcInvoke.loadDroppedFile, file.name, bytes);
+      if (!result.ok) {
+        const message = result.error || result.reason || i18n.t('messages.load.failed');
+        dropLogger.error('dropped file was rejected', { fileName: file.name, result });
+        showMessage('error', i18n.t('messages.load.failed'), message);
+      }
     } catch (error) {
       dropLogger.error('failed to send dropped file to main process', { error, fileName: file.name });
+      showMessage(
+        'error',
+        i18n.t('messages.load.failed'),
+        error instanceof Error ? error.message : String(error),
+      );
     }
   };
 

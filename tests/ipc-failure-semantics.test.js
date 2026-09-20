@@ -75,6 +75,77 @@ test('variable metadata IPC rejects backend failures instead of returning empty 
     );
 });
 
+test('variable metadata IPC preserves backend labels until a language fragment can replace them', async (t) => {
+    t.after(() => cdb.setDocumentLanguages([]));
+    const backend = {
+        mode: 'nativer',
+        ensureReady: async () => 'ready',
+        run: async () => ({
+            ok: true,
+            result: {
+                vars: [{ name: 'age', label: 'Backend age label' }],
+            },
+        }),
+    };
+
+    cdb.setDocumentLanguages([]);
+    const withoutLanguage = makeIpcMain();
+    registerVariableMetadataIpc({
+        getBackend: () => backend,
+        ipcMain: withoutLanguage,
+        readVarMetaFromFragment: () => null,
+        readVarXmlFragmentFast: async () => null,
+    });
+    assert.equal(
+        (await withoutLanguage.handlers.get('get-variable-metadata')({}))[0].label,
+        'Backend age label'
+    );
+
+    cdb.setDocumentLanguages(['ro']);
+    const withoutFragment = makeIpcMain();
+    registerVariableMetadataIpc({
+        getBackend: () => backend,
+        ipcMain: withoutFragment,
+        readVarMetaFromFragment: () => null,
+        readVarXmlFragmentFast: async () => null,
+    });
+    assert.equal(
+        (await withoutFragment.handlers.get('get-variable-metadata')({}))[0].label,
+        'Backend age label'
+    );
+});
+
+test('variable metadata IPC applies a selected-language label when its fragment exists', async (t) => {
+    t.after(() => cdb.setDocumentLanguages([]));
+    cdb.setDocumentLanguages(['ro']);
+    const backend = {
+        mode: 'nativer',
+        ensureReady: async () => 'ready',
+        run: async () => ({
+            ok: true,
+            result: {
+                vars: [{ name: 'age', label: 'Backend age label' }],
+            },
+        }),
+    };
+    const ipcMain = makeIpcMain();
+    registerVariableMetadataIpc({
+        getBackend: () => backend,
+        ipcMain,
+        readVarMetaFromFragment: () => null,
+        readVarXmlFragmentFast: async () => ({
+            xml: '<var name="age"><labl xml:lang="ro">Vârstă</labl></var>',
+            prefix: '',
+            xmlns: '',
+        }),
+    });
+
+    assert.equal(
+        (await ipcMain.handlers.get('get-variable-metadata')({}))[0].label,
+        'Vârstă'
+    );
+});
+
 test('variable order IPC reports persistence failures without changing in-memory order', async (t) => {
     const dir = await fs.promises.mkdtemp(path.join(os.tmpdir(), 'mp-order-ipc-'));
     const blockingFile = path.join(dir, 'not-a-directory');
