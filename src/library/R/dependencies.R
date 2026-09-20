@@ -27,6 +27,22 @@ missing <- vapply(
     logical(1)
 )
 
+if (!missing[["DDIwR"]]) {
+    ddiwr_api <- c(
+        "metadataSweepCapture",
+        "metadataSweepRead",
+        "metadataSweepClose"
+    )
+    ddiwr_namespace <- asNamespace("DDIwR")
+    missing[["DDIwR"]] <- any(!vapply(
+        ddiwr_api,
+        exists,
+        logical(1),
+        envir = ddiwr_namespace,
+        inherits = FALSE
+    ))
+}
+
 if (any(missing)) {
     # Best-effort: if jsonlite itself is missing, fall back to a minimal JSON string.
     miss <- as.list(names(missing)[missing])
@@ -117,6 +133,8 @@ if (any(missing)) {
 }
 
 rm(packages, missing)
+if (exists("ddiwr_api", inherits = FALSE)) rm(ddiwr_api)
+if (exists("ddiwr_namespace", inherits = FALSE)) rm(ddiwr_namespace)
 
 flush(stderr())
 invisible(NULL)

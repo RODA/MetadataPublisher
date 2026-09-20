@@ -299,6 +299,81 @@ export const listVariableMetadata = async (
     return getVariableMetadataBatch(backend, null, reloadLoadedDataset);
 };
 
+const asRecord = (value: unknown): Record<string, unknown> | null => {
+    return value && typeof value === 'object' && !Array.isArray(value)
+        ? value as Record<string, unknown>
+        : null;
+};
+
+const columnValue = (
+    value: unknown,
+    index: number,
+    length: number,
+    key?: string,
+): unknown => {
+    if (Array.isArray(value)) return value[index];
+    if (value && typeof value === 'object') {
+        const record = value as Record<string, unknown>;
+        if (key && Object.prototype.hasOwnProperty.call(record, key)) return record[key];
+        const values = Object.values(record);
+        return values[index];
+    }
+    return length === 1 && index === 0 ? value : undefined;
+};
+
+export const variableMetadataRows = (payload: unknown): Array<Record<string, unknown>> | null => {
+    const root = asRecord(payload);
+    if (!root) return null;
+    if (Array.isArray(root.vars)) return root.vars as Array<Record<string, unknown>>;
+    if (root.layout !== 'columnar' || Number(root.abi) !== 1) return null;
+
+    const projection = asRecord(root.projection);
+    const identity = asRecord(projection?.identity);
+    const annotations = asRecord(projection?.annotations);
+    const weightSignal = asRecord(projection?.weight_signal);
+    const summaries = asRecord(projection?.summaries);
+    const xmlMetadata = asRecord(projection?.xml_metadata);
+    if (!projection || !identity) return null;
+
+    const rawNames = identity.name;
+    const names = Array.isArray(rawNames)
+        ? rawNames
+        : (rawNames === null || rawNames === undefined ? [] : [rawNames]);
+    const length = names.length;
+    const rows: Array<Record<string, unknown>> = [];
+
+    for (let index = 0; index < length; index += 1) {
+        const numericCompatible = normalizeOptionalBoolean(columnValue(weightSignal?.numeric_compatible, index, length));
+        const hasLabels = normalizeOptionalBoolean(columnValue(weightSignal?.has_labels, index, length));
+        const hasObservedValue = normalizeOptionalBoolean(columnValue(weightSignal?.has_observed_value, index, length));
+        const hasNegativeValue = normalizeOptionalBoolean(columnValue(weightSignal?.has_negative_value, index, length));
+        const possibleWeight = numericCompatible === undefined
+            || hasLabels === undefined
+            || hasObservedValue === undefined
+            || hasNegativeValue === undefined
+            ? undefined
+            : numericCompatible && !hasLabels && hasObservedValue && !hasNegativeValue;
+
+        rows.push({
+            name: String(names[index] ?? ''),
+            id: columnValue(identity.ID, index, length, String(names[index] ?? '')),
+            label: columnValue(annotations?.label, index, length, String(names[index] ?? '')),
+            type: columnValue(xmlMetadata?.display_type, index, length),
+            measure: columnValue(xmlMetadata?.measurement, index, length, String(names[index] ?? ''))
+                ?? columnValue(annotations?.measurement, index, length, String(names[index] ?? '')),
+            width: columnValue(xmlMetadata?.width, index, length)
+                ?? columnValue(summaries?.width, index, length),
+            decimals: columnValue(xmlMetadata?.decimals, index, length)
+                ?? columnValue(summaries?.decimals, index, length),
+            semantic_type: columnValue(projection.classification, index, length),
+            possible_weight: possibleWeight,
+            var_xml: columnValue(projection.xml, index, length),
+        });
+    }
+
+    return rows;
+};
+
 export const getVariableMetadataBatch = async (
     backend: Backend,
     names: string[] | null,
@@ -322,11 +397,11 @@ export const getVariableMetadataBatch = async (
         getVariableMetadataBatchCommand(list),
         reloadLoadedDataset,
         opts
-    ) as Record<string, unknown> | null;
-    if (!payload || typeof payload !== 'object' || !Array.isArray((payload as any).vars)) {
+    );
+    const vars = variableMetadataRows(payload);
+    if (!vars) {
         throw new Error('invalid-variable-metadata-payload');
     }
-    const vars = (payload as any).vars as any[];
 
     return vars.map((v) => {
         return {
@@ -357,6 +432,8 @@ export const getVariableMetadataOne = async (
         reloadLoadedDataset
     );
     if (result === null || result === undefined) return null;
+    const rows = variableMetadataRows(result);
+    if (rows) return rows[0] ?? null;
     if (typeof result !== 'object') throw new Error('invalid-variable-metadata-payload');
     return result;
 };

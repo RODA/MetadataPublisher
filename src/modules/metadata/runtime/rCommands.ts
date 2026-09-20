@@ -163,7 +163,7 @@ export const serializeMetadataRCommand = (request: MetadataRCommand): string => 
             return `write_embedded_dataset_binary_file(${rString(request.filePath)})`;
 
         case 'convert-dataset':
-            return `dataset <- DDIwR::convert(${rString(request.filePath)})`;
+            return `convert_dataset(${rString(request.filePath)})`;
 
         case 'normalize-codebook':
             return 'normalize_codebook(codeBook)';

@@ -332,224 +332,61 @@ env$get_dataset_origin <- function() {
     o
 }
 
-env$mp_clear_fast_cache <- function() {
+env$mp_clear_metadata_sweep <- function() {
     mp_env <- as.environment("MetadataPublisher")
-    if (exists("mp_fast_payload_cache", envir = mp_env, inherits = FALSE)) {
-        rm(list = "mp_fast_payload_cache", envir = mp_env)
+    if (exists("mp_metadata_sweep", envir = mp_env, inherits = FALSE)) {
+        session <- get("mp_metadata_sweep", envir = mp_env, inherits = FALSE)
+        try(DDIwR::metadataSweepClose(session), silent = TRUE)
+        rm(list = "mp_metadata_sweep", envir = mp_env)
     }
     invisible(TRUE)
 }
 
-env$mp_parse_var_fragment_meta <- function(var_xml) {
-    x <- as.character(var_xml)[1]
-    if (!nzchar(x)) return(list())
-
-    pick <- function(rx) {
-        m <- regexec(rx, x, perl = TRUE)
-        r <- regmatches(x, m)[[1]]
-        if (length(r) >= 2) as.character(r[2]) else ""
-    }
-
-    unesc <- function(s) {
-        s <- gsub("&lt;", "<", s, fixed = TRUE)
-        s <- gsub("&gt;", ">", s, fixed = TRUE)
-        s <- gsub("&quot;", "\"", s, fixed = TRUE)
-        s <- gsub("&apos;", "'", s, fixed = TRUE)
-        s <- gsub("&amp;", "&", s, fixed = TRUE)
-        s
-    }
-
-    id <- pick("<\\s*var\\b[^>]*\\bID\\s*=\\s*\"([^\"]*)\"")
-    name <- pick("<\\s*var\\b[^>]*\\bname\\s*=\\s*\"([^\"]*)\"")
-    dcml <- pick("<\\s*var\\b[^>]*\\bdcml\\s*=\\s*\"([^\"]*)\"")
-    nature <- tolower(trimws(pick("<\\s*var\\b[^>]*\\bnature\\s*=\\s*\"([^\"]*)\"")))
-    label <- pick("<\\s*labl\\b[^>]*>([\\s\\S]*?)</\\s*labl\\s*>")
-    vf_type <- tolower(trimws(pick("<\\s*varFormat\\b[^>]*\\btype\\s*=\\s*\"([^\"]*)\"")))
-    vf_val <- trimws(pick("<\\s*varFormat\\b[^>]*>([\\s\\S]*?)</\\s*varFormat\\s*>"))
-
-    width <- NA_integer_
-    decimals <- NA_integer_
-    if (nzchar(vf_val)) {
-        mF <- regexec("^[Ff]([0-9]+)(?:\\.([0-9]+))?$", vf_val, perl = TRUE)
-        rF <- regmatches(vf_val, mF)[[1]]
-        if (length(rF) >= 2) {
-            width <- suppressWarnings(as.integer(rF[2]))
-            if (length(rF) >= 3 && nzchar(rF[3])) decimals <- suppressWarnings(as.integer(rF[3]))
-        } else {
-            mA <- regexec("^[Aa]([0-9]+)$", vf_val, perl = TRUE)
-            rA <- regmatches(vf_val, mA)[[1]]
-            if (length(rA) >= 2) {
-                width <- suppressWarnings(as.integer(rA[2]))
-            }
-        }
-    }
-    if (nzchar(dcml)) {
-        d <- suppressWarnings(as.integer(dcml))
-        if (!is.na(d)) decimals <- d
-    }
-
-    out_type <- NA_character_
-    if (identical(vf_type, "character")) out_type <- "String"
-    if (identical(vf_type, "numeric")) out_type <- "Numeric"
-    if (identical(vf_type, "numeric") && grepl("ISO dates", vf_val, ignore.case = TRUE)) out_type <- "Date"
-
-    if (!nature %in% c("nominal", "ordinal", "interval", "ratio", "percent", "other")) nature <- NA_character_
-
-    list(
-        id = if (nzchar(id)) id else NA_character_,
-        name = if (nzchar(name)) name else NA_character_,
-        label = if (nzchar(label)) unesc(label) else "",
-        type = out_type,
-        measure = nature,
-        width = width,
-        decimals = decimals
-    )
+env$convert_dataset <- function(file_path) {
+    assign("dataset", DDIwR::convert(file_path), envir = .GlobalEnv)
+    mp_clear_metadata_sweep()
+    invisible(NULL)
 }
 
-env$mp_get_fast_payload <- function(var_names = NULL, force = FALSE) {
+env$mp_get_metadata_projection <- function(var_names = NULL) {
     mp_env <- as.environment("MetadataPublisher")
     if (!exists("dataset", envir = .GlobalEnv)) return(NULL)
     ds <- get("dataset", envir = .GlobalEnv)
     if (is.null(ds) || !inherits(ds, "data.frame")) return(NULL)
 
-    req_names <- NULL
+    positions <- NULL
     if (!is.null(var_names)) {
         req_names <- as.character(unlist(var_names, use.names = FALSE))
         req_names <- req_names[nzchar(trimws(req_names))]
-        req_names <- req_names[is.element(req_names, names(ds))]
-        if (!length(req_names)) return(list(vars = list(), stats = NULL))
+        positions <- match(req_names, names(ds))
+        positions <- positions[!is.na(positions)]
+        if (!length(positions)) {
+            positions <- integer()
+        }
     }
 
-    cache <- NULL
-    if (!isTRUE(force) && exists("mp_fast_payload_cache", envir = mp_env, inherits = FALSE)) {
-        cache <- get("mp_fast_payload_cache", envir = mp_env, inherits = FALSE)
+    if (!exists("mp_metadata_sweep", envir = mp_env, inherits = FALSE)) {
+        assign(
+            "mp_metadata_sweep",
+            DDIwR::metadataSweepCapture(ds, revision = 1L),
+            envir = mp_env
+        )
     }
-    if (!is.null(cache) && is.list(cache) && is.null(req_names)) return(cache$payload)
 
-    tc_fast <- admisc::tryCatchWEM({
-        ns_ddi <- asNamespace("DDIwR")
-        if (!exists("makeXMLvars", envir = ns_ddi, inherits = FALSE)) return(NULL)
-        mk <- get("makeXMLvars", envir = ns_ddi, inherits = FALSE)
-        round_sumstats <- function(xml_str) {
-            m <- gregexpr("<sumStat[^>]*>\\s*-?\\d+\\.\\d+\\s*</sumStat>", xml_str, perl = TRUE)
-            regmatches(xml_str, m) <- lapply(regmatches(xml_str, m), function(matches) {
-                if (length(matches) == 0) return(matches)
-                sapply(matches, function(match) {
-                    val <- gsub("<sumStat[^>]*>\\s*|\\s*</sumStat>", "", match, perl = TRUE)
-                    num <- suppressWarnings(as.numeric(val))
-                    if (!is.na(num)) {
-                        rounded_str <- sprintf("%.3f", num)
-                        rounded_str <- gsub("(?<=\\.\\d)0+$", "", rounded_str, perl = TRUE)
-                        rounded_str <- gsub("\\.0+$", "", rounded_str, perl = TRUE)
-                        tag_start <- regmatches(match, regexpr("<sumStat[^>]*>", match, perl = TRUE))
-                        return(paste0(tag_start, rounded_str, "</sumStat>"))
-                    }
-                    match
-                })
-            })
-            xml_str
-        }
-        build_payload <- function(ds_use) {
-            out <- mk(data = ds_use, MetadataPublisher = TRUE)
-            if (is.null(out) || !is.list(out)) return(NULL)
-            var_xml <- as.character(out$xml)
-            if (!length(var_xml)) return(NULL)
-            var_xml <- sapply(var_xml, round_sumstats, USE.NAMES = FALSE)
-            nm <- names(ds_use)
-            n <- min(length(var_xml), length(nm))
-            stats <- out$stats
-            stats_by_var <- list()
-            if (!is.null(stats) && (is.data.frame(stats) || is.list(stats))) {
-                sn <- names(stats)
-                if (!is.null(sn) && is.element("variable", sn)) {
-                    vn <- as.character(stats$variable)
-                    for (j in seq_along(vn)) {
-                        key <- as.character(vn[j])
-                        if (!nzchar(key)) next
-                        row <- list()
-                        for (k in sn) {
-                            col <- stats[[k]]
-                            if (!is.null(col) && length(col) >= j) row[[k]] <- col[[j]]
-                        }
-                        stats_by_var[[key]] <- row
-                    }
-                }
-            }
-            rows <- vector("list", n)
-            for (i in seq_len(n)) {
-                meta <- mp_parse_var_fragment_meta(var_xml[i])
-                vn <- as.character(meta$name)
-                if (is.na(vn) || !nzchar(vn)) vn <- nm[i]
-                st <- stats_by_var[[vn]]
-                var_obj <- ds_use[[vn]]
-                if (is.null(var_obj) && i <= ncol(ds_use)) var_obj <- ds_use[[i]]
-                possible_weight <- FALSE
-                semantic_type <- ""
-                if (!is.null(var_obj)) {
-                    ctype <- DDIwR::checkType(var_obj)
-                    semantic_type <- as.character(ctype)[1]
-                    labels <- attr(var_obj, "labels", exact = TRUE)
-                    if (grepl("num", ctype)) {
-                        vs <- var_obj[!is.na(var_obj)]
-                        if (length(vs) > 512) vs <- vs[seq_len(512)]
-                        vn2 <- suppressWarnings(admisc::asNumeric(vs))
-                        vn2 <- vn2[!is.na(vn2)]
-                        possible_weight <- length(labels) == 0 && length(vn2) > 0 && all(vn2 >= 0)
-                    }
-                }
-                rows[[i]] <- list(
-                    id = if (!is.null(st$id) && nzchar(as.character(st$id))) as.character(st$id) else meta$id,
-                    name = vn,
-                    var_xml = var_xml[i],
-                    label = if (!is.null(st$label) && nzchar(as.character(st$label))) as.character(st$label) else meta$label,
-                    type = {
-                        if (!is.null(st$type) && nzchar(as.character(st$type))) {
-                            t0 <- tolower(trimws(as.character(st$type)))
-                            if (grepl("char", t0)) "String" else if (grepl("date", t0)) "Date" else if (grepl("num", t0)) "Numeric" else meta$type
-                        } else {
-                            meta$type
-                        }
-                    },
-                    measure = {
-                        m0 <- if (!is.null(st$measurement)) as.character(st$measurement) else meta$measure
-                        m0 <- tolower(trimws(m0))
-                        if (!m0 %in% c("nominal", "ordinal", "interval", "ratio", "percent", "other")) NA_character_ else m0
-                    },
-                    width = {
-                        w0 <- if (!is.null(st$width)) suppressWarnings(as.integer(st$width)) else meta$width
-                        if (is.na(w0)) NA_integer_ else w0
-                    },
-                    decimals = {
-                        d0 <- if (!is.null(st$dcml)) suppressWarnings(as.integer(st$dcml)) else meta$decimals
-                        if (is.na(d0)) NA_integer_ else d0
-                    },
-                    semantic_type = semantic_type,
-                    possible_weight = possible_weight
-                )
-            }
-            list(vars = rows, stats = stats)
-        }
-        if (!is.null(req_names) && length(req_names) > 1) {
-            tc_all <- try(build_payload(ds[req_names]), silent = TRUE)
-            if (!inherits(tc_all, "try-error") && !is.null(tc_all)) {
-                return(tc_all)
-            }
-            payloads <- lapply(req_names, function(nm) build_payload(ds[nm]))
-            payloads <- payloads[!vapply(payloads, is.null, logical(1))]
-            rows <- unlist(lapply(payloads, function(x) x$vars), recursive = FALSE)
-            stats <- do.call(rbind, lapply(payloads, function(x) x$stats))
-            return(list(vars = rows, stats = stats))
-        }
-        ds_use <- if (is.null(req_names)) ds else ds[req_names]
-        build_payload(ds_use)
-    }, capture = TRUE)
-    if (!is.null(tc_fast$error) || is.null(tc_fast$value)) return(NULL)
-
-    payload <- tc_fast$value
-    if (is.null(req_names)) {
-        assign("mp_fast_payload_cache", list(payload = payload, built_at = Sys.time()), envir = mp_env)
-    }
-    payload
+    DDIwR::metadataSweepRead(
+        get("mp_metadata_sweep", envir = mp_env, inherits = FALSE),
+        revision = 1L,
+        columns = positions,
+        fields = c(
+            "identity",
+            "annotations",
+            "classification",
+            "weight_signal",
+            "summaries",
+            "xml"
+        ),
+        xml_options = list(MetadataPublisher = TRUE)
+    )
 }
 
 env$make_DDI_tree <- function(root = "codeBook") {
@@ -674,30 +511,7 @@ env$list_variables <- function() {
     if (!exists("dataset", envir = .GlobalEnv)) {
         return(list())
     }
-    tc_fast <- admisc::tryCatchWEM(mp_get_fast_payload(), capture = TRUE)
-    if (is.null(tc_fast$error) && !is.null(tc_fast$value) && is.list(tc_fast$value$vars)) {
-        fast <- tc_fast$value$vars
-        if (length(fast) > 0) {
-            out <- lapply(fast, function(v) {
-                list(
-                    name = as.character(v$name),
-                    label = as.character(v$label),
-                    type = as.character(v$type),
-                    measure = as.character(v$measure),
-                    width = v$width,
-                    decimals = v$decimals,
-                    possible_weight = isTRUE(v$possible_weight),
-                    has_more_doc = {
-                        vn <- as.character(v$name)[1]
-                        h <- attr(dataset[[vn]], "xml_more_doc", exact = TRUE)
-                        isTRUE(h)
-                    }
-                )
-            })
-            return(out)
-        }
-    }
-    list()
+    mp_get_metadata_projection()
 }
 
 env$get_variable_meta <- function(name) {
@@ -708,25 +522,7 @@ env$get_variable_meta <- function(name) {
         # JS-first XML flow: when no dataset is mounted, variable metadata comes from JS.
         return(NULL)
     }
-    tc_fast <- admisc::tryCatchWEM(mp_get_fast_payload(var_names = c(name)), capture = TRUE)
-    if (is.null(tc_fast$error) && !is.null(tc_fast$value) && is.list(tc_fast$value$vars) && length(tc_fast$value$vars) > 0) {
-        row <- tc_fast$value$vars[[1]]
-        return(list(
-            name = as.character(row$name),
-            label = as.character(row$label),
-            type = as.character(row$type),
-            measure = as.character(row$measure),
-            width = row$width,
-            decimals = row$decimals,
-            possible_weight = isTRUE(row$possible_weight),
-            has_more_doc = {
-                vn <- as.character(row$name)[1]
-                h <- attr(dataset[[vn]], "xml_more_doc", exact = TRUE)
-                isTRUE(h)
-            }
-        ))
-    }
-    NULL
+    mp_get_metadata_projection(var_names = c(name))
 }
 
 env$get_variable_measure_map <- function() {
@@ -1247,7 +1043,7 @@ env$update_variable_meta <- function(name, patch_json) {
     }
     ds[[new_name]] <- variable
     assign("dataset", ds, envir = .GlobalEnv)
-    mp_clear_fast_cache()
+    mp_clear_metadata_sweep()
 
     return(list(ok = TRUE, name = new_name))
 }
@@ -1356,7 +1152,7 @@ env$update_variable_categories <- function(name, categories_json) {
 
     ds[[var_name]] <- variable
     assign("dataset", ds, envir = .GlobalEnv)
-    mp_clear_fast_cache()
+    mp_clear_metadata_sweep()
 
     return(list(ok = TRUE))
 }
@@ -1396,7 +1192,7 @@ env$update_variable_doc_state <- function(name, doc_json) {
     attr(variable, "mp_doc_state") <- as.character(doc_json)[1]
     ds[[var_name]] <- variable
     assign("dataset", ds, envir = .GlobalEnv)
-    mp_clear_fast_cache()
+    mp_clear_metadata_sweep()
 
     return(list(ok = TRUE))
 }
@@ -1527,7 +1323,7 @@ env$update_dataset_var_signals_batch <- function(batch_json) {
     }
 
     assign("dataset", ds, envir = .GlobalEnv)
-    mp_clear_fast_cache()
+    mp_clear_metadata_sweep()
     return(list(ok = TRUE, updated = updated))
 }   
 
@@ -1555,7 +1351,7 @@ env$load_embedded_dataset_b64 <- function(b64) {
         if (exists("dataset", envir = mp_env, inherits = FALSE)) {
             rm("dataset", envir = mp_env)
         }
-        mp_clear_fast_cache()
+        mp_clear_metadata_sweep()
         set_dataset_origin("unknown")
         set_cb_dataset_missing(TRUE)
         return(list(ok = TRUE, loaded = FALSE))
@@ -1574,7 +1370,7 @@ env$load_embedded_dataset_b64 <- function(b64) {
         }
 
         assign("dataset", data, envir = mp_env)
-        mp_clear_fast_cache()
+        mp_clear_metadata_sweep()
         set_dataset_origin("xml")
         set_cb_dataset_missing(FALSE)
 
@@ -1585,7 +1381,7 @@ env$load_embedded_dataset_b64 <- function(b64) {
         if (exists("dataset", envir = mp_env, inherits = FALSE)) {
             rm("dataset", envir = mp_env)
         }
-        mp_clear_fast_cache()
+        mp_clear_metadata_sweep()
         set_dataset_origin("unknown")
         set_cb_dataset_missing(TRUE)
         return(list(ok = TRUE, loaded = FALSE))
@@ -1641,7 +1437,7 @@ env$load_embedded_dataset_binary_file <- function(path) {
             data <- as.data.frame(data, stringsAsFactors = FALSE)
         }
         assign("dataset", data, envir = mp_env)
-        mp_clear_fast_cache()
+        mp_clear_metadata_sweep()
         set_dataset_origin("xml")
         if (exists("codeBook", envir = mp_env, inherits = FALSE)) {
             cb <- get("codeBook", envir = mp_env, inherits = FALSE)
@@ -1975,7 +1771,7 @@ env$mp_update_dataset_cell <- function(row, column, value) {
 
     ds[[col_nm]] <- col_obj
     assign("dataset", ds, envir = .GlobalEnv)
-    mp_clear_fast_cache()
+    mp_clear_metadata_sweep()
 
     return(list(ok = TRUE))
 }
@@ -2024,7 +1820,7 @@ env$mp_insert_column <- function(column_name, position_override = "after", targe
     }
 
     assign("dataset", ds, envir = .GlobalEnv)
-    mp_clear_fast_cache()
+    mp_clear_metadata_sweep()
 
     return(list(ok = TRUE, name = column_name))
 }
@@ -2044,7 +1840,7 @@ env$mp_remove_column <- function(column_name) {
 
     ds[[col_nm]] <- NULL
     assign("dataset", ds, envir = .GlobalEnv)
-    mp_clear_fast_cache()
+    mp_clear_metadata_sweep()
 
     return(list(ok = TRUE))
 }
@@ -2086,7 +1882,7 @@ env$mp_insert_row <- function(row_idx, position_override = "after") {
     rownames(new_ds) <- NULL
 
     assign("dataset", new_ds, envir = .GlobalEnv)
-    mp_clear_fast_cache()
+    mp_clear_metadata_sweep()
 
     return(list(ok = TRUE))
 }
@@ -2112,7 +1908,7 @@ env$mp_remove_row <- function(row_idx) {
     rownames(new_ds) <- NULL
 
     assign("dataset", new_ds, envir = .GlobalEnv)
-    mp_clear_fast_cache()
+    mp_clear_metadata_sweep()
 
     return(list(ok = TRUE))
 }
@@ -2139,7 +1935,7 @@ env$mp_sort_rows <- function(column_name, decreasing = FALSE) {
     rownames(new_ds) <- NULL
 
     assign("dataset", new_ds, envir = .GlobalEnv)
-    mp_clear_fast_cache()
+    mp_clear_metadata_sweep()
 
     return(list(ok = TRUE))
 }
@@ -2163,7 +1959,7 @@ env$mp_update_row_name <- function(row_idx, new_name) {
     rn[row_idx] <- as.character(new_name)[1]
     rownames(ds) <- rn
     assign("dataset", ds, envir = .GlobalEnv)
-    mp_clear_fast_cache()
+    mp_clear_metadata_sweep()
     return(list(ok = TRUE))
 }
 
@@ -2179,9 +1975,7 @@ env$get_dataDscr_payload_batch <- function(var_names_json = NULL) {
             if (is.list(tc$value)) names_vec <- as.character(unlist(tc$value, use.names = FALSE))
         }
     }
-    tc_fast <- admisc::tryCatchWEM(mp_get_fast_payload(var_names = names_vec, force = FALSE), capture = TRUE)
-    if (is.null(tc_fast$error) && !is.null(tc_fast$value)) return(tc_fast$value)
-    list(vars = list())
+    mp_get_metadata_projection(var_names = names_vec)
 }
 
 env$run_metadata_command <- local({
@@ -2225,14 +2019,7 @@ env$run_metadata_command <- local({
             "load-embedded-dataset-b64-file" = load_embedded_dataset_b64_file(scalar_string(request$filePath)),
             "load-embedded-dataset-binary-file" = load_embedded_dataset_binary_file(scalar_string(request$filePath)),
             "write-embedded-dataset-binary-file" = write_embedded_dataset_binary_file(scalar_string(request$filePath)),
-            "convert-dataset" = {
-                assign(
-                    "dataset",
-                    DDIwR::convert(scalar_string(request$filePath)),
-                    envir = mp_env
-                )
-                invisible(NULL)
-            },
+            "convert-dataset" = convert_dataset(scalar_string(request$filePath)),
             "normalize-codebook" = normalize_codebook(codeBook),
             "read-dataset-dimensions" = {
                 if (exists("dataset", envir = .GlobalEnv)) {
