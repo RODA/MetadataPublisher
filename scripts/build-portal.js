@@ -7,8 +7,11 @@ const esbuild = require('esbuild');
 const root = path.resolve(__dirname, '..');
 const outDir = path.join(root, 'dist', 'web');
 const sourceLibraryRDir = path.join(root, 'src', 'library', 'R');
+const preparedWebRVfsDir = path.resolve(
+    process.env.MP_WEB_VFS_TARGET_DIR || path.join(root, 'build', 'webr-vfs')
+);
 
-const copyDirectory = (source, target) => {
+const copyDirectory = (source, target, options = {}) => {
     if (!fs.existsSync(source)) {
         return;
     }
@@ -16,11 +19,14 @@ const copyDirectory = (source, target) => {
     fs.mkdirSync(target, { recursive: true });
 
     for (const entry of fs.readdirSync(source, { withFileTypes: true })) {
+        if (options.excludeNames?.has(entry.name)) {
+            continue;
+        }
         const sourcePath = path.join(source, entry.name);
         const targetPath = path.join(target, entry.name);
 
         if (entry.isDirectory()) {
-            copyDirectory(sourcePath, targetPath);
+            copyDirectory(sourcePath, targetPath, options);
             continue;
         }
 
@@ -60,15 +66,18 @@ const copyWebRLibraryBundle = () => {
     const bundleFiles = [
         'library.data.gz',
         'library.js.metadata',
+        'vfs-source.json',
     ];
     const targetDir = path.join(outDir, 'webr-library');
 
     fs.mkdirSync(targetDir, { recursive: true });
 
     for (const fileName of bundleFiles) {
-        const sourcePath = path.join(sourceLibraryRDir, fileName);
+        const sourcePath = path.join(preparedWebRVfsDir, fileName);
         if (!fs.existsSync(sourcePath)) {
-            continue;
+            throw new Error(
+                `Prepared WebR VFS is missing ${fileName}. Run npm run build:web so the release assets are downloaded first.`
+            );
         }
         fs.copyFileSync(sourcePath, path.join(targetDir, fileName));
     }
@@ -150,7 +159,9 @@ fs.mkdirSync(outDir, { recursive: true });
 
 copyDirectory(path.join(root, 'src', 'css'), path.join(outDir, 'css'));
 copyDirectory(path.join(root, 'src', 'assets'), path.join(outDir, 'assets'));
-copyDirectory(sourceLibraryRDir, path.join(outDir, 'library', 'R'));
+copyDirectory(sourceLibraryRDir, path.join(outDir, 'library', 'R'), {
+    excludeNames: new Set(['library.data.gz', 'library.js.metadata']),
+});
 copyDirectory(path.join(root, 'src', 'library', 'renderer', 'tree', 'json'), path.join(outDir, 'library', 'renderer', 'tree', 'json'));
 copyWebRLibraryBundle();
 writeRootIndex();
