@@ -39,20 +39,22 @@ export const registerVariableMetadataIpc = (options: RegisterVariableMetadataIpc
         names: readonly string[],
     ): Promise<Array<{ name: string; label: string }>> => {
         const language = cdb.getSelectedDocumentLanguage();
-        if (!language) return names.map((name) => ({ name, label: '' }));
-        return await Promise.all(names.map(async (name) => {
+        if (!language) return [];
+        const projections = await Promise.all(names.map(async (name) => {
             const cached = getCachedVariableLanguageProjection(name, language);
             if (cached !== undefined) return { name, label: cached?.label ?? '' };
             try {
                 const fragment = await readVarXmlFragmentFast(name, { preferSource: true });
-                const signal = fragment?.xml
-                    ? projectVariableLanguage(name, fragment.xml, language)
-                    : null;
+                if (!fragment?.xml) return null;
+                const signal = projectVariableLanguage(name, fragment.xml, language);
                 return { name, label: signal?.label ?? '' };
             } catch {
-                return { name, label: '' };
+                return null;
             }
         }));
+        return projections.filter((projection): projection is { name: string; label: string } => (
+            projection !== null
+        ));
     };
 
     const overlaySelectedLabels = async (rows: unknown[]): Promise<unknown[]> => {

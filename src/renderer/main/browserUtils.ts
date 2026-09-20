@@ -1,6 +1,7 @@
 /** Browser-only implementation of the utility surface used by the renderer bundle. */
 
 import type * as Types from '../../library/utils.types';
+import { writeFileSync } from '../../modules/storage/fsMock';
 
 const TRUE_SET = new Set(['true', 't', '1']);
 const FALSE_SET = new Set(['false', 'f', '0']);
@@ -170,8 +171,13 @@ export const sanitizeFilename: Types.SanitizeFilename = (name) => name.replace(/
 export const getExtension: Types.GetExtension = (filePath) => String(filePath || '').split('.').pop()?.toLowerCase() ?? '';
 export const isSupportedFile: Types.IsSupportedFile = (filePath, extensions) => isElementOf(getExtension(filePath), extensions);
 export const ensureDropDir: Types.EnsureDropDir = async () => {};
-export const writeDroppedFile: Types.WriteDroppedFile = async () => {
-    throw new Error('Dropped file writes are host-owned in browser renderer mode');
+let droppedFileSequence = 0;
+export const writeDroppedFile: Types.WriteDroppedFile = async (_dir, filename, data) => {
+    droppedFileSequence += 1;
+    const safeName = sanitizeFilename(String(filename ?? '')).trim() || 'dropped-file';
+    const filePath = `/virtual/dropped-${Date.now()}-${droppedFileSequence}-${safeName}`;
+    writeFileSync(filePath, new Uint8Array(data));
+    return filePath;
 };
 export const writeDiagnosticFile: Types.WriteDiagnosticFile = async () => {
     throw new Error('Diagnostic file writes are host-owned in browser renderer mode');
