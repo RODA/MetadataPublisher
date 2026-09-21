@@ -15,6 +15,21 @@ test('standalone portal configuration defaults to WebR', () => {
     });
 });
 
+test('standalone portal configuration accepts a stamped WebR runtime path', () => {
+    const result = parsePortalHostConfig({
+        schema: 'metadata-publisher-host-config',
+        runtime: {
+            kind: 'webr',
+            webrUrl: 'webr-a1b2c3d4e5f60708/',
+        },
+    }, 'https://roda.example/publisher/');
+
+    assert.deepEqual(result.runtime, {
+        kind: 'webr',
+        webrUrl: 'webr-a1b2c3d4e5f60708/',
+    });
+});
+
 test('remote host configuration resolves same-origin endpoints and initial documents', () => {
     const config = parsePortalHostConfig({
         schema: PORTAL_HOST_CONFIG_SCHEMA,

@@ -1,8 +1,11 @@
 import { WebR } from 'webr';
 import * as fs from 'fs';
 import * as path from 'path';
-import { ungzip } from 'pako';
 import { createLogger } from '../../library/logger';
+import {
+    prepareWebRPackageLibrary,
+    type PreparedWebRPackageLibrary,
+} from './webRPackageLibraryCache';
 import type {
     Backend,
     BackendBinaryResult,
@@ -37,6 +40,7 @@ class WebRBackend implements Backend {
     private initPromise: Promise<BackendInitStatus> | null = null;
     private commandTail: Promise<void> = Promise.resolve();
     private generation = 0;
+    private packageLibraryPreparation: Promise<PreparedWebRPackageLibrary> | null = null;
 
     constructor(private options: WebRBackendOptions = {}) {}
 
@@ -217,16 +221,21 @@ class WebRBackend implements Backend {
                 webrOpts.repoUrl = this.options.repoUrl;
             }
 
+            const packageLibrary = this.preparePackageLibrary();
+            const helperScripts = this.fetchHelperScripts();
+            packageLibrary.catch(() => {});
+            helperScripts.catch(() => {});
+
             this.webR = await this.createInitializedWebR(webrOpts);
 
             logger.info('WebR core ready. Loading package dependencies...');
             this.updateStatus('Loading package library...');
-            await this.loadPackageDependencies();
+            await this.loadPackageDependencies(packageLibrary);
 
             logger.info('Packages loaded. Fetching R helper scripts...');
             this.updateStatus('Loading R scripts...');
 
-            const scripts = await this.fetchHelperScripts();
+            const scripts = await helperScripts;
             await this.sourceHelperScripts(scripts);
             if (!await this.hasMetadataCommandRunner()) {
                 logger.warn('Mounted WebR package library did not initialize MetadataPublisher helpers; retrying with WebR package installation.');
@@ -269,9 +278,22 @@ class WebRBackend implements Backend {
         return webR;
     }
 
-    private async loadPackageDependencies(): Promise<void> {
+    private preparePackageLibrary(): Promise<PreparedWebRPackageLibrary> {
+        if (!this.packageLibraryPreparation) {
+            const baseUrl = this.options.packageLibraryBaseUrl || 'webr-library/';
+            this.packageLibraryPreparation = prepareWebRPackageLibrary(baseUrl).catch((error) => {
+                this.packageLibraryPreparation = null;
+                throw error;
+            });
+        }
+        return this.packageLibraryPreparation;
+    }
+
+    private async loadPackageDependencies(
+        preparation: Promise<PreparedWebRPackageLibrary>
+    ): Promise<void> {
         try {
-            await this.mountPackageLibrary();
+            await this.mountPackageLibrary(await preparation);
             return;
         } catch (error) {
             logger.warn('Local WebR package library mount failed; falling back to installPackages.', { error });
@@ -281,14 +303,11 @@ class WebRBackend implements Backend {
         await this.webR!.installPackages(requiredPackages);
     }
 
-    private async mountPackageLibrary(): Promise<void> {
+    private async mountPackageLibrary(prepared: PreparedWebRPackageLibrary): Promise<void> {
         if (!this.webR) {
             throw new Error('WebR is not initialized');
         }
 
-        const baseUrl = this.options.packageLibraryBaseUrl || 'webr-library/';
-        const metadata = await this.fetchJson(`${baseUrl}library.js.metadata`);
-        const blob = await this.fetchInflatedBytes(`${baseUrl}library.data.gz`);
         const mountpoint = packageLibraryMountpoint;
 
         try {
@@ -299,8 +318,8 @@ class WebRBackend implements Backend {
         await this.webR.FS.mount('WORKERFS' as any, {
             packages: [
                 {
-                    metadata,
-                    blob,
+                    metadata: prepared.metadata,
+                    blob: prepared.blob,
                 },
             ],
         } as any, mountpoint);
@@ -337,8 +356,10 @@ class WebRBackend implements Backend {
 
     private async fetchHelperScripts(): Promise<{ dependenciesR: string; utilsR: string }> {
         const baseUrl = this.options.scriptsBaseUrl || 'library/R/';
-        const dependenciesR = await this.fetchText(`${baseUrl}dependencies.R`);
-        const utilsR = await this.fetchText(`${baseUrl}utils.R`);
+        const [dependenciesR, utilsR] = await Promise.all([
+            this.fetchText(`${baseUrl}dependencies.R`),
+            this.fetchText(`${baseUrl}utils.R`),
+        ]);
         return { dependenciesR, utilsR };
     }
 
@@ -382,22 +403,6 @@ class WebRBackend implements Backend {
             throw new Error(`Failed to fetch ${url}: ${response.statusText}`);
         }
         return response.text();
-    }
-
-    private async fetchJson(url: string): Promise<unknown> {
-        const response = await fetch(url);
-        if (!response.ok) {
-            throw new Error(`Failed to fetch ${url}: ${response.statusText}`);
-        }
-        return response.json();
-    }
-
-    private async fetchInflatedBytes(url: string): Promise<Uint8Array> {
-        const response = await fetch(url);
-        if (!response.ok) {
-            throw new Error(`Failed to fetch ${url}: ${response.statusText}`);
-        }
-        return ungzip(new Uint8Array(await response.arrayBuffer()));
     }
 
     private async readAllBytes(stream: ReadableStream<Uint8Array>): Promise<Uint8Array> {

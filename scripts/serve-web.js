@@ -125,8 +125,12 @@ function serveFile(request, response) {
             return;
         }
 
+        const immutable = /(?:^|\/)(?:portal\/(?:portalApp|pickerApp)-[a-f0-9]{16}\.js|webr-[a-f0-9]{16}\/)/u
+            .test(relativePath);
         sendResponse(response, 200, data, {
-            "Cache-Control": "no-store",
+            "Cache-Control": immutable
+                ? "public, max-age=31536000, immutable"
+                : "no-store",
             "Content-Type": contentType(filePath)
         });
     });

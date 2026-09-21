@@ -41,3 +41,4 @@ dist
 # Local WebR package-library VFS bundles copied from DialogForge products.
 **/library/R/library.data.gz
 **/library/R/library.js.metadata
+**/library/R/vfs-source.json
