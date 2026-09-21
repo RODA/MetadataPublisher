@@ -4,6 +4,7 @@ export const PORTAL_HOST_CONFIG_SCHEMA = 'metadata-publisher-host-config' as con
 
 export type PortalWebRRuntimeConfig = {
     kind: 'webr';
+    webrUrl?: string;
     scriptsBaseUrl?: string;
     packageLibraryBaseUrl?: string;
 };
@@ -76,6 +77,9 @@ export const parsePortalHostConfig = (value: unknown, baseHref: string): PortalH
     if (runtimeValue.kind === 'webr') {
         runtime = {
             kind: 'webr',
+            ...(optionalString(runtimeValue.webrUrl, 'runtime.webrUrl')
+                ? { webrUrl: optionalString(runtimeValue.webrUrl, 'runtime.webrUrl') }
+                : {}),
             ...(optionalString(runtimeValue.scriptsBaseUrl, 'runtime.scriptsBaseUrl')
                 ? { scriptsBaseUrl: optionalString(runtimeValue.scriptsBaseUrl, 'runtime.scriptsBaseUrl') }
                 : {}),
