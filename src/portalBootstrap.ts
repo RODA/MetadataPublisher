@@ -8,6 +8,7 @@ import {
 } from './transport/portalIpcBridge';
 import { registerBackend, getBackend } from './modules/backend';
 import { createWebRBackend } from './modules/backend/webRBackend';
+import { startPortalDurableAssetCache } from './portalDurableAssetCache';
 import { createHttpMetadataBackend } from './modules/backend/httpMetadataBackend';
 import { registerMainProcessIpc } from './host/electron/mainProcessIpc';
 import { createCodebookActions } from './modules/metadata/codebookActions';
@@ -254,10 +255,15 @@ registerMainProcessIpc({
     windowIds: {},
 });
 
+const durableAssetCacheReady = startPortalDurableAssetCache();
+
 const createConfiguredBackend = (config: PortalHostConfig) => (
     config.runtime.kind === 'remote'
         ? createHttpMetadataBackend(config.runtime.apiBaseUrl)
         : createWebRBackend({
+            webrUrl: config.runtime.webrUrl
+                ? new URL(config.runtime.webrUrl, document.baseURI).toString()
+                : undefined,
             scriptsBaseUrl: config.runtime.scriptsBaseUrl ?? 'library/R/',
             packageLibraryBaseUrl: config.runtime.packageLibraryBaseUrl ?? 'webr-library/',
             onStatusChange: (status) => cover.addCover(status),
@@ -307,6 +313,7 @@ const configureHostPersistence = (config: PortalHostConfig): void => {
 // 4. Load host configuration, initialize the runtime, and start the UI.
 (async () => {
     try {
+        await durableAssetCacheReady;
         const hostConfig = await loadPortalHostConfig();
         configureHostPersistence(hostConfig);
         registerBackend(createConfiguredBackend(hostConfig));
