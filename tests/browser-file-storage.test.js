@@ -81,7 +81,7 @@ test('browser file storage saves through an existing or picked file handle', asy
     const handle = {
         createWritable: async () => ({
             write: async (data) => {
-                writes.push(await data.text());
+                writes.push(data instanceof Blob ? await data.text() : new TextDecoder().decode(data));
             },
             close: async () => {
                 closes.push(true);
@@ -256,4 +256,27 @@ test('browser file storage reports unavailable open and download APIs', async ()
         ok: false,
         error: 'Browser file save picker is not available',
     });
+});
+
+test('failed browser streams abort partial files and cancel their source without committing',async()=>{
+    for(const failure of ['write','source','close','permission']){
+        let closed=0,aborted=0,canceled=0;
+        const handle={createWritable:async()=>{
+            if(failure==='permission')throw new Error('denied');
+            return {write:async()=>{if(failure==='write')throw new Error('write failed');},
+                close:async()=>{closed++;if(failure==='close')throw new Error('close failed');},abort:async()=>{aborted++;}};
+        }};
+        const storage=createBrowserFileStorage({showSaveFilePicker:async()=>handle});
+        let read=0;
+        const stream=new ReadableStream({pull(controller){
+            if(failure==='source'&&read++)controller.error(new Error('source failed'));
+            else if(failure==='close'&&read++)controller.close();
+            else controller.enqueue('chunk');
+        },cancel(){canceled++;}});
+        const result=await storage.saveStreamFile({suggestedName:'study.xml',stream});
+        assert.equal(result.ok,false);assert.equal(closed,failure==='close'?1:0);
+        assert.equal(aborted,failure==='permission'?0:1);
+        if(['write','permission'].includes(failure))assert.equal(canceled,1);
+        assert.equal(stream.locked,false);
+    }
 });

@@ -2,7 +2,7 @@
 
 import * as fs from 'fs';
 import * as path from 'path';
-import { createAtomicFileTempPath } from '../../storage/atomicFilePath';
+import { writeStreamToPathAtomic } from '../../storage/atomicStreamFile';
 import type { Backend } from '../../backend';
 import type { GetDDIElement } from '../codebook.types';
 import { upsertEmbeddedDatasetNoteInXml } from './embeddedDatasetXml';
@@ -39,6 +39,9 @@ import {
     getEmbeddedDatasetB64Request,
     type MetadataRCommand,
 } from '../runtime/rCommands';
+
+export const writeReadableStreamToPathAtomic = (stream: ReadableStream<BlobPart>, outPath: string): Promise<void> =>
+    writeStreamToPathAtomic(stream, outPath, fs);
 
 type ExportDeps = {
     appVersion: string;
@@ -381,76 +384,6 @@ const readBlobPartStreamText = async (stream: ReadableStream<BlobPart>): Promise
         reader.releaseLock();
     }
     return chunks.join('');
-};
-
-const writeStreamChunk = async (writer: fs.WriteStream, value: BlobPart): Promise<void> => {
-    let chunk: string | Uint8Array;
-    if (typeof value === 'string') {
-        chunk = value;
-    } else if (value instanceof Blob) {
-        chunk = new Uint8Array(await value.arrayBuffer());
-    } else if (value instanceof ArrayBuffer) {
-        chunk = new Uint8Array(value);
-    } else if (ArrayBuffer.isView(value)) {
-        chunk = new Uint8Array(value.buffer, value.byteOffset, value.byteLength);
-    } else {
-        chunk = String(value);
-    }
-
-    await new Promise<void>((resolve, reject) => {
-        writer.write(chunk, (error) => error ? reject(error) : resolve());
-    });
-};
-
-const destroyWriteStreamAndWait = async (writer: fs.WriteStream): Promise<void> => {
-    if (writer.closed) return;
-
-    await new Promise<void>((resolve) => {
-        writer.once('close', () => resolve());
-        if (!writer.destroyed) {
-            writer.destroy();
-        }
-    });
-};
-
-export const writeReadableStreamToPathAtomic = async (
-    stream: ReadableStream<BlobPart>,
-    outPath: string
-): Promise<void> => {
-    const tmpPath = createAtomicFileTempPath(outPath);
-    const reader = stream.getReader();
-    const writer = fs.createWriteStream(tmpPath, { flags: 'wx' });
-    let writerError: Error | null = null;
-    const onWriterError = (error: Error) => {
-        writerError = error;
-    };
-    writer.on('error', onWriterError);
-    let completed = false;
-    try {
-        while (true) {
-            if (writerError) throw writerError;
-            const next = await reader.read();
-            if (next.done) break;
-            if (writerError) throw writerError;
-            await writeStreamChunk(writer, next.value);
-            if (writerError) throw writerError;
-        }
-        if (writerError) throw writerError;
-        await new Promise<void>((resolve, reject) => {
-            writer.end((error?: Error | null) => error ? reject(error) : resolve());
-        });
-        if (writerError) throw writerError;
-        await fs.promises.rename(tmpPath, outPath);
-        completed = true;
-    } finally {
-        if (!completed) {
-            try { await reader.cancel(); } catch {}
-            await destroyWriteStreamAndWait(writer);
-            try { await fs.promises.unlink(tmpPath); } catch {}
-        }
-        writer.off('error', onWriterError);
-        reader.releaseLock();
-    }
 };
 
 export const buildDdiXmlForExportWithDeps = async (

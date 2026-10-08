@@ -1,48 +1,11 @@
 /** Streams selected DDI sections and variable fragments without materializing the full XML. */
 
+import { streamFromChunks } from '../../storage/chunkStream';
+import { findXmlMarkupEnd as findMarkupEnd } from './xmlMarkup';
 import { prefixXmlFragment } from '../fragments/shadowXml';
 
 export type XmlChunkSource = Iterable<string> | AsyncIterable<string>;
 export type XmlSectionReplacement = (prefix: string) => XmlChunkSource;
-
-const findMarkupEnd = (buffer: string): number => {
-    if (buffer.startsWith('<!--')) {
-        const index = buffer.indexOf('-->');
-        return index >= 0 ? index + 3 : -1;
-    }
-    if (buffer.startsWith('<![CDATA[')) {
-        const index = buffer.indexOf(']]>');
-        return index >= 0 ? index + 3 : -1;
-    }
-    if (buffer.startsWith('<?')) {
-        const index = buffer.indexOf('?>');
-        return index >= 0 ? index + 2 : -1;
-    }
-
-    let quote = '';
-    let subsetDepth = 0;
-    for (let index = 1; index < buffer.length; index += 1) {
-        const char = buffer[index];
-        if (quote) {
-            if (char === quote) quote = '';
-            continue;
-        }
-        if (char === '"' || char === "'") {
-            quote = char;
-            continue;
-        }
-        if (char === '[') {
-            subsetDepth += 1;
-            continue;
-        }
-        if (char === ']' && subsetDepth > 0) {
-            subsetDepth -= 1;
-            continue;
-        }
-        if (char === '>' && subsetDepth === 0) return index + 1;
-    }
-    return -1;
-};
 
 const xmlTokens = async function* (chunks: AsyncIterable<string>): AsyncGenerator<string> {
     let buffer = '';
@@ -183,21 +146,5 @@ export const spliceTopLevelXmlSections = async function* (opts: {
 export const asyncXmlChunksToReadableStream = (
     chunks: AsyncGenerator<string>
 ): ReadableStream<BlobPart> => {
-    return new ReadableStream<BlobPart>({
-        async pull(controller) {
-            try {
-                const next = await chunks.next();
-                if (next.done) {
-                    controller.close();
-                    return;
-                }
-                controller.enqueue(next.value);
-            } catch (error) {
-                controller.error(error);
-            }
-        },
-        async cancel() {
-            await chunks.return(undefined);
-        },
-    });
+    return streamFromChunks(chunks);
 };

@@ -20,8 +20,11 @@ import { saveDdiXmlDocument } from '../io/codebookSave';
 import { resolveDdiSaveDialogDefaults } from '../io/codebookSaveTarget';
 import * as hostDialogs from '../../../host/electron/codebookFileDialogs';
 import * as hostView from '../../../host/electron/codebookHostView';
+import { pauseRendererRequests } from '../runtime/documentOperations';
 
 type CodebookSaveActionsDeps = {
+    recordExport?: (filePath: string) => Promise<void>;
+    completeExport?: () => Promise<void>;
     ensureXmlIndexReady?: () => Promise<void>;
     getWindow: () => hostView.CodebookHostWindow | null;
     exportDdiXmlToPath: (backend: ReturnType<typeof getBackend>, outPath: string) => Promise<{ ok: boolean; error?: string }>;
@@ -42,7 +45,9 @@ export const createCodebookSaveActions = (deps: CodebookSaveActionsDeps) => {
             (deps.showErrorBox ?? hostDialogs.showErrorBox)(i18n.t('messages.export.failed'), message);
             return false;
         }
+        let resumeRenderer: (() => void) | undefined;
         try {
+            resumeRenderer = await pauseRendererRequests();
             try {
                 const fname = path.basename(filePath || '');
                 const msg = fname ? `Exporting ${fname}...` : i18n.t('page.main.loader');
@@ -66,6 +71,8 @@ export const createCodebookSaveActions = (deps: CodebookSaveActionsDeps) => {
                     }
                 },
                 exportDdiXmlToPath: (targetPath) => deps.exportDdiXmlToPath(getBackend(), targetPath),
+                completeExport: deps.completeExport,
+                recordExport: deps.recordExport,
                 setLoadedCodebookSavePath,
                 setCodebookDirty,
                 noCodebookMessage: i18n.t('messages.export.nocodebook'),
@@ -80,6 +87,7 @@ export const createCodebookSaveActions = (deps: CodebookSaveActionsDeps) => {
             (deps.showErrorBox ?? hostDialogs.showErrorBox)(i18n.t('messages.export.failed'), msg);
             return false;
         } finally {
+            resumeRenderer?.();
             hostView.removeCover(win);
         }
     };

@@ -150,3 +150,11 @@ test('applies variable category patches and derives missing-value signals', () =
     assert.deepEqual(signal.missing_values, ['9']);
     assert.deepEqual(signal.missing_range, { min: '97', max: '99' });
 });
+
+test('variable signals retain unlabelled invalrng items alongside category missing codes', () => {
+    const { deriveVarSignalsFromVarXmlJs } = require('../dist/modules/metadata/mutations/codebookVarSignals');
+    const signals = deriveVarSignalsFromVarXmlJs('<var name="x"><invalrng><range min="97" max="98"/><item VALUE="99"/><item VALUE="-9"/></invalrng><catgry missing="Y"><catValu>99</catValu><labl>Unknown</labl></catgry></var>');
+    assert.deepEqual(signals.missing_values, ['99', '-9']);
+    assert.deepEqual(signals.missing_range, {min:'97',max:'98'});
+    assert.equal(signals.categories.length, 1);
+});

@@ -77,6 +77,8 @@ export type LoadCodebook = (
     backend: Backend,
     hostFilePath: string,
     opts?: {
+        /** The menu action already owns a checkpoint spanning session publication. */
+        preserveCurrentDataset?: boolean;
         onStage?: (stage: 'loading-ddiwr' | 'loading-file') => void;
     }
 ) => Promise<JsonValue | null>;

@@ -2,6 +2,7 @@
 
 import * as fs from 'fs';
 import * as path from 'path';
+import { readFragmentUtf8 as readFragment } from './shadowXml';
 
 import {
     getAllVarXmlFragments,
@@ -16,24 +17,7 @@ import {
 
 let varFragWriteQueue: Promise<void> = Promise.resolve();
 
-export const readFragment = async (
-    filePath: string,
-    start: number,
-    end: number
-): Promise<string> => {
-    const len = Math.max(0, end - start);
-    const fh = await fs.promises.open(filePath, 'r');
-
-    try {
-        const buf = new Uint8Array(len);
-        const { bytesRead } = await fh.read(buf, 0, len, start);
-
-        return new TextDecoder().decode(buf.subarray(0, bytesRead));
-    }
-    finally {
-        await fh.close();
-    }
-};
+export { readFragment };
 
 export const varFragFileName = function(varName: string): string {
     return `${encodeURIComponent(String(varName || ''))}.xml`;

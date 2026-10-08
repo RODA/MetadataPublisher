@@ -24,7 +24,7 @@ export const createPortalAuxiliaryWindows = (
 ): PortalAuxiliaryWindows => {
     let pendingPickerOptions: any = null;
 
-    const createAppClient = (_targetWindow: Window): AppClientTransport => ({
+    const createAppClient = (): AppClientTransport => ({
         invokeMain: (route, ...args) => options.invokeMain(route, ...args),
         invokeTypedMain: (route, ...args) => options.invokeTypedMain(route, ...args),
         sendMain: (route, ...args) => options.sendMain(route, ...args),

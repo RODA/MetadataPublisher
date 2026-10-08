@@ -11,6 +11,7 @@ export type VariableSignalBatchItem = {
 };
 
 export type MetadataRCommand =
+    | { kind: 'get-dataset-origin' }
     | {
         kind: 'load-ddi-bundle';
     }
@@ -144,6 +145,8 @@ const rJsonString = (value: unknown): string => {
 
 export const serializeMetadataRCommand = (request: MetadataRCommand): string => {
     switch (request.kind) {
+        case 'get-dataset-origin':
+            return 'get_dataset_origin()';
         case 'load-ddi-bundle':
             return 'ddi_tree_elements()';
 

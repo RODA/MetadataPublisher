@@ -89,6 +89,8 @@ const prepareDdiXmlSave = async (
 export const saveDdiXmlDocument = async (opts: SavePreparation & {
     filePath: string;
     exportDdiXmlToPath: (filePath: string) => Promise<{ ok: boolean; error?: string }>;
+    completeExport?: () => Promise<void>;
+    recordExport?: (filePath: string) => Promise<void>;
     setLoadedCodebookSavePath: (filePath: string) => void;
     setCodebookDirty: (dirty: boolean) => void;
 }): Promise<{ ok: true } | { ok: false; error: string }> => {
@@ -104,6 +106,15 @@ export const saveDdiXmlDocument = async (opts: SavePreparation & {
         };
     }
 
+    // Browser file handles and configured HTTP hosts acknowledge asynchronously.
+    // Keep the action/renderer boundary held until the destination accepts data.
+    try {
+        await opts.completeExport?.();
+        await opts.recordExport?.(opts.filePath);
+    }
+    catch (error) {
+        return { ok: false, error: error instanceof Error ? error.message : String(error) };
+    }
     opts.setLoadedCodebookSavePath(opts.filePath);
     opts.setCodebookDirty(false);
 

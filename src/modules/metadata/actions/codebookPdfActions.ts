@@ -16,8 +16,10 @@ import {
 import { ensureVarFragmentStoreComplete } from './codebookFragmentActions';
 import { exportCodebookPdfDocument } from '../pdf/codebookPdfDocument';
 import { resolveCodebookPdfDialogDefaults } from '../pdf/codebookPdfTarget';
+import { pauseRendererRequests } from '../runtime/documentOperations';
 
 type CodebookPdfActionsDeps = {
+    ensureXmlIndexReady?: () => Promise<void>;
     getWindow: () => hostView.CodebookHostWindow | null;
     flushActiveRendererEdit?: typeof hostView.flushActiveRendererEdit;
     showErrorBox?: typeof hostDialogs.showErrorBox;
@@ -89,9 +91,12 @@ export const createCodebookPdfActions = (deps: CodebookPdfActionsDeps) => {
         });
         if (!filePath) return false;
 
+        let resumeRenderer: (() => void) | undefined;
         try {
             await (deps.flushActiveRendererEdit ?? hostView.flushActiveRendererEdit)(win);
+            resumeRenderer = await pauseRendererRequests();
             hostView.sendCover(win, i18n.t('messages.pdf.preparing'));
+            await deps.ensureXmlIndexReady?.();
             const languageState = getDocumentLanguageState();
             const codebookLanguage = languageState.selectedLanguage || languageState.languages[0] || 'en';
             const pdfLanguage = (deps.getPdfLanguage ?? i18n.getLocale)() || 'en';
@@ -126,6 +131,7 @@ export const createCodebookPdfActions = (deps: CodebookPdfActionsDeps) => {
             (deps.showErrorBox ?? hostDialogs.showErrorBox)(i18n.t('messages.pdf.failed'), message);
             return false;
         } finally {
+            resumeRenderer?.();
             hostView.removeCover(win);
         }
     };

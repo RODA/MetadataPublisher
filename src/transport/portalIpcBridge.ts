@@ -1,4 +1,5 @@
 import { EventEmitter } from '../renderer/main/browserEvents';
+import { writeBrowserFile } from '../modules/storage/browserFileWriter';
 import { writeFileSync, registerWriteHook } from '../modules/storage/fsMock';
 
 class LocalIpc {
@@ -66,7 +67,7 @@ export const ipcRenderer = localIpcInstance.ipcRenderer;
 // Mock other Electron exports
 export const app = {
     getVersion: () => '1.0.0-portal',
-    getPath: (name: string) => `/mock-path/${name}`,
+    getPath: (name: string) => `/virtual/${name}`,
 };
 
 export const shell = {
@@ -119,14 +120,8 @@ export const handleVirtualExportWrite = async (data: string | Uint8Array, filena
         return;
     }
     if (saveFileHandle) {
-        try {
-            const writable = await saveFileHandle.createWritable();
-            await writable.write(bytes);
-            await writable.close();
-            return;
-        } catch (err) {
-            console.error('Failed to write to save file handle, falling back to download', err);
-        }
+        await writeBrowserFile(saveFileHandle, new Blob([new Uint8Array(bytes)]).stream());
+        return;
     }
     triggerDownload(bytes, filename);
 };
@@ -192,7 +187,7 @@ export const dialog = {
         console.error(title, message);
         alert(`${title}\n\n${message}`);
     },
-    showOpenDialog: async (win: any, options: any) => {
+    showOpenDialog: async () => {
         return chooseFileWithInput();
     },
     showSaveDialog: async (win: any, options: any) => {
@@ -215,6 +210,7 @@ export const dialog = {
             }
         } catch (err: any) {
             if (err.name === 'AbortError') return { canceled: true, filePath: undefined };
+            throw err;
         }
 
         saveFileHandle = null;

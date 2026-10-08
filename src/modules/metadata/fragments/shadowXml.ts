@@ -2,14 +2,21 @@
 
 import * as fs from 'fs';
 import * as path from 'path';
+import { writeStreamToPathAtomic } from '../../storage/atomicStreamFile';
+import { streamFromChunks } from '../../storage/chunkStream';
+import { findXmlMarkupEnd } from '../io/xmlMarkup';
 
 import type { VarXmlIndex } from './varXmlIndex';
 
-const writeChunk = (ws: fs.WriteStream, chunk: Buffer | string): Promise<void> => {
-    return new Promise((resolve, reject) => {
-        const ok = ws.write(chunk, (err) => (err ? reject(err) : resolve()));
-        if (!ok) ws.once('drain', resolve);
-    });
+const readBytesAt = async (fh: fs.promises.FileHandle, length: number, start: number): Promise<Uint8Array> => {
+    const bytes = new Uint8Array(length);
+    let read = 0;
+    while (read < length) {
+        const { bytesRead } = await fh.read(bytes, read, length - read, start + read);
+        if (!bytesRead) throw new Error('Unexpected end of source XML');
+        read += bytesRead;
+    }
+    return bytes;
 };
 
 const readIndentAtOffset = async (fh: fs.promises.FileHandle, offset: number): Promise<string> => {
@@ -18,10 +25,7 @@ const readIndentAtOffset = async (fh: fs.promises.FileHandle, offset: number): P
     const start = Math.max(0, offset - window);
     const len = offset - start;
     if (len <= 0) return '';
-    const buf = Buffer.alloc(len);
-    const { bytesRead } = await fh.read(buf, 0, len, start);
-    if (!bytesRead) return '';
-    const s = buf.subarray(0, bytesRead).toString('utf8');
+    const s = new TextDecoder().decode(await readBytesAt(fh, len, start));
     const nl = s.lastIndexOf('\n');
     const linePrefix = nl >= 0 ? s.slice(nl + 1) : s;
     const m = linePrefix.match(/^[ \t]*/);
@@ -54,21 +58,20 @@ const normalizeFragmentIndent = (xml: string, targetIndent: string): string => {
     return hadTrailingNewline ? `${joined}\n` : joined;
 };
 
-const copyRange = async (
+const copyRange = async function* (
     fh: fs.promises.FileHandle,
-    ws: fs.WriteStream,
     start: number,
     end: number,
     chunkSize = 64 * 1024
-) => {
+) {
     let pos = start;
-    const buf = Buffer.alloc(chunkSize);
+    const buf = new Uint8Array(chunkSize);
     while (pos < end) {
         const toRead = Math.min(buf.length, end - pos);
         const { bytesRead } = await fh.read(buf, 0, toRead, pos);
-        if (!bytesRead) break;
+        if (!bytesRead) throw new Error('Unexpected end of source XML');
         pos += bytesRead;
-        await writeChunk(ws, buf.subarray(0, bytesRead));
+        yield buf.slice(0, bytesRead);
     }
 };
 
@@ -76,9 +79,7 @@ export const readFragmentUtf8 = async (filePath: string, start: number, end: num
     const len = Math.max(0, end - start);
     const fh = await fs.promises.open(filePath, 'r');
     try {
-        const buf = Buffer.alloc(len);
-        await fh.read(buf, 0, len, start);
-        return buf.toString('utf8');
+        return new TextDecoder().decode(await readBytesAt(fh, len, start));
     } finally {
         await fh.close();
     }
@@ -87,14 +88,23 @@ export const readFragmentUtf8 = async (filePath: string, start: number, end: num
 export const prefixXmlFragment = (xml: string, prefix: string): string => {
     const p = String(prefix || '');
     if (!p) return xml;
-    // Prefix all element tag names that do not already have a namespace prefix.
-    // Avoid touching processing instructions and comments.
-    return String(xml || '').replace(/<\s*(\/?)([A-Za-z_][\w.:-]*)(?=\b)/g, (m, slash, tag) => {
-        if (!tag || typeof tag !== 'string') return m;
-        if (tag.includes(':')) return m;
-        if (tag === 'xml') return m;
-        return `<${slash}${p}${tag}`;
-    });
+    let remaining = String(xml || '');
+    let result = '';
+    while (remaining) {
+        const start = remaining.indexOf('<');
+        if (start < 0) return result + remaining;
+        result += remaining.slice(0, start);
+        remaining = remaining.slice(start);
+        const end = findXmlMarkupEnd(remaining);
+        if (end < 0) throw new Error('Truncated XML fragment');
+        const token = remaining.slice(0, end);
+        // CDATA, comments and processing instructions contain literal text;
+        // apparent element tags inside them must retain their exact bytes.
+        result += /^<[!?]/.test(token) ? token : token.replace(/^<\s*(\/?)([A-Za-z_][\w.:-]*)/, (match, slash, tag) =>
+            tag.includes(':') ? match : `<${slash}${p}${tag}`);
+        remaining = remaining.slice(end);
+    }
+    return result;
 };
 
 export type VarOverride = { xml: string; prefix: string };
@@ -118,54 +128,34 @@ export const rebuildShadowXml = async (params: {
         .map(([name, e]) => ({ name, ...e }))
         .sort((a, b) => a.start - b.start);
 
-    const tmpPath = `${outPath}.tmp`;
     await fs.promises.mkdir(path.dirname(outPath), { recursive: true });
-
     const rfh = await fs.promises.open(sourcePath, 'r');
-    const ws = fs.createWriteStream(tmpPath, { encoding: 'utf8' });
-
-    let completed = false;
-    try {
-        try {
-            let cursor = 0;
-            for (let i = 0; i < entries.length; i += 1) {
-                const e = entries[i];
-                if (e.start < cursor) continue;
-
-                if (shouldPause()) {
-                    await sleepMs(200);
-                    i -= 1;
-                    continue;
-                }
-
-                await copyRange(rfh, ws, cursor, e.start);
-
-                const ov = overrides.get(e.name);
-                if (ov && ov.xml) {
-                    const frag0 = prefixXmlFragment(ov.xml, ov.prefix || e.prefix || '');
-                    const indent = await readIndentAtOffset(rfh, e.start);
-                    const frag = normalizeFragmentIndent(frag0, indent);
-                    await writeChunk(ws, frag);
-                } else {
-                    await copyRange(rfh, ws, e.start, e.end);
-                }
-
-                cursor = e.end;
+    const chunks = async function* (): AsyncGenerator<string | Uint8Array> {
+        let cursor = 0;
+        for (let i = 0; i < entries.length; i += 1) {
+            const e = entries[i];
+            if (e.start < cursor) continue;
+            if (shouldPause()) {
+                await sleepMs(200);
+                i -= 1;
+                continue;
             }
-
-            await copyRange(rfh, ws, cursor, size);
-        } finally {
-            await rfh.close();
-            await new Promise<void>((resolve) => ws.end(() => resolve()));
+            yield* copyRange(rfh, cursor, e.start);
+            const ov = overrides.get(e.name);
+            if (ov && ov.xml) {
+                const fragment = prefixXmlFragment(ov.xml, ov.prefix || e.prefix || '');
+                const indent = await readIndentAtOffset(rfh, e.start);
+                yield normalizeFragmentIndent(fragment, indent);
+            } else {
+                yield* copyRange(rfh, e.start, e.end);
+            }
+            cursor = e.end;
         }
-
-        await fs.promises.rename(tmpPath, outPath);
-        completed = true;
-    } finally {
-        if (!completed) {
-            try { await fs.promises.unlink(tmpPath); } catch {}
-        }
-    }
+        yield* copyRange(rfh, cursor, size);
+    };
+    try {
+        await writeStreamToPathAtomic(streamFromChunks(chunks()), outPath, fs);
+    } finally { await rfh.close(); }
 };
 
 type ShadowRebuildControllerDeps = {

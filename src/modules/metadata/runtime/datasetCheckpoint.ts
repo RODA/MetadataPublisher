@@ -2,8 +2,9 @@
 
 import type { Backend, BackendRunResult } from '../../backend';
 import { setDatasetOriginCommand, setDatasetOriginRequest } from './rCommands';
+import { createMemoryCheckpointStorage } from '../../storage/checkpointStorage';
 
-export type DatasetCheckpoint = { restore: () => Promise<void> };
+export type DatasetCheckpoint = { storageId?: string; restore: () => Promise<void>; dispose: () => Promise<void> };
 export class DatasetRecoveryError extends Error {}
 
 type PendingRecovery = { restore: () => Promise<void>; running?: Promise<void> };
@@ -40,41 +41,50 @@ export const captureDatasetCheckpoint = async (backend: Backend): Promise<Datase
     if (!backend.getEmbeddedDataset || !backend.loadEmbeddedDataset) {
         throw new Error('This backend cannot preserve the current dataset during loading.');
     }
-    const origin = await backend.run('get_dataset_origin()');
+    const origin = await (backend.runMetadataCommand
+        ? backend.runMetadataCommand({ kind: 'get-dataset-origin' })
+        : backend.run('get_dataset_origin()'));
     requireSuccess(origin);
     if (!['xml', 'foreign', 'unknown'].includes(String(origin.result))) {
         throw new Error('Dataset origin checkpoint is invalid.');
     }
     const saved = await backend.getEmbeddedDataset();
     if (!saved.ok) throw new Error(saved.error);
-    const chunks: Uint8Array[] = [];
-    const reader = saved.stream.getReader();
-    let completed = false;
-    try {
-        while (true) {
-            const next = await reader.read();
-            if (next.done) break;
-            // The native reader and browser transfer may reuse their buffers.
-            chunks.push(next.value.slice());
-        }
-        completed = true;
-    } finally {
-        if (!completed) { try { await reader.cancel(); } catch {} }
-        reader.releaseLock();
-    }
+    const bytes = await (backend.checkpointStorage ?? createMemoryCheckpointStorage()).capture(saved.stream);
     return {
+        storageId: bytes.id,
+        dispose: bytes.dispose,
         restore: async () => {
-            const stream = new ReadableStream<Uint8Array>({
-                start(controller) {
-                    for (const chunk of chunks) controller.enqueue(chunk.slice());
-                    controller.close();
-                },
-            });
-            requireSuccess(await backend.loadEmbeddedDataset!(stream));
+            const stream = await bytes.open();
+            try { requireSuccess(await backend.loadEmbeddedDataset!(stream)); }
+            finally { try { await stream.cancel(); } catch {} }
             const request = setDatasetOriginRequest(String(origin.result));
             requireSuccess(await (backend.runMetadataCommand
                 ? backend.runMetadataCommand(request, { returnValue: false })
                 : backend.run(setDatasetOriginCommand(String(origin.result)), { returnValue: false })));
         },
     };
+};
+
+/** Share rollback policy across file/stream loads and Close/New publication. */
+export const preserveDataset = async <T>(
+    backend: Backend, operation: () => Promise<T>,
+    failed: (result: T) => boolean = () => false,
+    capture: typeof captureDatasetCheckpoint = captureDatasetCheckpoint,
+): Promise<T> => {
+    const checkpoint = await capture(backend);
+    const release = async () => { try { await checkpoint.dispose(); } catch {} };
+    const restore = async () => { await checkpoint.restore(); await release(); };
+    let result: T;
+    try { result = await operation(); }
+    catch (error) {
+        retainDatasetRecovery(backend, restore);
+        await recoverPendingDataset(backend);
+        throw error;
+    }
+    if (failed(result)) {
+        retainDatasetRecovery(backend, restore);
+        await recoverPendingDataset(backend);
+    } else await release();
+    return result;
 };

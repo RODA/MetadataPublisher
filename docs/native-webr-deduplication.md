@@ -1,6 +1,7 @@
 # Native and WebR deduplication
 
-Checkpoint: 2026-10-07.
+Checkpoint: 2026-10-08. Older slices below retain their original evidence; the
+cloud continuation and current limits are recorded in slices 7–10.
 
 This pass starts with duplicated behavior across the native and WebR products.
 Architecture completion and passing unit tests are not application-wide stability
@@ -13,10 +14,10 @@ Keep these items and identifiers across follow-up slices.
 
 | Item | Status | Scope |
 | --- | --- | --- |
-| 1. Map shared logic and runtime-specific replacements | partial | Initial source inventory below; further workflow tracing remains. |
+| 1. Map shared logic and runtime-specific replacements | done | Build aliases, host capabilities, settings/translation, command and binary transports, virtual filesystem, indexing, and document/file action entry points traced; ownership matrix in slice 9. |
 | 2. Consolidate common utilities and correct disagreements | done | Both public host surfaces re-export the same 31 common utilities; focused regressions and product checks completed. |
-| 3. Trace translation, settings, backend, and file-workflow duplication | partial | Translation, settings policy, R command contracts, renderer edit flush, save preparation, and Close/New reset decisions share implementations. Cancelled replacements, early import-copy failures, and failed menu/file loads now preserve the prior session and unsaved dataset edits. Broader transport, filesystem, and concurrency tracing remain. |
-| 4. Verify changed behavior through native and WebR paths, and record remaining gaps | partial | Slice results below distinguish unit coverage and real consumer checks. Broader workflow/release parity and smoke reliability remain open. |
+| 3. Trace translation, settings, backend, and file-workflow duplication | done | Shared translation/settings policy, R contracts, dataset rollback, document/request boundaries, save/index preparation, session publication, XML markup/fragment readers, atomic stream writing and browser file-handle writing. Runtime transport and host capabilities remain adapters. |
+| 4. Verify changed behavior through native and WebR paths, and record remaining gaps | partial | Shared regressions and actual native/WebR XML/SPSS workflows pass, including all fixture cells and metadata fields, 50,000-row workflows, a 96 MiB native checkpoint and interrupted-replacement recovery across process/page restart. Linux packaging checked locally. Other platform artifacts, real OS permission UI, arbitrary crash/autosave coverage and general production-scale bounds remain unverified; no deferrals or full-completion claim. |
 
 ## Initial source inventory
 
@@ -672,3 +673,257 @@ The other platform archives and existing application installers were not
 rebuilt. The local runtime validation/staging changes remain uncommitted;
 the GitHub consumer repository does not yet contain those packaging guards.
 The deduplication backlog remains paused.
+
+
+## Cloud continuation: prerequisite resolved
+
+The earlier pause is superseded. The refreshed official Linux portable archive at
+`dusadrian/binaries`, release `R_Portable`, `linux-x86.tar.gz` was downloaded and
+staged successfully on 2026-10-08. Its installed DDIwR reports 0.22 and passes
+both the required-export check and a real columnar metadata capture/read/close.
+The existing browser release VFS also reports 0.22. This uses the published Linux
+runtime, not a substitute implementation or a CRAN availability assumption.
+
+## Slice 7: shared files, XML and labelled data
+
+The virtual filesystem now supplies asynchronous stat, owned byte snapshots,
+normalized paths and readable/writable stream completion and cancellation used
+by the unchanged application consumers. Its EventEmitter is browser portable.
+Dropped files are staged under the directory passed by the shared load action;
+the portal uses `/virtual/drops` and a `/virtual/userData` durable source. Previously
+it staged elsewhere, missed the durable copy, and cleanup deleted the active
+source before Save.
+
+One shared UTF-8 fragment reader replaces two Node Buffer implementations. It
+handles short reads and rejects unexpected EOF. Shadow rebuilding, XML export
+and native binary staging consume one atomic stream writer, with filesystem
+capabilities supplied by adapters. It owns transferred byte chunks, handles
+asynchronous destination errors while the source is stalled, cancels failed
+sources, waits for file close before rename and removes abandoned staging files.
+
+Load, variable indexing and section export share entity/attribute/markup boundary
+rules in `xmlMarkup.ts`. The load parser rejects wrong/multiple roots, truncated
+or mismatched tags (including skipped sections), outside-root text, invalid or
+duplicate attributes, and invalid/unknown entity references. CDATA retains literal
+text. This is bounded well-formedness checking, not complete namespace, DTD,
+encoding or XML-standard conformance validation.
+
+The variable index now processes adjacent variables until the chunk is exhausted,
+recognizes self-closing variables, ignores apparent tags in comments/CDATA, decodes
+Unicode and entity-encoded names, and retains byte offsets. The former loop could
+stop on a state transition without an offset change, or after 1,000 scans. Tests
+read all 1,201 indexed variables through native and virtual filesystems. Prefixing
+variable fragments also uses shared markup boundaries and preserves literal tags
+inside CDATA/comments/processing instructions and quoted attributes.
+
+The R reader uses plain values for labelled vector arithmetic/presentation and a
+copy adapted for DDIwR metadata analysis. Valid unnamed SPSS missing ranges become
+named ordered ranges; reversed/malformed ranges cannot break the whole batch.
+The stored dataset remains unchanged by reads. Tests cover numeric, factor,
+text, haven/vctrs and declared columns, ordinary NA, sentinel/range missingness,
+row/column windows, empty windows, descriptions and metadata/statistics. Shared
+IPC normalizes scalar column/row results: a one-row text request previously read
+only its first character because JSON auto-unboxed the vector.
+
+## Slice 8: transactions and transport
+
+Both applications use one document action boundary for Load, New, Close, Save,
+Save As and supported PDF export. Registered document IPC requests are tracked;
+action preparation pauses new document requests and drains accepted requests.
+Renderer edits flush before this boundary. Settings and unrelated layout routes
+remain available. Index work is paused/drained before dataset checkpoints and
+resumes at its cursor following a failed replacement.
+
+File and stream/storage loaders share dataset/origin rollback policy. The direct
+load layer rejects overlapping loads; the application coordinator additionally
+owns session publication and renderer requests. Checkpoint origin uses a typed
+command, so HTTP backends need no arbitrary-R escape hatch. Origin-write failures
+are load failures. Only recoverable transport/runtime failures trigger reconnect;
+malformed XML or corrupt gzip/base64 no longer restart a healthy runtime.
+
+Session setters are staged before old resources are cancelled. Failed preparation
+restores the prior store without publishing intermediate fields or stopping its
+index. After the asynchronous drain, the prepared state and deferred index/cache
+effects publish together. Observer exceptions are reported without turning an
+already-published session into a failed replacement. Close/New also use dataset
+rollback. Native Save-before-replacement runs within the accepted action rather
+than entering its lock recursively.
+
+Save and PDF share index readiness. Save retains its document/request boundary
+until the browser file handle or HTTP host acknowledges the destination. A failed
+acknowledgment preserves dirty state. Ordinary portal Save exports to the same
+virtual publication target as Save As, so its completion hook cannot be missed.
+The portal bridge and alternate browser storage adapter share one file-handle
+writer. Failed streams abort rather than close/commit partial output; denied
+writes propagate without a silent download fallback.
+
+WebR initialization is serialized across generations, and stale initialized cores
+are closed. Ordinary calls and binary loads/exports share one queue; old work
+cannot write to or clean up a replacement runtime. Binary transfers own their
+bytes. WebR startup and VFS preparation enforce the same minimum package contract
+as native staging/packaging. HTTP metadata and binary-load responses use the
+shared strict envelope decoder, preserving legitimate null successes and rejecting
+malformed success envelopes.
+
+Unplanned but done: broader foreign Save/reopen assertions exposed unstable IDs.
+DDIwR generates missing IDs for the life of a metadata sweep; the application's
+imported dataset did not retain them, so recreating a sweep or reopening an export
+could change a variable's identity. Foreign import and new-column creation now
+assign IDs once; metadata type conversion, cell editing and XML signal refresh preserve them. They
+survive sweep recreation and the serialized Save/reopen payload. Metadata reads
+still leave stored values and attributes unchanged. Numeric XML missing codes and
+ranges remain numeric when applied to declared variables. The public fixture's
+serialized formatting attributes agree with its XML descriptors, so background
+metadata refresh does not change the intended comparison sample.
+
+Unplanned but done: repeated native Save exposed stale index offsets after Save
+overwrote the original XML. Indexing now reads an immutable session-owned source
+snapshot. Successful Save separately records an atomic copy of the acknowledged
+export for runtime reload. Failed exports or recovery-copy publication cannot
+replace that last successful snapshot. Save destinations retain their existing
+user-visible paths. The real native workflow checks repeated overwrites with
+changed-size payloads and calls the production reloader after restarting R,
+asserting that the latest successful Save is recovered. This does not establish
+automatic recovery after application process exit or retention of unsaved edits.
+
+## Slice 9: reproducible consumers, regression gates and ownership
+
+`npm run verify:regressions` runs the common build and unit suite, whole-repository
+lint, dictionary checks, architecture checks and four tests using the bundled R
+launcher. The continuation suite passes 389 tests with none failed, skipped or cancelled.
+All R checks pass, including literal labels, corrupt-data rollback, exact binary
+round trips, labelled content/metadata and foreign identity persistence. The prior
+lint and architecture failures are corrected; no checks or assertions were disabled.
+
+`scripts/smoke-runtime-parity.js` launches the actual native application with its
+complete IPC/menu composition and the actual browser portal with WebR. Public
+four-row/five-column XML and Unicode SPSS fixtures replace personal ESS paths.
+Only OS dialogs are substituted. It checks every raw/display/missing cell,
+columns, row windows and single-row reads; every metadata field; each variable's
+description/statistics; edited XML labels/cells; malformed-load rollback; Save and
+reopen; foreign Save/reopen with stable IDs; native repeated Save, runtime reload,
+PDF/cancellation/Save-before-New;
+and browser HTTP acknowledgment/failure/overlap behavior. XML IDs are compared
+literally. Separate foreign imports generate independent IDs, whose uniqueness
+and preservation are asserted within each document; all other fields are compared
+across hosts, before and after reopening.
+
+The standalone browser run uses real origin-private FileSystemFileHandles to
+verify write/close, denied writes preserving old bytes, dirty-state cancellation,
+permission retry, reload and durable reopen. It substitutes the picker UI. There
+are no uncaught page errors, missing production handlers or failed asset requests.
+Intentional rejected loads/overlaps and the deliberate HTTP 500 remain visible
+in diagnostics. WebR's gzip LazyFiles, successful initialization and PostMessage
+channel notices remain recorded; they describe tested runtime capabilities rather
+than suppressed errors.
+
+The old smoke's concurrent timeout is not treated as a discarded passing rerun.
+The new harness isolates user-data, temporary outputs and server ports; two native
+workflow runs passed concurrently. Development updater checks run only for a
+packaged application, removing an unrelated development update-network request.
+
+All four release workflows now require the shared regression gate. Linux lanes
+add full native/WebR parity before packaging. Windows/macOS lanes run native
+workflows. Every lane also runs native workflows against its packaged executable,
+following the existing packaged-security smoke. Local distribution dispatch runs
+the same regression gate. These are checked-in gates; remote CI was not executed
+from this cloud task and no release assets were uploaded.
+
+A local Linux x64 AppImage was built, extracted and run through the native workflow
+checks, including the bundled runtime and PDF resources. The exact artifact and
+verification digest are retained locally; this does not establish macOS/Windows
+installer behavior, signing, desktop integration, FUSE launching or sandbox security.
+Cloud functional runs require `--no-sandbox` because the container has no configured
+setuid helper. The release workflows retain their sandbox/security gates.
+
+The cloud onboarding draft's install/start instructions now capture the verified
+0.22 runtime, proxy/cache initialization, local Xvfb readiness, full regressions,
+public parity fixtures and native/browser startup. A successful draft save does
+not apply or publish configuration or prove restoration in a new task. No new
+secret or service credential is required for this workflow.
+
+### Final ownership map
+
+| Responsibility | Shared owner | Adapter responsibility |
+| --- | --- | --- |
+| Utility, locale and settings decisions | `sharedUtils`, `translator`, `settingsStore` | Files/bundled dictionaries, file/localStorage persistence, host notifications |
+| R request construction and replies | `rUtils`, `rCommands`, `R/utils.R` | Native worker/priority barriers, WebR generation/FIFO/FS, HTTP authentication and transport |
+| Load/replacement, dirty state and reset | `codebookActions`, action modules, `datasetCheckpoint`, `documentOperations`, `codebookSession` | Dialogs, host window capabilities, durable file locations |
+| XML markup, indexing and fragments | `xmlMarkup`, `xmlLoad`, `varXmlIndex`, `shadowXml`, `varFragmentStore` | Native or virtual byte access |
+| Atomic filesystem and browser saves | `atomicStreamFile`, `atomicFileCopy`, `browserFileWriter`, shared save preparation | Filesystem publication, selected browser handle, configured HTTP host or download |
+| Renderer edit flush and handlers | Shared renderer modules and `registerMainProcessIpc` | Electron preload/IPC or portal client bridge |
+| PDF | Shared preparation/projection and native PDF action | Native Typst/font resources; browser PDF capability is not advertised |
+
+## Slice 10: streamed checkpoints and interrupted replacement recovery
+
+The original backlog remains: item 1 done, item 2 done, item 3 done, item 4 partial.
+This continuation addresses item 4's recovery and scale gaps without replacing the
+plan or treating the other target platforms as tested from Linux.
+
+Dataset checkpoints now use a host-neutral byte-storage contract. Native R streams
+to private temporary directories; WebR and HTTP browser clients use origin-private
+files. Each recovery attempt reopens the snapshot. Successful replacement or
+rollback releases it; failed restoration retains it for a later retry. Integrations
+without browser file storage have an 8 MiB bounded memory fallback, which refuses
+oversized replacement before changing the active dataset. Quota/permission errors
+do not silently select an unbounded fallback. WebR binary loading appends owned
+chunks into its runtime filesystem instead of collecting all chunks plus another
+complete assembly buffer. WebR export and the runtime's own filesystem/data still
+require memory proportional to their payload; this is not a universal memory bound.
+
+Before accepted Load/New/Close replacement, the shared export pipeline captures the
+current document, including unsaved cells, metadata and missing values, and records
+dirty state, Save/export paths, import source and dataset origin. Native uses private
+user-data files; standalone WebR uses origin-private files. A small pending record
+publishes only after complete XML. Startup recovers an interrupted replacement
+through the production loader and restores the recorded state. Completed operations
+commit the recovery record before deletion, preventing a cleanup error from
+resurrecting an older document. Invalid/missing records and failed restoration retain
+their evidence; recovery failure prevents further destructive document actions.
+The browser holds one Web Lock for this recovery store, so a second editor tab cannot
+overwrite it. Embedded/remote workspaces keep their host's recovery ownership.
+
+Real functional checks terminate Electron with SIGKILL after the pending record is
+published, then launch a fresh process with the same user-data directory. Every
+fixture cell, an unsaved Unicode label, dirty state and Save/export paths are restored.
+The browser interrupts at the equivalent publication boundary by reloading the page,
+then verifies unsaved cells/labels and checkpoint cleanup through real OPFS handles.
+The prior transaction's byte-storage identity allows startup to remove its abandoned
+checkpoint without touching another active session's file. These checks establish
+recovery at that boundary; they do not establish continuous autosave, recovery from
+every possible crash point, arbitrary R workspace persistence, or power-loss fsync
+durability. Normal failed replacement still restores the exact binary dataset/origin.
+
+Unplanned but done: the browser recovery comparison exposed a missing-code omission
+in metadata XML. DDIwR emits labelled missing categories but omitted an unlabelled
+sentinel. Background XML signal refresh could therefore erase that code. Projection
+now writes these codes as `invalrng/item VALUE`, and shared XML signals combine items
+with missing categories without inventing labels. R and JavaScript regressions retain
+the codes and numeric missing ranges. The reproducible fixture represents them too.
+An adjacent legacy `etChildren` typo was corrected to `getChildren`.
+
+Additional scale evidence uses a seeded, generated 50,000-row/five-column fixture
+with unique Unicode text, numeric, haven/vctrs and declared missing values. Actual
+native and WebR consumers read first/middle/last windows, compare every metadata
+field, edit the final observation and a label, then Save/reopen. Results match across
+hosts. Native temporary storage also streams/reopens 96 MiB and checks every byte.
+These are concrete tested sizes, not guarantees for arbitrary dataset size, hardware,
+compression ratios or browser quotas. All fixture files remain public/generated;
+no personal ESS paths or data are needed for the new gates.
+
+### Remaining limits and closeout
+
+- Done: items 1, 2 and 3, including the corrections above. Item 4's cloud checks
+  and Linux artifact checks are completed, with the exact fixture scope recorded.
+- Still open: item 4 remains partial. macOS/Windows artifacts and real OS picker
+  permission UI need execution on their target systems. Recovery is established at
+  the recorded interrupted-replacement boundary, with no continuous autosave or
+  arbitrary R workspace/power-loss durability claim. General production-scale bounds
+  and exhaustive foreign-format/observation coverage remain outside the tested sizes.
+- Deferred: none. These limits have not been silently removed or approved away.
+- Next: run the checked-in target-platform gates and installer checks, and address
+  the remaining crash points and scale bounds before making a full-completion claim.
+
+No percentage or application-wide stability claim is made. The deduplication
+implementation and cloud-verifiable defects are resolved; the remaining limits
+prevent declaring the overall backlog 100% complete.

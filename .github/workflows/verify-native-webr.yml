@@ -1,0 +1,74 @@
+name: Verify native and WebR consumers
+
+on:
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  consumers:
+    name: ${{ matrix.runner }} consumers
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - runner: ubuntu-24.04
+            target: linux
+            executable: build/output/linux-unpacked/metadata-publisher
+          - runner: macos-15-intel
+            target: mac
+            executable: build/output/mac/MetadataPublisher.app/Contents/MacOS/MetadataPublisher
+          - runner: windows-latest
+            target: win
+            executable: build/output/win-unpacked/MetadataPublisher.exe
+    runs-on: ${{ matrix.runner }}
+    env:
+      CSC_IDENTITY_AUTO_DISCOVERY: false
+      MP_R_PORTABLE_BASE_URL: https://github.com/dusadrian/binaries/releases/download/R_Portable
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-node@v5
+        with:
+          node-version: 24
+      - name: Install dependencies
+        run: npm install
+      - name: Prepare and verify published runtime
+        run: npm run prepare:r-portable
+      - name: Run common regressions and bundled R checks
+        run: npm run verify:regressions
+      - name: Build browser consumer
+        if: runner.os == 'Linux'
+        run: |
+          npm run build:web
+          npx playwright install --with-deps chromium
+      - name: Verify native and WebR, scale and interruption recovery
+        if: runner.os == 'Linux'
+        run: xvfb-run -a npm run smoke:runtime-parity
+      - name: Verify native, scale and interruption recovery
+        if: runner.os != 'Linux'
+        run: npm run smoke:runtime-parity -- --native-only
+      - name: Build local application for functional verification
+        run: npx electron-builder --${{ matrix.target }} dir --x64 --publish never
+      - name: Configure Linux sandbox helper
+        if: runner.os == 'Linux'
+        run: |
+          sudo chown root:root build/output/linux-unpacked/chrome-sandbox
+          sudo chmod 4755 build/output/linux-unpacked/chrome-sandbox
+      - name: Verify packaged security on Linux
+        if: runner.os == 'Linux'
+        run: xvfb-run -a npm run smoke:packaged-security
+      - name: Verify packaged security on macOS and Windows
+        if: runner.os != 'Linux'
+        run: npm run smoke:packaged-security
+      - name: Verify packaged application on Linux
+        if: runner.os == 'Linux'
+        env:
+          MP_PARITY_ELECTRON_PATH: ${{ github.workspace }}/${{ matrix.executable }}
+        run: xvfb-run -a npm run smoke:runtime-parity -- --native-only
+      - name: Verify packaged application on macOS and Windows
+        if: runner.os != 'Linux'
+        env:
+          MP_PARITY_ELECTRON_PATH: ${{ github.workspace }}/${{ matrix.executable }}
+        run: npm run smoke:runtime-parity -- --native-only

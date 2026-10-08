@@ -115,3 +115,62 @@ test('a late shadow-copy failure removes prepared resources and preserves older 
         assert.equal(await fs.promises.readFile(path.join(dir, 'existing.xml'), 'utf8'), 'Existing unsaved shadow');
     } finally { await fs.promises.rm(tmp, { recursive: true, force: true }); }
 });
+
+test('late publication failure rolls back real store fields and removes new resources', async () => {
+    const cdb = require('../dist/modules/metadata/codebook');
+    const tmp = await makeTempDir();const source = path.join(tmp,'new.xml');
+    await fs.promises.writeFile(source,'<codeBook/>');
+    let stopped=0,aborted=0;
+    cdb.codebookStore.reset();cdb.codebookStore.update({loadedCodebook:{name:'codeBook',value:'previous'},codebookDirty:true,loadedCodebookSourcePath:'/old.xml',varXmlIndex:{stop:()=>stopped++}});
+    const before=cdb.codebookStore.getState();const observations=[];const unsubscribe=cdb.codebookStore.subscribe(state=>observations.push(state));
+    try {
+        const result=await commitLoadedCodebookSession({
+            ...makeSetters(),codebook:{name:'codeBook'},effectiveLoadPath:source,stableSourcePath:source,isXmlInput:true,userDataDir:tmp,
+            setLoadedCodebook:cdb.setLoadedCodebook,setLoadedCodebookSourcePath:cdb.setLoadedCodebookSourcePath,
+            setCodebookDirty:cdb.setCodebookDirty,setShadowXmlPath:cdb.setShadowXmlPath,
+            setVarXmlIndex:cdb.setVarXmlIndex,beforePublish:()=>aborted++,
+            setDocumentLanguageProfile:()=>{throw new Error('late publication error');},
+        });
+        assert.equal(result.ok,false);assert.match(result.error,/session-publication-failed/);
+        assert.equal(cdb.codebookStore.getState(),before);assert.equal(observations.length,0);
+        assert.equal(stopped,0);assert.equal(aborted,0,'failed preparation must retain the running old index');
+        assert.deepEqual(await fs.promises.readdir(path.join(tmp,'shadowXml')),[]);
+    } finally {unsubscribe();cdb.codebookStore.reset();await fs.promises.rm(tmp,{recursive:true,force:true});}
+});
+
+test('publication waits for asynchronous background abort before changing store', async () => {
+    const cdb=require('../dist/modules/metadata/codebook');
+    const tmp=await makeTempDir();const source=path.join(tmp,'source.xml');await fs.promises.writeFile(source,'<codeBook/>');
+    const setters=Object.fromEntries(Object.keys(makeSetters()).filter(name=>name!=='calls').map(name=>[name,cdb[name]]));
+    cdb.codebookStore.reset();let stopped=0;
+    cdb.codebookStore.update({loadedCodebook:{name:'codeBook',value:'previous'},varXmlIndex:{stop:()=>stopped++}});
+    const before=cdb.codebookStore.getState();let release;const drain=new Promise(resolve=>{release=resolve;});
+    try {
+        const committing=commitLoadedCodebookSession({codebook:{name:'codeBook'},effectiveLoadPath:source,stableSourcePath:source,isXmlInput:true,userDataDir:tmp,beforePublish:()=>drain,...setters});
+        await new Promise(resolve=>setTimeout(resolve,20));assert.equal(cdb.codebookStore.getState(),before);assert.equal(stopped,0);
+        release();assert.equal((await committing).ok,true);assert.notEqual(cdb.codebookStore.getState(),before);assert.equal(stopped,1);
+    } finally {release();cdb.codebookStore.reset();await fs.promises.rm(tmp,{recursive:true,force:true});}
+});
+
+test('indexing owns an immutable XML snapshot while Save keeps the user target',async()=>{
+    const cdb=require('../dist/modules/metadata/codebook');
+    const tmp=await makeTempDir();const source=path.join(tmp,'source.xml');
+    const original='<codeBook><dataDscr><var name="v"><labl>România</labl></var></dataDscr></codeBook>';
+    await fs.promises.writeFile(source,original);
+    const setters=Object.fromEntries(Object.keys(makeSetters()).filter(name=>name!=='calls').map(name=>[name,cdb[name]]));
+    try{
+        const result=await commitLoadedCodebookSession({...setters,setLoadedCodebookRecoveryPath:cdb.setLoadedCodebookRecoveryPath,
+            codebook:{name:'codeBook'},effectiveLoadPath:source,stableSourcePath:source,isXmlInput:true,userDataDir:tmp});
+        assert.equal(result.ok,true);assert.notEqual(result.sourcePath,source);assert.notEqual(result.sourcePath,result.shadowPath);
+        assert.equal(cdb.getLoadedCodebookSourcePath(),result.sourcePath);assert.equal(cdb.getLoadedCodebookSavePath(),source);
+        await fs.promises.writeFile(source,'<codeBook><stdyDscr>Changed size by Save</stdyDscr></codeBook>');
+        assert.equal(await fs.promises.readFile(result.sourcePath,'utf8'),original);
+        const {startVarXmlIndex}=require('../dist/modules/metadata/fragments/varXmlIndex');
+        const index=startVarXmlIndex(result.sourcePath);
+        while(!index.ready)await new Promise(resolve=>setTimeout(resolve,5));
+        const {rebuildShadowXml}=require('../dist/modules/metadata/fragments/shadowXml');
+        await rebuildShadowXml({sourcePath:result.sourcePath,outPath:result.shadowPath,index,
+            overrides:new Map([['v',{xml:'<var name="v"><labl>Edited</labl></var>',prefix:''}]])});
+        assert.equal(await fs.promises.readFile(result.shadowPath,'utf8'),original.replace('România','Edited'));
+    }finally{cdb.codebookStore.reset();await fs.promises.rm(tmp,{recursive:true,force:true});}
+});

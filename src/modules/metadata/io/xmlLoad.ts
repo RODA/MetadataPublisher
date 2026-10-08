@@ -1,6 +1,7 @@
 /** Loads DDI XML through indexed, shadow, and backend-assisted paths. */
 
 import * as fs from 'fs';
+import { decodeXml, parseXmlAttributes, findXmlMarkupEnd } from './xmlMarkup';
 import type { JsonValue } from '../dditree.types';
 import {
     classifyDdiLanguageEvidence,
@@ -38,74 +39,13 @@ const localName = (name: string): string => {
     return index >= 0 ? value.slice(index + 1) : value;
 };
 
-const decodeXml = (value: string): string => {
-    return String(value || '')
-        .replace(/&#x([0-9a-fA-F]+);/g, (_match, hex) => String.fromCodePoint(parseInt(hex, 16)))
-        .replace(/&#([0-9]+);/g, (_match, decimal) => String.fromCodePoint(parseInt(decimal, 10)))
-        .replace(/&quot;/g, '"')
-        .replace(/&apos;/g, "'")
-        .replace(/&lt;/g, '<')
-        .replace(/&gt;/g, '>')
-        .replace(/&amp;/g, '&');
-};
-
-const parseAttrs = (openTag: string): Record<string, string> => {
-    const out: Record<string, string> = {};
-    const pattern = /([A-Za-z_:][A-Za-z0-9_.:-]*)\s*=\s*("([^"]*)"|'([^']*)')/g;
-    let match: RegExpExecArray | null = null;
-    while ((match = pattern.exec(openTag)) !== null) {
-        const key = String(match[1] || '');
-        const value = decodeXml((match[3] ?? match[4] ?? '').trim());
-        out[key] = value;
-    }
-    return out;
-};
-
-const findMarkupEnd = (buffer: string): number => {
-    if (buffer.startsWith('<!--')) {
-        const index = buffer.indexOf('-->');
-        return index >= 0 ? index + 3 : -1;
-    }
-    if (buffer.startsWith('<![CDATA[')) {
-        const index = buffer.indexOf(']]>');
-        return index >= 0 ? index + 3 : -1;
-    }
-    if (buffer.startsWith('<?')) {
-        const index = buffer.indexOf('?>');
-        return index >= 0 ? index + 2 : -1;
-    }
-
-    let quote = '';
-    let subsetDepth = 0;
-    for (let index = 1; index < buffer.length; index += 1) {
-        const char = buffer[index];
-        if (quote) {
-            if (char === quote) quote = '';
-            continue;
-        }
-        if (char === '"' || char === "'") {
-            quote = char;
-            continue;
-        }
-        if (char === '[') {
-            subsetDepth += 1;
-            continue;
-        }
-        if (char === ']' && subsetDepth > 0) {
-            subsetDepth -= 1;
-            continue;
-        }
-        if (char === '>' && subsetDepth === 0) {
-            return index + 1;
-        }
-    }
-    return -1;
-};
-
 class IncrementalCodebookParser {
     private buffer = '';
     private stack: NodeLike[] = [];
     private root: NodeLike | null = null;
+    // Validate every element, including sections omitted from the JS tree.
+    private elementNames: string[] = [];
+    private rootSeen = false;
     private skipDepth = 0;
     private captureEmbedded = false;
     private embeddedChunks: string[] = [];
@@ -143,7 +83,7 @@ class IncrementalCodebookParser {
         if (!this.failed) {
             await this.consume(true);
         }
-        if (this.failed || !this.root) {
+        if (this.failed || !this.root || this.elementNames.length) {
             return { tree: null, embeddedB64: null, languages: [] };
         }
 
@@ -179,7 +119,7 @@ class IncrementalCodebookParser {
                 continue;
             }
 
-            const end = findMarkupEnd(this.buffer);
+            const end = findXmlMarkupEnd(this.buffer);
             if (end < 0) {
                 if (final) this.failed = true;
                 return;
@@ -192,11 +132,16 @@ class IncrementalCodebookParser {
         }
     }
 
-    private async handleText(text: string): Promise<void> {
+    private async handleText(text: string, literal = false): Promise<void> {
         if (!text) return;
+        if (!this.elementNames.length && text.trim()) {
+            this.failed = true;
+            return;
+        }
+        if (!literal && text.includes(']]>')) throw new Error('Invalid XML text');
+        const decoded = literal ? text : decodeXml(text);
         const evidenceFrame = this.evidenceStack[this.evidenceStack.length - 1];
         if (evidenceFrame && !evidenceFrame.payload) {
-            const decoded = decodeXml(text);
             if (decoded) evidenceFrame.directText.push(decoded);
         }
         if (this.skipDepth > 0) {
@@ -216,7 +161,7 @@ class IncrementalCodebookParser {
 
         const current = this.stack[this.stack.length - 1];
         if (!current) return;
-        const value = decodeXml(text).trim();
+        const value = decoded.trim();
         if (!value) return;
         current.value = current.value ? `${current.value}${value}` : value;
     }
@@ -226,25 +171,37 @@ class IncrementalCodebookParser {
             return;
         }
         if (markup.startsWith('<![CDATA[')) {
-            await this.handleText(markup.slice(9, -3));
+            if (!this.elementNames.length) { this.failed = true; return; }
+            await this.handleText(markup.slice(9, -3), true);
             return;
         }
         if (markup.startsWith('</')) {
+            const closing = /^<\/([A-Za-z_][\w.:-]*)\s*>$/.exec(markup);
+            if (!closing || this.elementNames.pop() !== closing[1]) {
+                this.failed = true;
+                return;
+            }
             this.closeEvidenceFrame();
             this.handleCloseTag();
             return;
         }
-        if (markup.startsWith('<!')) return;
+        if (markup.startsWith('<!')) { this.failed = true; return; }
 
         const selfClosing = /\/\s*>$/.test(markup);
         const inner = markup.slice(1, markup.length - (selfClosing ? 2 : 1)).trim();
         if (!inner) return;
         const separator = inner.search(/\s/);
         const rawName = separator >= 0 ? inner.slice(0, separator) : inner;
+        if (!/^[A-Za-z_][\w.:-]*$/.test(rawName)) { this.failed = true; return; }
         const attrsRaw = separator >= 0 ? inner.slice(separator + 1) : '';
         const name = localName(rawName);
+        if (!this.elementNames.length) {
+            if (this.rootSeen || name !== 'codeBook') { this.failed = true; return; }
+            this.rootSeen = true;
+        }
+        if (!selfClosing) this.elementNames.push(rawName);
 
-        const attrs = parseAttrs(attrsRaw);
+        const attrs = parseXmlAttributes(attrsRaw);
         const attrValue = (expected: string): string | undefined => {
             const key = Object.keys(attrs).find((candidate) => (
                 candidate.toLowerCase() === expected.toLowerCase()

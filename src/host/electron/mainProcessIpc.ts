@@ -3,7 +3,8 @@
 import type { App, BrowserWindow, Dialog, IpcMain } from 'electron';
 import type { Backend } from '../../modules/backend';
 import { createLogger } from '../../library/logger';
-import { IpcSend } from '../../transport/ipcRoutes';
+import { IpcSend, IpcInvoke } from '../../transport/ipcRoutes';
+import { runRendererRequest } from '../../modules/metadata/runtime/documentOperations';
 import { registerAboutInfoIpc } from './aboutInfoIpc';
 import { createApplyCodebookMutation, createApplyCodebookMutations, registerCodebookCoreIpc } from './codebookCoreIpc';
 import { registerDdiInsertElementIpc } from './ddiInsertElementIpc';
@@ -68,6 +69,31 @@ export const isDuplicateIpcHandlerError = (error: unknown): boolean => {
 };
 
 export const registerMainProcessIpc = (options: RegisterMainProcessIpcOptions): void => {
+    // This registrar runs in Electron and the portal. Loading is an action
+    // entry point; ordinary IPC reads/edits must drain before replacement.
+    const uncoordinated = new Set<string>([IpcInvoke.loadDroppedFile,
+        IpcInvoke.getAboutInfo, IpcInvoke.fontScaleGet, IpcInvoke.fontScaleSet,
+        IpcInvoke.splitDatasetGet, IpcInvoke.splitDocGet, IpcInvoke.splitMetaGet,
+        IpcInvoke.getTreeLabelMode]);
+    const originalIpc = options.ipcMain;
+    options = { ...options, ipcMain: new Proxy(originalIpc, {
+        get(target, property) {
+            if (property === 'handle') return (route: string, handler: (...args: any[]) => unknown) => {
+                target.handle(route, uncoordinated.has(route) ? handler
+                    : (...args) => runRendererRequest(() => handler(...args)));
+            };
+            if (property === 'on') return (route: string, handler: (...args: any[]) => unknown) => {
+                target.on(route, route === IpcSend.sendTo ? (event, window, channel, ...args) => {
+                    if (window === 'main' && channel === 'updateCodebook') {
+                        void runRendererRequest(() => handler(event, window, channel, ...args))
+                            .catch(error => log.warn('renderer document update rejected', { error }));
+                    } else handler(event, window, channel, ...args);
+                } : handler);
+            };
+            const value = Reflect.get(target, property);
+            return typeof value === 'function' ? value.bind(target) : value;
+        },
+    }) };
     registerSendToRouterIpc({
         auxiliaryWindows: options.auxiliaryWindows,
         backendBoot: options.backendBoot,

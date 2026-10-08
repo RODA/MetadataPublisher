@@ -7,10 +7,11 @@ import { sanitizeFilename } from '../../library/sharedUtils';
 
 export const ensureDropDir: Types.EnsureDropDir = async () => {};
 let droppedFileSequence = 0;
-export const writeDroppedFile: Types.WriteDroppedFile = async (_dir, filename, data) => {
+export const writeDroppedFile: Types.WriteDroppedFile = async (dir, filename, data) => {
     droppedFileSequence += 1;
     const safeName = sanitizeFilename(String(filename ?? '')).trim() || 'dropped-file';
-    const filePath = `/virtual/dropped-${Date.now()}-${droppedFileSequence}-${safeName}`;
+    const directory = String(dir || '/virtual').replace(/\\/g, '/').replace(/\/+$/, '');
+    const filePath = `${directory}/dropped-${Date.now()}-${droppedFileSequence}-${safeName}`;
     writeFileSync(filePath, new Uint8Array(data));
     return filePath;
 };

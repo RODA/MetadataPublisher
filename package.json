@@ -45,7 +45,10 @@
     "run:appimage": "bash scripts/run-appimage-linux.sh",
     "rename:linux": "bash scripts/rename-binaries-linux.sh",
     "rename:mac": "bash scripts/rename-binaries-mac.sh",
-    "rename:win": "powershell -ExecutionPolicy Bypass -File scripts/rename-binaries-windows.ps1"
+    "rename:win": "powershell -ExecutionPolicy Bypass -File scripts/rename-binaries-windows.ps1",
+    "test:r": "node scripts/test-r-runtime.js",
+    "verify:regressions": "npm run test:unit && npm run lint && npm run i18n:check && npm run architecture:report && npm run test:r",
+    "smoke:runtime-parity": "node scripts/smoke-runtime-parity.js"
   },
   "author": {
     "name": "Adrian Dusa",
@@ -130,7 +133,7 @@
       "artifactName": "${productName}-${version}-${arch}-${os}.${ext}",
       "category": "public.app-category.productivity",
       "extendInfo": {
-        "NSHumanReadableCopyright": "© 2025 Adrian Dusa — Academic Non-Commercial License (see LICENSE file for details)."
+        "NSHumanReadableCopyright": "\u00a9 2025 Adrian Dusa \u2014 Academic Non-Commercial License (see LICENSE file for details)."
       },
       "target": [
         {
@@ -179,6 +182,7 @@
     "esbuild": "^0.27.2",
     "eslint": "^9.39.2",
     "path-browserify": "^1.0.1",
+    "playwright": "^1.64.0",
     "typescript": "^5.9.3"
   },
   "dependencies": {
