@@ -29,7 +29,7 @@ jobs:
     env:
       FORCE_JAVASCRIPT_ACTIONS_TO_NODE24: true
       MP_R_PORTABLE_BASE_URL: https://github.com/dusadrian/binaries/releases/download/R_Portable
-      MP_GITHUB_TOKEN: ${{ secrets.MP_R_PORTABLE_TOKEN }}
+      MP_GITHUB_TOKEN: ${{ secrets.MP_R_PORTABLE_TOKEN || github.token }}
       CSC_LINK: ${{ secrets.MAC_CSC_LINK }}
       CSC_KEY_PASSWORD: ${{ secrets.MAC_CSC_KEY_PASSWORD }}
 
@@ -54,8 +54,8 @@ jobs:
       - name: Install dependencies
         run: npm install
 
-      - name: Prepare bundled R runtime
-        run: npm run prepare:r-portable
+      - name: Prepare verified bundled R runtime
+        uses: ./.github/actions/prepare-runtime
 
       - name: Run shared regressions and bundled R checks
         run: npm run verify:regressions
