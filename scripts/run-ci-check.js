@@ -3,7 +3,8 @@
 const {spawn} = require('node:child_process');
 const task = process.argv[2];
 if (!task || !process.env.npm_execpath) throw new Error('Run through npm: npm run ci:check -- TASK');
-const child = spawn(process.execPath,[process.env.npm_execpath,'run',task],{stdio:['ignore','pipe','pipe']});
+const args=process.argv.slice(3);
+const child = spawn(process.execPath,[process.env.npm_execpath,'run',task,...(args.length?['--',...args]:[])],{stdio:['ignore','pipe','pipe']});
 let tail='';
 const output = destination => chunk => {
     destination.write(chunk);
