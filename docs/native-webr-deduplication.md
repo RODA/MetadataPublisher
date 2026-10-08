@@ -328,7 +328,7 @@ without changing those capabilities.
   errors/recovery, and exercises active-edit waiting, refused edits, XML-index
   readiness, and projection invalidation across files. Existing path and
   FileStorage save tests consume the same preparation policy.
-- Native bundled R: `R-runtime/bin/Rscript tests/embedded-dataset-roundtrip.R`
+- Native bundled R: `R-runtime/bin/R --vanilla --slave -f tests/embedded-dataset-roundtrip.R`
   passed for full data-frame identity, Unicode, missing values, binary/base64
   export and replacement, absent data, and clearing stale state. The same test
   against the pre-slice `utils.R` failed because it exported the stale attached
@@ -608,3 +608,67 @@ Remaining limits and newly identified gaps:
   remaining transport/lifecycle and release verification backlog.
 
 No commit, deployment, or application-wide stability claim was made.
+
+
+## Local embedded DDIwR version audit
+
+Deduplication work paused at the user's request to check the local embedded R
+package version. Verified 2026-10-07 through the actual native backend process
+and a real Chrome/WebR process mounting the currently built VFS:
+
+| Runtime | Actual DDIwR | R | Package source date |
+| --- | --- | --- | --- |
+| Local app native backend, `R-runtime/bin/R` | 0.22 from this checkout's `R-runtime/library/DDIwR` | 4.6.1 | 2026-09-20 16:02:04 UTC |
+| Current browser package VFS | 0.22 | 4.6.0 | 2026-09-20 16:02:04 UTC |
+
+All 166 namespace R functions have identical SHA-256 hashes of their deparsed
+arguments and bodies. This establishes matching R implementation text; compiled
+native/WebAssembly libraries and runtime semantics remain separate. There is no
+local DDIwR version mismatch in the inspected checkout.
+
+Verification correction: launching `R-runtime/bin/Rscript` directly on this Mac
+selected the system R home/user library. The actual app uses the bundled `R`
+launcher, which isolates the bundled runtime/library. All three R regressions
+were rerun successfully using `R-runtime/bin/R --vanilla --slave -f`:
+`tests/dataset-load-failure.R`, `tests/embedded-dataset-roundtrip.R`, and
+`tests/metadata-projection-labels.R`. Earlier direct-Rscript checks alone should
+not be interpreted as proof of bundled-runtime execution.
+
+A separate mismatch was found outside the user's clarified local scope:
+`/Applications/MetadataPublisher.app` and the downloaded release portable-R
+Apple-Silicon archive contain DDIwR 0.21. The installed app and published release
+assets were not modified. Packaging currently downloads the older release
+archive; a future installer refresh must address that producer/consumer boundary
+and validate the exact resulting installer.
+
+The original backlog and slice 6 next action remain unchanged and paused.
+
+## Published Apple Silicon runtime correction
+
+At the user's request, corrected the published portable-R Apple Silicon archive
+on 2026-10-07. The September 20 local rebuild had never been uploaded: the
+release still held the September 13 archive with DDIwR 0.21. Replaced only
+`darwin-arm64.tar.gz` on `dusadrian/binaries`, release tag `R_Portable`, with the
+verified local R 4.6.1 / DDIwR 0.22 rebuild. The release notes now distinguish
+this replacement from the original four-platform build.
+
+- Previous archive SHA-256:
+  `53b8e8a208bcc4140ce985910eb3a59494f7acd90dc474fd0ec534806ec3d7ba`.
+- Corrected archive SHA-256, also confirmed by GitHub's uploaded-asset digest:
+  `dd4cabff9f688bc900ea806db2e8163a06bbea23ade872c6d5387ab65cb2ce9c`.
+- Fresh extraction passed the runtime version and columnar metadata API check.
+  Its entire installed DDIwR directory matched the local app runtime.
+- Real SPSS import passed with 1,846 rows and 385 variables; the ESS RDS
+  columnar identity projection passed for all 345 variables.
+- Dataset load failure, embedded dataset round-trip, and metadata projection
+  label/order regressions passed using the extracted runtime's `bin/R` launcher.
+- The existing runtime-staging regression tests passed (5 tests), including
+  rejecting DDIwR 0.21 without replacing a working local runtime.
+- `npm run prepare:r-portable` downloaded the corrected published asset and
+  successfully staged DDIwR 0.22 after validating the extracted and relocated
+  runtime copies.
+
+The other platform archives and existing application installers were not
+rebuilt. The local runtime validation/staging changes remain uncommitted;
+the GitHub consumer repository does not yet contain those packaging guards.
+The deduplication backlog remains paused.
