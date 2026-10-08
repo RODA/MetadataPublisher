@@ -48,7 +48,9 @@
     "rename:win": "powershell -ExecutionPolicy Bypass -File scripts/rename-binaries-windows.ps1",
     "test:r": "node scripts/test-r-runtime.js",
     "verify:regressions": "npm run test:unit && npm run lint && npm run i18n:check && npm run architecture:report && npm run test:r",
-    "smoke:runtime-parity": "node scripts/smoke-runtime-parity.js"
+    "smoke:runtime-parity": "node scripts/smoke-runtime-parity.js",
+    "ci:check": "node scripts/run-ci-check.js",
+    "ci:browser": "playwright install --with-deps chromium"
   },
   "author": {
     "name": "Adrian Dusa",
