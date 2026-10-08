@@ -1,7 +1,7 @@
 # Native and WebR deduplication
 
 Checkpoint: 2026-10-08. Older slices below retain their original evidence; the
-cloud continuation and current limits are recorded in slices 7–10.
+cloud continuation and current limits are recorded in slices 7–11.
 
 This pass starts with duplicated behavior across the native and WebR products.
 Architecture completion and passing unit tests are not application-wide stability
@@ -17,7 +17,7 @@ Keep these items and identifiers across follow-up slices.
 | 1. Map shared logic and runtime-specific replacements | done | Build aliases, host capabilities, settings/translation, command and binary transports, virtual filesystem, indexing, and document/file action entry points traced; ownership matrix in slice 9. |
 | 2. Consolidate common utilities and correct disagreements | done | Both public host surfaces re-export the same 31 common utilities; focused regressions and product checks completed. |
 | 3. Trace translation, settings, backend, and file-workflow duplication | done | Shared translation/settings policy, R contracts, dataset rollback, document/request boundaries, save/index preparation, session publication, XML markup/fragment readers, atomic stream writing and browser file-handle writing. Runtime transport and host capabilities remain adapters. |
-| 4. Verify changed behavior through native and WebR paths, and record remaining gaps | partial | Shared regressions and actual native/WebR XML/SPSS workflows pass, including all fixture cells and metadata fields, 50,000-row workflows, a 96 MiB native checkpoint and interrupted-replacement recovery across process/page restart. Linux packaging checked locally. Other platform artifacts, real OS permission UI, arbitrary crash/autosave coverage and general production-scale bounds remain unverified; no deferrals or full-completion claim. |
+| 4. Verify changed behavior through native and WebR paths, and record remaining gaps | partial | Shared regressions and actual native/WebR XML/SPSS workflows pass, including all fixture cells and metadata fields, 50,000-row workflows, a 96 MiB native checkpoint and interrupted-replacement recovery across process/page restart. Linux AppImage checked locally; actual native and unpacked packaged consumers plus sandbox/security checks pass in Ubuntu, macOS Intel and Windows CI. Real OS permission UI, signed installer integration, arbitrary crash/autosave coverage and general production-scale bounds remain unverified; no deferrals or full-completion claim. |
 
 ## Initial source inventory
 
@@ -927,3 +927,74 @@ no personal ESS paths or data are needed for the new gates.
 No percentage or application-wide stability claim is made. The deduplication
 implementation and cloud-verifiable defects are resolved; the remaining limits
 prevent declaring the overall backlog 100% complete.
+
+
+## Slice 11: target-platform verification and explicit source builds
+
+The original backlog remains: item 1 done, item 2 done, item 3 done, item 4 partial.
+The read-only PR workflow runs the regression, real native consumer, unpacked
+application security and packaged consumer gates on Ubuntu, macOS Intel and Windows.
+Ubuntu additionally runs the full WebR parity and real browser recovery checks.
+No release asset, installer signing or upstream runtime publication is performed.
+
+Unplanned but done: private browser release assets need the repository's supplied
+GitHub token even when public native archives can be downloaded anonymously. The
+verification workflow uses its read-only `github.token`; no personal credential is
+required. Bounded failure annotations preserve diagnostic output and failed exit
+status when the cloud cannot retrieve GitHub Actions log archives.
+
+The published macOS Intel and Windows runtime archives still contain DDIwR 0.21.
+Default preparation correctly refuses them. Verification explicitly checks out
+`dusadrian/DDIwR` at `973e8733101d16bc1dd2a7e53dd5f3d0881894a7` (0.22) and builds it
+into the extracted staging runtime with `MP_R_PORTABLE_DDIWR_SOURCE`. Source package
+identity/version, actual package loading, required APIs and runtime ownership remain
+checked before atomic replacement. Compilation failure retains the working runtime.
+Windows uses Rtools; macOS uses R's Makevars override to link against bundled libR,
+rather than the archive's obsolete system-framework path. Build inputs are removed
+before packaging. This does not refresh or upload the published upstream archives.
+
+The same pinned source was compiled and API/metadata-tested in a separate Linux
+runtime. All 390 unit tests, the shared build/lint/i18n/architecture gates and four
+bundled-R regressions pass locally. The browser filesystem simulation now uses the
+same `path-browserify` adapter as the real web bundle on every host, instead of
+accidentally applying Windows path rules to its virtual POSIX paths.
+
+The complete three-platform verification passed in
+[run 37807692127](https://github.com/RODA/MetadataPublisher/actions/runs/37807692127)
+at application/verification commit `00831b7`:
+
+| Gate | Ubuntu 24.04 | macOS 15 Intel | Windows |
+| --- | --- | --- | --- |
+| Portable DDIwR 0.22 version/load/API contract | passed | passed (source build) | passed (source build) |
+| 390 unit tests and bundled-R regressions | passed | passed | passed |
+| Real native workflow, 50,000 rows, 96 MiB checkpoint and restart recovery | passed | passed | passed |
+| Unpacked application build and packaged sandbox/security | passed | passed | passed |
+| Packaged native workflow, scale and restart recovery | passed | passed | passed |
+| Native/WebR full parity, browser persistence and reload recovery | passed | not run | not run |
+
+The verified preparation steps now have one shared owner:
+`.github/actions/prepare-runtime/action.yml`. Verification and all release jobs use
+that composite action, preventing a verification-only source workaround from leaving
+release preparation unable to satisfy the same contract. The jobs retain any supplied
+portable-runtime token and otherwise use the repository's injected token. The signing/authentication
+inputs are retained; retired `azure/login@v1` is updated to official Node 24
+`v3.1.0`, whose OIDC inputs match. Signing and upstream asset publication have not
+been executed by this task.
+The PR's current checks also exercise the shared action on all three targets.
+
+These are real target-platform executions of unsigned unpacked applications. They
+cover the tested cells, metadata, Save/reopen, rollback, PDF, cancellation,
+Save-before-New, scale and recovery boundary; they do not establish signed DMG/NSIS
+installation, OS file-picker/permission UI, desktop integration or universal bounds.
+
+### Slice 11 closeout
+
+- Done: items 1, 2 and 3. Explicit source-build support, preserved staging/API
+  guards, complete failure diagnostics and the browser-path regression correction.
+- Still open: item 4's OS picker/permission UI, signed installer integration,
+  additional crash boundaries and production-scale limits described above.
+- Deferred: none.
+- Next: complete signed installer/OS permission checks on interactive target
+  systems and extend the recorded recovery/scale envelope before a full-completion
+  claim. Automated target-platform results are available on the PR; these remaining
+  limits have not been silently deferred.
