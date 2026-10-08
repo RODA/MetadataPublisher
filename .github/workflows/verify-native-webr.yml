@@ -30,12 +30,26 @@ jobs:
       MP_GITHUB_TOKEN: ${{ github.token }}
     steps:
       - uses: actions/checkout@v5
+      - name: Check out DDIwR 0.22 source for older published runtimes
+        if: runner.os != 'Linux'
+        uses: actions/checkout@v5
+        with:
+          repository: dusadrian/DDIwR
+          ref: 973e8733101d16bc1dd2a7e53dd5f3d0881894a7
+          path: .ci-ddiwr-source
+      - name: Install Windows source-build toolchain
+        if: runner.os == 'Windows'
+        uses: r-lib/actions/setup-r@v2
+        with:
+          r-version: release
       - uses: actions/setup-node@v5
         with:
           node-version: 24
       - name: Install dependencies
         run: npm install
       - name: Prepare and verify published runtime
+        env:
+          MP_R_PORTABLE_DDIWR_SOURCE: ${{ runner.os != 'Linux' && format('{0}/.ci-ddiwr-source', github.workspace) || '' }}
         run: npm run ci:check -- prepare:r-portable
       - name: Run common regressions and bundled R checks
         run: npm run ci:check -- verify:regressions
