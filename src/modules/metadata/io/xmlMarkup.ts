@@ -72,4 +72,3 @@ export const findXmlMarkupEnd = (buffer: string): number => {
     }
     return -1;
 };
-
