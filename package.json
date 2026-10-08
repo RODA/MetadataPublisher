@@ -20,6 +20,7 @@
     "test:fragments-export": "npm run build && node --test tests/fragment-export.test.js",
     "lint": "eslint ./src",
     "prepare:r-portable": "node scripts/prepare-r-portable.js",
+    "verify:r-portable": "node scripts/verify-r-portable.js",
     "start": "npm run build && cross-env NODE_ENV=development electron .",
     "start:electron": "npm start",
     "start:clean": "env -u ELECTRON_RUN_AS_NODE npm start",
@@ -62,6 +63,7 @@
     "MetadataPublisher"
   ],
   "build": {
+    "beforePack": "scripts/verify-r-portable.js",
     "appId": "MetadataPublisher.tool",
     "productName": "MetadataPublisher",
     "directories": {

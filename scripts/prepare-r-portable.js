@@ -5,11 +5,11 @@ const fs = require('fs');
 const os = require('os');
 const path = require('path');
 const https = require('https');
-const { spawn } = require('child_process');
+const { spawn, spawnSync } = require('child_process');
+const { verifyRuntime } = require('./verify-r-portable');
 
 const root = path.resolve(__dirname, '..');
 const targetDir = path.join(root, 'R-runtime');
-const tmpRoot = fs.mkdtempSync(path.join(os.tmpdir(), 'metadata-publisher-r-portable-'));
 
 const DEFAULT_BASE_URL = 'https://github.com/dusadrian/binaries/releases/download/R_Portable';
 
@@ -184,9 +184,27 @@ async function downloadGitHubReleaseAsset(url, destination, token) {
   });
 }
 
-function ensureCleanDir(dir) {
-  fs.rmSync(dir, { recursive: true, force: true });
-  fs.mkdirSync(dir, { recursive: true });
+function stageRuntime(extractedRoot, destination = targetDir, verify = verifyRuntime) {
+  // Validate the download before touching the working local runtime.
+  const versions = verify(extractedRoot);
+  fs.mkdirSync(path.dirname(destination), { recursive: true });
+  const staged = fs.mkdtempSync(`${destination}.next-`);
+  const backup = `${staged}.previous`;
+  try {
+    fs.cpSync(extractedRoot, staged, { recursive: true });
+    verify(staged);
+    if (fs.existsSync(destination)) fs.renameSync(destination, backup);
+    try {
+      fs.renameSync(staged, destination);
+    } catch (error) {
+      if (fs.existsSync(backup)) fs.renameSync(backup, destination);
+      throw error;
+    }
+    fs.rmSync(backup, { recursive: true, force: true });
+    return versions;
+  } finally {
+    fs.rmSync(staged, { recursive: true, force: true });
+  }
 }
 
 function detectExtractedRoot(dir) {
@@ -220,13 +238,19 @@ async function extractArchive(archivePath, extractDir) {
   await run('tar', ['-xzf', archivePath, '-C', extractDir]);
 }
 
-async function main() {
+async function main(tmpRoot) {
   const archiveName = resolveArchiveFilename(process.platform, process.arch);
   const baseUrl = (process.env.MP_R_PORTABLE_BASE_URL || DEFAULT_BASE_URL).trim();
   const url = (process.env.MP_R_PORTABLE_URL || '').trim() || (archiveName && baseUrl
     ? resolveUrlFromBase(baseUrl, archiveName)
     : '');
-  const githubToken = (process.env.MP_GITHUB_TOKEN || process.env.GITHUB_TOKEN || '').trim();
+  let githubToken = (process.env.MP_GITHUB_TOKEN || process.env.GH_TOKEN || process.env.GITHUB_TOKEN || '').trim();
+  if (!githubToken && parseGitHubReleaseUrl(url)) {
+    const result = spawnSync('gh', ['auth', 'token', '--hostname', 'github.com'], {
+      encoding: 'utf8', stdio: ['ignore', 'pipe', 'ignore'],
+    });
+    if (result.status === 0) githubToken = String(result.stdout || '').trim();
+  }
 
   if (!url) {
     throw new Error(
@@ -250,19 +274,21 @@ async function main() {
   await extractArchive(archivePath, extractDir);
 
   const extractedRoot = detectExtractedRoot(extractDir);
-  ensureCleanDir(targetDir);
-  fs.cpSync(extractedRoot, targetDir, { recursive: true });
+  const versions = stageRuntime(extractedRoot);
 
-  console.log(`[prepare-r-portable] Prepared ${targetDir}`);
+  console.log(`[prepare-r-portable] Prepared ${targetDir} with DDIwR ${versions.DDIwR}`);
 }
 
-main()
-  .catch((error) => {
-    console.error(error && error.message ? error.message : error);
-    process.exitCode = 1;
-  })
-  .finally(() => {
-    try {
+if (require.main === module) {
+  const tmpRoot = fs.mkdtempSync(path.join(os.tmpdir(), 'metadata-publisher-r-portable-'));
+  main(tmpRoot)
+    .catch((error) => {
+      console.error(error && error.message ? error.message : error);
+      process.exitCode = 1;
+    })
+    .finally(() => {
       fs.rmSync(tmpRoot, { recursive: true, force: true });
-    } catch {}
-  });
+    });
+}
+
+module.exports = { stageRuntime };
