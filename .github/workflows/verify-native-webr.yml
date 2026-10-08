@@ -25,6 +25,7 @@ jobs:
             executable: build/output/win-unpacked/MetadataPublisher.exe
     runs-on: ${{ matrix.runner }}
     env:
+      FORCE_JAVASCRIPT_ACTIONS_TO_NODE24: true
       CSC_IDENTITY_AUTO_DISCOVERY: false
       MP_R_PORTABLE_BASE_URL: https://github.com/dusadrian/binaries/releases/download/R_Portable
       MP_GITHUB_TOKEN: ${{ github.token }}
@@ -51,6 +52,9 @@ jobs:
         env:
           MP_R_PORTABLE_DDIWR_SOURCE: ${{ runner.os != 'Linux' && format('{0}/.ci-ddiwr-source', github.workspace) || '' }}
         run: npm run ci:check -- prepare:r-portable
+      - name: Remove source build inputs before packaging
+        if: runner.os != 'Linux'
+        run: node -e "require('node:fs').rmSync('.ci-ddiwr-source',{recursive:true,force:true})"
       - name: Run common regressions and bundled R checks
         run: npm run ci:check -- verify:regressions
       - name: Build browser consumer
