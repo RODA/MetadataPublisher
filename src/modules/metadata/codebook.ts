@@ -147,6 +147,7 @@ export const getVarXmlFragment = (name: string) => {
 export const getAllVarXmlFragments = () => codebookStore.getState().varXmlFragments;
 
 export const setVarXmlIndex = (index: VarXmlIndex | null) => {
+    if (codebookStore.getState().varXmlIndex !== index) clearVariableLanguageProjections();
     // Stop any previous background reader.
     try { codebookStore.getState().varXmlIndex?.stop(); } catch (error) {
         logger.warn('failed to stop previous variable XML index', { error });

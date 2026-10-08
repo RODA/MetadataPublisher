@@ -6,7 +6,7 @@
   "scripts": {
     "build": "tsc && node scripts/build-language-profile.js && node scripts/build-renderer.js",
     "build:portal": "npm run build:web",
-    "build:web": "node scripts/prepare-webr-vfs.js && tsc && node scripts/build-language-profile.js && node scripts/build-portal.js",
+    "build:web": "node scripts/prepare-webr-vfs.js && npm run build && node scripts/build-portal.js",
     "dev:web": "node scripts/serve-web.js --replace-port",
     "serve": "npm run dev:web",
     "serve:portal": "npm run dev:web",

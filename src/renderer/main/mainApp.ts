@@ -8,6 +8,9 @@ import { IpcEvent } from '../../transport/ipcRoutes';
 import { onMain } from '../../transport/appClient';
 import { i18n, setBrowserLocale } from './browserI18n';
 import { createLifecycleOwnerRegistry, type LifecycleOwner } from '../../library/renderer/lifecycleOwners';
+import { flushActiveDocumentEdit } from '../../library/renderer/flushActiveEdit';
+
+(window as any).metadataPublisherFlushActiveEdit = () => flushActiveDocumentEdit();
 
 const log = createLogger('renderer:main');
 const mainWindowOwners = createLifecycleOwnerRegistry();

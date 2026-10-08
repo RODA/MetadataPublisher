@@ -104,15 +104,9 @@ export const flushActiveRendererEdit = async (
     win: BrowserWindow
 ): Promise<void> => {
     const flushed = await win.webContents.executeJavaScript(
-        `(() => {
-            try {
-                const a = document.activeElement;
-                if (!a) return true;
-                a.dispatchEvent(new Event('change', { bubbles: true }));
-                a.blur();
-                return true;
-            } catch { return false; }
-        })()`,
+        `window.metadataPublisherFlushActiveEdit
+            ? window.metadataPublisherFlushActiveEdit().then(() => true)
+            : false`,
         true
     );
     if (flushed !== true) throw new Error('renderer-edit-flush-failed');

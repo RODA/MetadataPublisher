@@ -1,4 +1,4 @@
-/** Creates new sessions and exposes session-level state changes to renderer windows. */
+/** Coordinates confirmed session replacement and publishes complete reset state. */
 
 import { i18n } from '../../../i18n';
 import { createLogger } from '../../../library/logger';
@@ -22,7 +22,7 @@ import {
     getDocumentLanguageState,
 } from '../codebook';
 import { dumpCodebookJson } from '../core/codebookDiagnostics';
-import { commitNewCodebookSession } from '../io/codebookSession';
+import { resetCodebookSession } from '../io/codebookSession';
 import * as hostView from '../../../host/electron/codebookHostView';
 
 const logger = createLogger('metadata:session');
@@ -30,8 +30,10 @@ const logger = createLogger('metadata:session');
 type CodebookSessionActionsDeps = {
     getWindow: () => hostView.CodebookHostWindow | null;
     dropTempDir: string;
-    abortBackgroundIndex: () => void;
+    abortBackgroundIndex: () => void | Promise<void>;
     confirmDiscardUnsavedChanges: () => Promise<boolean>;
+    flushActiveRendererEdit?: typeof hostView.flushActiveRendererEdit;
+    clearBackendDataset: () => Promise<void>;
 };
 
 export const createCodebookSessionActions = (deps: CodebookSessionActionsDeps) => {
@@ -61,18 +63,28 @@ export const createCodebookSessionActions = (deps: CodebookSessionActionsDeps) =
         }
     };
 
-    const newCodebook = async (): Promise<boolean> => {
-        if (!await deps.confirmDiscardUnsavedChanges()) return false;
+    const confirmReplaceCurrentDocument = async (): Promise<boolean> => {
+        const win = deps.getWindow();
+        if (getLoadedCodebook() && win) {
+            await (deps.flushActiveRendererEdit ?? hostView.flushActiveRendererEdit)(win);
+        }
+        return deps.confirmDiscardUnsavedChanges();
+    };
+
+    const resetDocument = async (createNew: boolean): Promise<boolean> => {
+        if (!await confirmReplaceCurrentDocument()) return false;
         const win = deps.getWindow();
         if (win) {
-            hostView.sendCover(win, i18n.t('menu.file.new'));
+            hostView.sendCover(win, i18n.t(createNew ? 'menu.file.new' : 'menu.file.close'));
         }
 
         try {
-            // Stop work tied to the old fragment store before clearing the
-            // session. A late index result must not populate the new codebook.
-            deps.abortBackgroundIndex();
-            commitNewCodebookSession({
+            // Clear R before publishing a reset; a failed clear leaves the
+            // document and its index available. Then stop and drain work tied
+            // to the old fragments before replacing the session.
+            await deps.clearBackendDataset();
+            await deps.abortBackgroundIndex();
+            resetCodebookSession({
                 setLoadedCodebook,
                 setLoadedCodebookSourcePath,
                 setLoadedCodebookExportHintPath,
@@ -87,7 +99,7 @@ export const createCodebookSessionActions = (deps: CodebookSessionActionsDeps) =
                 setVarXmlIndex,
                 setDocumentLanguages,
                 setDocumentLanguageProfile,
-            });
+            }, createNew ? { name: 'codeBook', children: [] } : null);
 
             // Publish only after every session field has been reset, so both
             // renderer broadcasts describe the same clean codebook state.
@@ -104,6 +116,8 @@ export const createCodebookSessionActions = (deps: CodebookSessionActionsDeps) =
         broadcastMonolang,
         broadcastDocumentLanguageState,
         dumpLoadedCodebook,
-        newCodebook,
+        confirmReplaceCurrentDocument,
+        newCodebook: () => resetDocument(true),
+        closeCodebook: () => resetDocument(false),
     };
 };

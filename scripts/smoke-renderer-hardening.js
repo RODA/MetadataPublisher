@@ -548,17 +548,39 @@ const main = async () => {
         return document.activeElement === input && input?.selectionStart === 3 && input?.selectionEnd === 3;
     })()`, true);
     if (!localeFocusEstablished) throw new Error('Could not focus the Preact editor before locale update.');
-    win.webContents.send('i18nLanguageChanged', 'ro');
+    await win.webContents.executeJavaScript(`(() => {
+        const probe = document.createElement('span');
+        probe.id = 'i18n-parity-probe';
+        probe.hidden = true;
+        probe.setAttribute('data-i18n', 'pdf.contents');
+        probe.setAttribute('data-i18n-attr', 'title: pdf.contents; aria-label: pdf.contents');
+        document.body.appendChild(probe);
+    })()`, true);
+    win.webContents.send('i18nLanguageChanged', ' RO_ro ');
     await waitFor(
         win,
         `document.querySelector('#docMetaTop [data-i18n="page.metadata.content"]')?.textContent === 'Conținut' && document.querySelector('[data-dataset-navigation-view="preact"] [data-i18n="page.main.dataset"]')?.textContent === 'Conexiune set de date'`,
         'Preact documentation locale update'
     );
+    const translationProbe = await win.webContents.executeJavaScript(`(() => {
+        const probe = document.getElementById('i18n-parity-probe');
+        return [probe?.textContent, probe?.title, probe?.getAttribute('aria-label')];
+    })()`, true);
+    if (translationProbe.some((value) => value !== 'Cuprins')) {
+        throw new Error(`Regional locale text/attribute translation failed: ${JSON.stringify(translationProbe)}`);
+    }
+    const literalInterpolation = await win.webContents.executeJavaScript(
+        'window.i18n.t("{name}", {name: "$& $$ {other} România", other: "changed"})', true
+    );
+    if (literalInterpolation !== '$& $$ {other} România') {
+        throw new Error(`Sandbox locale bridge altered literal interpolation: ${literalInterpolation}`);
+    }
     const localeFocusPreserved = await win.webContents.executeJavaScript(`(() => {
         const input = document.querySelector('#docMetaTop [data-doc-meta-content-view="preact"] textarea');
         return document.activeElement === input && input.selectionStart === 3 && input.selectionEnd === 3;
     })()`, true);
     if (!localeFocusPreserved) throw new Error('Documentation locale update replaced the focused Preact editor.');
+    await win.webContents.executeJavaScript('document.getElementById("i18n-parity-probe")?.remove()', true);
     win.webContents.send('i18nLanguageChanged', 'en');
     await waitFor(
         win,

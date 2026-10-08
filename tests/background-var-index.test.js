@@ -223,3 +223,80 @@ test('replacing a delayed background job resolves the old job without clearing t
         await fs.promises.rm(tmp, { recursive: true, force: true });
     }
 });
+
+test('aborting during a fragment read prevents late cache, persistence and backend publication', async () => {
+    const tmp = await makeTempDir();
+    const filePath = path.join(tmp, 'codebook.xml');
+    await writeCodebook(filePath, 1);
+    let release;
+    let reading = false;
+    const held = new Promise(resolve => { release = resolve; });
+    const publications = [];
+    const controller = createBackgroundVarIndexController({
+        getBackend: () => ({ run: async () => { publications.push('backend'); return { ok: true }; } }),
+        setVarXmlIndex: () => {},
+        readFragment: async (...args) => { reading = true; await held; return readFragment(...args); },
+        setVarXmlFragment: () => publications.push('cache'),
+        persistVarFragmentAndOrder: async () => publications.push('persist'),
+        primeLanguageProjections: () => publications.push('language'),
+        isUserActive: () => false,
+    });
+    try {
+        const job = controller.schedule(filePath, 0);
+        await waitFor(() => reading, 'fragment read');
+        controller.abort();
+        release();
+        assert.equal((await job).status, 'aborted');
+        assert.deepEqual(publications, []);
+    } finally {
+        release();
+        controller.abort();
+        await fs.promises.rm(tmp, { recursive: true, force: true });
+    }
+});
+
+test('pause drains a current read and resumes the same index cursor without replaying fragments', async () => {
+    const tmp = await makeTempDir(); const source = path.join(tmp, 'study.xml'); await writeCodebook(source, 3);
+    let release; let reading = false; let reads = 0; let currentIndex;
+    const held = new Promise(resolve => { release = resolve; }); const cached = []; const updates = [];
+    let edited = null;
+    const controller = createBackgroundVarIndexController({
+        getBackend: () => ({ runMetadataCommand: async request => { updates.push(...request.items); return { ok: true }; } }),
+        setVarXmlIndex: index => { currentIndex = index; },
+        readFragment: async (...args) => { reads++; if (reads === 1) { reading = true; await held; } return readFragment(...args); },
+        setVarXmlFragment: name => cached.push(name), persistVarFragmentAndOrder: async () => {},
+        getVarXmlOverride: name => name === 'v01' ? edited : null,
+        isUserActive: () => false,
+    });
+    let resume;
+    try {
+        const job = controller.schedule(source, 0); await waitFor(() => reading, 'first fragment');
+        let paused = false; const pause = controller.pause().then(releasePause => { resume = releasePause; paused = true; });
+        await new Promise(resolve => setImmediate(resolve)); assert.equal(paused, false);
+        release(); await pause;
+        const keptIndex = currentIndex;
+        await new Promise(resolve => setTimeout(resolve, 30));
+        assert.equal(reads, 1); assert.deepEqual(cached, ['v01']);
+        edited = { xml: '<var name="v01"><labl>Researcher draft</labl></var>' };
+        resume(); resume(); // Releasing the pause is idempotent.
+        assert.equal((await job).status, 'completed');
+        assert.equal(currentIndex, keptIndex);
+        assert.deepEqual(cached, ['v01', 'v02', 'v03']); assert.equal(reads, 3);
+        assert.equal(updates.find(item => item.name === 'v01').signal.label, 'Researcher draft');
+    } finally { release(); resume?.(); controller.abort(); await fs.promises.rm(tmp, { recursive: true, force: true }); }
+});
+
+test('abort releases a paused background job without waiting for a resume', async () => {
+    const tmp = await makeTempDir(); const source = path.join(tmp, 'study.xml'); await writeCodebook(source, 1);
+    const controller = createBackgroundVarIndexController({
+        getBackend: () => ({}), setVarXmlIndex: () => {}, readFragment,
+        setVarXmlFragment: () => assert.fail('paused job must not publish'), persistVarFragmentAndOrder: async () => {},
+        isUserActive: () => false,
+    });
+    const resume = await controller.pause();
+    try {
+        const job = controller.schedule(source, 0);
+        await new Promise(resolve => setTimeout(resolve, 20)); controller.abort();
+        assert.equal((await job).status, 'aborted');
+    } finally { resume(); controller.abort(); await fs.promises.rm(tmp, { recursive: true, force: true }); }
+});

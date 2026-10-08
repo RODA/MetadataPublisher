@@ -3,6 +3,7 @@
 import { getBackend } from '../backend';
 import type { Backend } from '../backend';
 import { createLogger } from '../../library/logger';
+import { getExtension } from '../../library/sharedUtils';
 import { getDDIElement } from './codebook';
 import {
     getAllVarXmlOverrides,
@@ -10,6 +11,7 @@ import {
     getLoadedCodebookSourcePath,
     getShadowXmlPath,
     getVarXmlIndex,
+    getVarXmlOverride,
     setVarXmlFragment,
     setVarXmlIndex,
 } from './codebook';
@@ -38,6 +40,8 @@ import * as hostView from '../../host/electron/codebookHostView';
 import { createShadowRebuildController } from './fragments/shadowXml';
 import { createBackgroundVarIndexController } from './fragments/backgroundVarIndex';
 import { primeVariableLanguageProjections } from './fragments/variableLanguageProjectionCache';
+import { runMetadataCommandOrThrowNoUi } from './runtime/rBackend';
+import { loadEmbeddedDatasetB64Command, loadEmbeddedDatasetB64Request } from './runtime/rCommands';
 
 const timingLogger = createLogger('metadata:timing');
 const shadowLogger = createLogger('metadata:shadow-rebuild');
@@ -109,6 +113,7 @@ export const loadCodebookXmlStream = (
 };
 
 type CodebookActionsDeps = {
+    flushActiveRendererEdit?: typeof hostView.flushActiveRendererEdit;
     getMainWindow: () => hostView.CodebookHostWindow | null;
     dropTempDir: string;
     confirmDiscardUnsavedChanges: () => Promise<boolean>;
@@ -164,6 +169,7 @@ const backgroundVarIndex = createBackgroundVarIndexController({
     readFragment,
     setVarXmlFragment,
     persistVarFragmentAndOrder,
+    getVarXmlOverride,
     primeLanguageProjections: (name, xml) => {
         primeVariableLanguageProjections(name, xml, getDocumentLanguageState().languages);
     },
@@ -228,13 +234,28 @@ export const createCodebookActions = (deps: CodebookActionsDeps) => {
     const sessionActions = createCodebookSessionActions({
         getWindow,
         dropTempDir: deps.dropTempDir,
-        abortBackgroundIndex: backgroundVarIndex.abort,
+        abortBackgroundIndex: async () => {
+            backgroundVarIndex.abort();
+            await backgroundVarIndex.waitForIdle();
+        },
         confirmDiscardUnsavedChanges: deps.confirmDiscardUnsavedChanges,
+        flushActiveRendererEdit: deps.flushActiveRendererEdit,
+        clearBackendDataset: async () => {
+            await runMetadataCommandOrThrowNoUi(getBackend(),
+                loadEmbeddedDatasetB64Request(''), loadEmbeddedDatasetB64Command(''),
+                { returnValue: false });
+        },
     });
 
     const saveActions = createCodebookSaveActions({
         getWindow,
         exportDdiXmlToPath,
+        flushActiveRendererEdit: deps.flushActiveRendererEdit,
+        ensureXmlIndexReady: async () => {
+            if (getExtension(getLoadedCodebookSourcePath() || '') !== 'xml') return;
+            const result = await backgroundVarIndex.waitForIdle();
+            if (!result.ok) throw new Error(result.error);
+        },
     });
 
     const loadActions = createCodebookLoadActions({
@@ -246,26 +267,35 @@ export const createCodebookActions = (deps: CodebookActionsDeps) => {
         runMetadataCommandOrRecoverLoadedDataset: runtimeActions.runMetadataCommandOrRecoverLoadedDataset,
         runOrRecoverLoadedDataset: runtimeActions.runOrRecoverLoadedDataset,
         abortBackgroundIndex: backgroundVarIndex.abort,
+        pauseBackgroundIndex: backgroundVarIndex.pause,
         scheduleXmlIndex: backgroundVarIndex.schedule,
         broadcastMonolang: sessionActions.broadcastMonolang,
         broadcastDocumentLanguageState: sessionActions.broadcastDocumentLanguageState,
         timingLog,
         now: tnow,
-        confirmDiscardUnsavedChanges: deps.confirmDiscardUnsavedChanges,
+        confirmDiscardUnsavedChanges: sessionActions.confirmReplaceCurrentDocument,
     });
+
+    let actionInFlight = false;
+    const exclusive = async <T>(action: () => Promise<T>): Promise<T> => {
+        if (actionInFlight) throw new Error('Wait for the current document action to finish.');
+        actionInFlight = true;
+        try { return await action(); } finally { actionInFlight = false; }
+    };
 
     return {
         broadcastMonolang: sessionActions.broadcastMonolang,
         dumpLoadedCodebook: sessionActions.dumpLoadedCodebook,
-        loadCodebookFile: loadActions.loadCodebookFile,
-        newCodebook: sessionActions.newCodebook,
+        loadCodebookFile: (...args: Parameters<typeof loadActions.loadCodebookFile>) => exclusive(() => loadActions.loadCodebookFile(...args)),
+        newCodebook: () => exclusive(sessionActions.newCodebook),
+        closeCodebook: () => exclusive(sessionActions.closeCodebook),
         persistVarFragmentShadowVoid,
         setVarFragmentOrderAndPersistVoid,
-        promptLoadCodebook: loadActions.promptLoadCodebook,
-        promptSaveDDIXml: saveActions.promptSaveDDIXml,
-        promptSaveAsDDIXml: saveActions.promptSaveAsDDIXml,
+        promptLoadCodebook: () => exclusive(loadActions.promptLoadCodebook),
+        promptSaveDDIXml: () => exclusive(saveActions.promptSaveDDIXml),
+        promptSaveAsDDIXml: () => exclusive(saveActions.promptSaveAsDDIXml),
         promptExportPdf: deps.promptExportPdf,
         // backward-compatible alias (to be removed)
-        promptExportDDIXml: saveActions.promptSaveAsDDIXml,
+        promptExportDDIXml: () => exclusive(saveActions.promptSaveAsDDIXml),
     };
 };

@@ -42,3 +42,14 @@ test('shutdown rejects old replies and queued commands', async () => {
     assert.equal((await second).ok, false);
     assert.equal(starts, 1);
 });
+
+test('WebR exports an absent dataset as an empty stream without reading a nonexistent file', async t => {
+    const backend = createWebRBackend();
+    t.after(() => backend.shutdown());
+    backend.ensureReady = async () => 'ready';
+    backend.webR = { evalRString: async () => '{"ok":true,"result":{"written":false,"bytes":0}}',
+        FS: { readFile: () => assert.fail('absent dataset has no output file'), unlink: async () => {} }, close() {} };
+    const result = await backend.getEmbeddedDataset();
+    assert.equal(result.ok, true);
+    assert.deepEqual(await result.stream.getReader().read(), { done: true, value: undefined });
+});

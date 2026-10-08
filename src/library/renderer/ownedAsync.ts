@@ -2,6 +2,17 @@
 
 import type { LifecycleOwner } from './lifecycleOwners';
 
+const pendingMutations = new Set<Promise<OwnedMutationResult<unknown>>>();
+
+export const waitForPendingRendererMutations = async (): Promise<void> => {
+  while (pendingMutations.size) {
+    const outcomes = await Promise.all([...pendingMutations]);
+    if (outcomes.some(outcome => outcome.status !== 'committed')) {
+      throw new Error('renderer-edit-flush-failed');
+    }
+  }
+};
+
 export type OwnedTaskResult<T> =
   | { status: 'completed'; value: T }
   | { status: 'failed'; error: unknown }
@@ -38,7 +49,7 @@ export type OwnedMutationOptions<T> = {
   fail?: (error: unknown) => void;
 };
 
-export const runOwnedMutation = async <T>(
+const executeOwnedMutation = async <T>(
   owner: LifecycleOwner,
   options: OwnedMutationOptions<T>,
 ): Promise<OwnedMutationResult<T>> => {
@@ -53,4 +64,14 @@ export const runOwnedMutation = async <T>(
   }
   options.commit(task.value);
   return { status: 'committed', value: task.value };
+};
+
+export const runOwnedMutation = <T>(
+  owner: LifecycleOwner,
+  options: OwnedMutationOptions<T>,
+): Promise<OwnedMutationResult<T>> => {
+  const result = executeOwnedMutation(owner, options);
+  pendingMutations.add(result);
+  void result.then(() => pendingMutations.delete(result), () => pendingMutations.delete(result));
+  return result;
 };

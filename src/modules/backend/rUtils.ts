@@ -1,6 +1,16 @@
 /** Escapes R string literals and decodes the worker's JSON command envelope. */
 
-import type { BackendRunResult } from './types';
+import type { BackendRunOptions, BackendRunResult } from './types';
+
+export const buildRunCommandCall = (command: string, options?: BackendRunOptions): string => (
+    `run_cmd(${JSON.stringify(command)}, return = ${options?.returnValue === false ? 'FALSE' : 'TRUE'})`
+);
+
+export const buildMetadataCommandCall = (request: unknown, options?: BackendRunOptions): string => {
+    const encoded = JSON.stringify(request);
+    if (encoded === undefined) throw new Error('Metadata command is not JSON serializable');
+    return `run_metadata_command(${JSON.stringify(encoded)}, return = ${options?.returnValue === false ? 'FALSE' : 'TRUE'})`;
+};
 
 export const escapeForR = (text: string): string => {
     return text
@@ -15,8 +25,9 @@ export const escapeForR = (text: string): string => {
 
 export const parseRunResult = (raw: string): BackendRunResult => {
     try {
-        const obj = JSON.parse(raw || '{}') as any;
-        if (!obj || typeof obj !== 'object') {
+        const obj = JSON.parse(raw || '{}') as Record<string, unknown> | null;
+        if (!obj || typeof obj !== 'object' || Array.isArray(obj)
+            || !Object.hasOwn(obj, 'ok') || typeof obj.ok !== 'boolean') {
             return { ok: false, error: 'Invalid backend response' };
         }
         if (obj.ok === false) {
