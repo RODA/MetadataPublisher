@@ -1,4 +1,4 @@
-/* eslint-env serviceworker */
+/* global self, caches */
 'use strict';
 
 const buildId = 'METADATA_PUBLISHER_BUILD_ID';

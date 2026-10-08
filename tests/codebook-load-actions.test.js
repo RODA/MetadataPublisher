@@ -187,13 +187,24 @@ test('a failed retry after runtime restart still restores the unsaved checkpoint
     const { actions } = makeActions({
         backend: {}, dropTempDir: '/outside', getUserDataDir: () => tmp,
         captureDatasetCheckpoint: async () => { const saved = dataset; return { restore: async () => { dataset = saved; } }; },
-        loadCodebookResult: async () => { attempts++; dataset = 'replacement'; return { ok: false, reason: 'xml-load-failed', error: 'bad input' }; },
+        loadCodebookResult: async () => { attempts++; dataset = 'replacement'; return { ok: false, reason: 'xml-load-failed', error: 'session terminated' }; },
         reconnectBackend: async () => { dataset = ''; return true; },
     });
     try {
         assert.equal((await actions.loadCodebookFile(source)).ok, false);
         assert.equal(attempts, 2); assert.equal(dataset, 'unsaved cells');
     } finally { await fs.promises.rm(tmp, { recursive: true, force: true }); }
+});
+
+test('deterministic corrupt-data failures do not restart or retry the runtime', async () => {
+    const tmp=await makeTempDir();const source=path.join(tmp,'bad.xml');await fs.promises.writeFile(source,'<codeBook/>');
+    let attempts=0;let restores=0;
+    const {actions}=makeActions({backend:{},dropTempDir:'/outside',getUserDataDir:()=>tmp,
+        captureDatasetCheckpoint:async()=>({restore:async()=>{restores++;}}),
+        loadCodebookResult:async()=>{attempts++;return {ok:false,reason:'xml-load-failed',error:'invalid compressed data'};},
+        reconnectBackend:async()=>assert.fail('invalid data is not a transport failure')});
+    try {assert.equal((await actions.loadCodebookFile(source)).ok,false);assert.equal(attempts,1);assert.equal(restores,1);}
+    finally{await fs.promises.rm(tmp,{recursive:true,force:true});}
 });
 
 test('failed checkpoint does not attempt loading, abort indexing, or publish a document', async () => {

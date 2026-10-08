@@ -14,6 +14,9 @@ import type {
     BackendRunResult,
 } from './types';
 import { buildMetadataCommandCall, buildRunCommandCall, parseRunResult } from './rUtils';
+import { createBrowserCheckpointStorage } from '../storage/checkpointStorage';
+const runtimeRequirements: { DDIwR: { minimumVersion: string; exports: string[] } } =
+    require('../../../runtime-package-requirements.json');
 
 const logger = createLogger('backend:webr');
 const packageLibraryMountpoint = '/.dialogr-library';
@@ -28,6 +31,7 @@ export type WebRBackendOptions = {
 };
 
 class WebRBackend implements Backend {
+    public readonly checkpointStorage = createBrowserCheckpointStorage();
     public readonly mode = 'web';
     public readonly capabilities = {
         supportsHostMounts: false,
@@ -40,6 +44,7 @@ class WebRBackend implements Backend {
     private initPromise: Promise<BackendInitStatus> | null = null;
     private commandTail: Promise<void> = Promise.resolve();
     private generation = 0;
+    private initializationTail: Promise<void> = Promise.resolve();
     private packageLibraryPreparation: Promise<PreparedWebRPackageLibrary> | null = null;
 
     constructor(private options: WebRBackendOptions = {}) {}
@@ -52,7 +57,10 @@ class WebRBackend implements Backend {
             return this.initPromise;
         }
 
-        this.initPromise = this.initWebR();
+        const generation = this.generation;
+        this.initPromise = this.initializationTail.then(() => generation === this.generation
+            ? this.initWebR(generation) : 'refused');
+        this.initializationTail = this.initPromise.then(() => {}, () => {});
         return this.initPromise;
     }
 
@@ -87,12 +95,12 @@ class WebRBackend implements Backend {
         return this.enqueue(() => this.runMetadataSerial(request, opts));
     }
 
-    private enqueue(task: () => Promise<BackendRunResult>): Promise<BackendRunResult> {
+    private enqueue<T extends { ok: boolean }>(task: () => Promise<T>): Promise<T | { ok: false; error: string }> {
         const generation = this.generation;
         const result = this.commandTail.then(async () => {
-            if (generation !== this.generation) return { ok: false, error: 'R session changed' };
+            if (generation !== this.generation) return { ok: false as const, error: 'R session changed' };
             const answer = await task();
-            return generation === this.generation ? answer : { ok: false, error: 'R session changed' };
+            return generation === this.generation ? answer : { ok: false as const, error: 'R session changed' };
         });
         this.commandTail = result.then(() => {}, () => {});
         return result;
@@ -119,17 +127,23 @@ class WebRBackend implements Backend {
     }
 
     async loadEmbeddedDataset(stream: ReadableStream<Uint8Array>): Promise<BackendRunResult> {
+        return this.enqueue(() => this.loadEmbeddedDatasetSerial(stream));
+    }
+
+    private async loadEmbeddedDatasetSerial(stream: ReadableStream<Uint8Array>): Promise<BackendRunResult> {
+        const generation = this.generation;
         const status = await this.ensureReady();
-        if (status !== 'ready' || !this.webR) {
+        if (status !== 'ready' || !this.webR || generation !== this.generation) {
             return { ok: false, error: 'WebR backend is not ready' };
         }
 
         const tempFilePath = '/tmp/dataset_load.bin';
+        const runtime = this.webR;
         try {
-            const data = await this.readAllBytes(stream);
-            await this.webR.FS.writeFile(tempFilePath, data);
+            await this.writeBinaryStream(runtime, generation, stream, tempFilePath);
+            if (generation !== this.generation) return { ok: false, error: 'R session changed' };
 
-            const result = await this.runMetadataCommand({
+            const result = await this.runMetadataSerial({
                 kind: 'load-embedded-dataset-binary-file',
                 filePath: tempFilePath,
             }, { returnValue: true });
@@ -142,20 +156,26 @@ class WebRBackend implements Backend {
             };
         } finally {
             try {
-                await this.webR.FS.unlink(tempFilePath);
+                await runtime.FS.unlink(tempFilePath);
             } catch {}
         }
     }
 
     async getEmbeddedDataset(): Promise<BackendBinaryResult> {
+        return this.enqueue(() => this.getEmbeddedDatasetSerial());
+    }
+
+    private async getEmbeddedDatasetSerial(): Promise<BackendBinaryResult> {
+        const generation = this.generation;
         const status = await this.ensureReady();
-        if (status !== 'ready' || !this.webR) {
+        if (status !== 'ready' || !this.webR || generation !== this.generation) {
             return { ok: false, error: 'WebR backend is not ready' };
         }
 
         const tempFilePath = '/tmp/dataset_export.bin';
+        const runtime = this.webR;
         try {
-            const result = await this.runMetadataCommand({
+            const result = await this.runMetadataSerial({
                 kind: 'write-embedded-dataset-binary-file',
                 filePath: tempFilePath,
             }, { returnValue: true });
@@ -172,7 +192,8 @@ class WebRBackend implements Backend {
                 }) };
             }
 
-            const data = await this.webR.FS.readFile(tempFilePath);
+            if (generation !== this.generation) return { ok: false, error: 'R session changed' };
+            const data = new Uint8Array(await runtime.FS.readFile(tempFilePath));
             const stream = new ReadableStream<Uint8Array>({
                 start(controller) {
                     controller.enqueue(data);
@@ -188,7 +209,7 @@ class WebRBackend implements Backend {
             };
         } finally {
             try {
-                await this.webR.FS.unlink(tempFilePath);
+                await runtime.FS.unlink(tempFilePath);
             } catch {}
         }
     }
@@ -207,7 +228,7 @@ class WebRBackend implements Backend {
         this.initPromise = null;
     }
 
-    private async initWebR(): Promise<BackendInitStatus> {
+    private async initWebR(generation: number): Promise<BackendInitStatus> {
         try {
             logger.info('Initializing WebR...');
             this.updateStatus('Initializing Webassembly R...');
@@ -225,31 +246,44 @@ class WebRBackend implements Backend {
             packageLibrary.catch(() => {});
             helperScripts.catch(() => {});
 
-            this.webR = await this.createInitializedWebR(webrOpts);
+            const core = await this.createInitializedWebR(webrOpts);
+            if (generation !== this.generation) { core.close(); return 'refused'; }
+            this.webR = core;
 
             logger.info('WebR core ready. Loading package dependencies...');
             this.updateStatus('Loading package library...');
             await this.loadPackageDependencies(packageLibrary);
+            if (generation !== this.generation) return 'refused';
 
             logger.info('Packages loaded. Fetching R helper scripts...');
             this.updateStatus('Loading R scripts...');
 
             const scripts = await helperScripts;
+            if (generation !== this.generation) return 'refused';
             await this.sourceHelperScripts(scripts);
+            if (generation !== this.generation) return 'refused';
             if (!await this.hasMetadataCommandRunner()) {
                 logger.warn('Mounted WebR package library did not initialize MetadataPublisher helpers; retrying with WebR package installation.');
                 this.updateStatus('Installing package dependencies...');
                 try {
                     this.webR.close();
                 } catch {}
-                this.webR = await this.createInitializedWebR(webrOpts);
+                const replacement = await this.createInitializedWebR(webrOpts);
+                if (generation !== this.generation) { replacement.close(); return 'refused'; }
+                this.webR = replacement;
                 await this.webR.installPackages(requiredPackages);
+                if (generation !== this.generation) return 'refused';
                 await this.sourceHelperScripts(scripts);
                 if (!await this.hasMetadataCommandRunner()) {
                     throw new Error('MetadataPublisher R helpers did not initialize.');
                 }
             }
 
+            if (generation !== this.generation) return 'refused';
+            const contract = runtimeRequirements.DDIwR;
+            await this.webR.evalRVoid(`stopifnot(packageVersion("DDIwR") >= ${JSON.stringify(contract.minimumVersion)},
+                all(c(${contract.exports.map(name => JSON.stringify(name)).join(',')}) %in% getNamespaceExports("DDIwR")))`);
+            if (generation !== this.generation) return 'refused';
             logger.info('WebR backend successfully initialized.');
             this.updateStatus('Ready');
             this.initialized = true;
@@ -257,7 +291,7 @@ class WebRBackend implements Backend {
         } catch (error) {
             logger.error('WebR backend failed to initialize', { error });
             this.updateStatus('Initialization failed');
-            this.shutdown();
+            if (generation === this.generation) this.shutdown();
             return 'refused';
         }
     }
@@ -404,30 +438,24 @@ class WebRBackend implements Backend {
         return response.text();
     }
 
-    private async readAllBytes(stream: ReadableStream<Uint8Array>): Promise<Uint8Array> {
+    private async writeBinaryStream(runtime: WebR, generation: number,
+        stream: ReadableStream<Uint8Array>, target: string): Promise<void> {
         const reader = stream.getReader();
-        const chunks: Uint8Array[] = [];
-        let totalLength = 0;
+        let completed = false;
         try {
+            await runtime.FS.writeFile(target, new Uint8Array(), 'w');
             while (true) {
+                if (generation !== this.generation) throw new Error('R session changed');
                 const { done, value } = await reader.read();
                 if (done) break;
-                if (value) {
-                    chunks.push(value);
-                    totalLength += value.length;
-                }
+                if (generation !== this.generation) throw new Error('R session changed');
+                if (value?.length) await runtime.FS.writeFile(target, value.slice(), 'a');
             }
+            completed = true;
         } finally {
+            if (!completed) { try { await reader.cancel(); } catch {} }
             reader.releaseLock();
         }
-
-        const result = new Uint8Array(totalLength);
-        let offset = 0;
-        for (const chunk of chunks) {
-            result.set(chunk, offset);
-            offset += chunk.length;
-        }
-        return result;
     }
 
     private updateStatus(status: string): void {

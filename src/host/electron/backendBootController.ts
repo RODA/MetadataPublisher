@@ -13,6 +13,7 @@ import * as cdbact from '../../modules/metadata/codebookActions';
 type SafeSend = (win: BrowserWindow | null, channel: string, ...args: any[]) => void;
 
 type BackendBootControllerOptions = {
+    recoverInterruptedDocument?: () => Promise<unknown>;
     getBackend: () => Backend;
     getMainWindow: () => BrowserWindow | null;
     safeSend: SafeSend;
@@ -88,6 +89,8 @@ export const createBackendBootController = (
             if (ready !== 'ready') {
                 throw new Error('Backend not ready');
             }
+
+            await options.recoverInterruptedDocument?.();
 
             broadcastDDIBundleParts();
         } catch (error) {

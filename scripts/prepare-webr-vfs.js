@@ -9,6 +9,8 @@ const os = require('os');
 const path = require('path');
 const { spawnSync } = require('child_process');
 const zlib = require('zlib');
+const requirements = require('../runtime-package-requirements.json');
+const { meetsMinimumVersion } = require('./verify-r-portable');
 
 const root = path.resolve(__dirname, '..');
 const DEFAULT_BASE_URL = 'https://github.com/RODA/MetadataPublisher/releases/download/web';
@@ -308,6 +310,9 @@ const validateVfsBundle = (directory) => {
     );
     if (!ddiwrVersion) {
         throw new Error('The DDIwR version could not be read from the WebR VFS.');
+    }
+    if (!meetsMinimumVersion(ddiwrVersion, requirements.DDIwR.minimumVersion)) {
+        throw new Error(`WebR VFS contains DDIwR ${ddiwrVersion}; requires >= ${requirements.DDIwR.minimumVersion}.`);
     }
 
     return {

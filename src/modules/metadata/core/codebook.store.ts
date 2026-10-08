@@ -4,6 +4,8 @@ import type { JsonValue } from '../dditree.types';
 import type { ElementIndex } from '../codebook.types';
 import type { VarXmlIndex } from '../fragments/varXmlIndex';
 import type { DdiLanguageProfile } from '../language/ddiLanguageProfile';
+import { createLogger } from '../../../library/logger';
+const logger = createLogger('metadata:store');
 
 export type CodebookImportSource = 'menu' | 'dragdrop' | 'unknown';
 
@@ -28,6 +30,7 @@ export type CodebookState = {
     loadedCodebook: JsonValue | null;
     monolang: boolean;
     loadedCodebookSourcePath: string | null;
+    loadedCodebookRecoveryPath: string | null;
     loadedCodebookExportHintPath: string | null;
     loadedCodebookSavePath: string | null;
     loadedCodebookImportSource: CodebookImportSource;
@@ -58,6 +61,7 @@ const createInitialState = function(): CodebookState {
         loadedCodebook: null,
         monolang: false,
         loadedCodebookSourcePath: null,
+        loadedCodebookRecoveryPath: null,
         loadedCodebookExportHintPath: null,
         loadedCodebookSavePath: null,
         loadedCodebookImportSource: 'unknown',
@@ -80,6 +84,8 @@ const createInitialState = function(): CodebookState {
 export class CodebookStore {
     private state = createInitialState();
     private listeners = new Set<CodebookStateListener>();
+    private batchDepth = 0;
+    private commitEffects: Array<() => void> = [];
 
     getState(): Readonly<CodebookState> {
         return this.state;
@@ -87,7 +93,45 @@ export class CodebookStore {
 
     update(patch: Partial<CodebookState>): void {
         this.state = Object.assign({}, this.state, patch);
-        this.notify();
+        if (!this.batchDepth) this.notify();
+    }
+
+    batch(operation: () => void): void {
+        this.prepareBatch(operation)();
+    }
+
+    afterCommit(effect: () => void): void {
+        if (this.batchDepth) this.commitEffects.push(effect);
+        else effect();
+    }
+
+    // Validate every setter before cancelling resources belonging to the old
+    // session. Keep staged fields invisible while an asynchronous drain runs.
+    prepareBatch(operation: () => void): () => void {
+        if (this.batchDepth) throw new Error('Nested codebook preparation is unsupported');
+        const previous = this.state;
+        const previousEffects = this.commitEffects;
+        this.commitEffects = [];
+        this.batchDepth++;
+        try {
+            operation();
+            const prepared = this.state;
+            const effects = this.commitEffects;
+            let committed = false;
+            return () => {
+                if (committed) return;
+                committed = true;
+                this.state = prepared;
+                for (const effect of effects) {
+                    try { effect(); } catch (error) { logger.error('codebook commit effect failed', { error }); }
+                }
+                if (prepared !== previous) this.notify();
+            };
+        } finally {
+            this.batchDepth--;
+            this.state = previous;
+            this.commitEffects = previousEffects;
+        }
     }
 
     reset(): void {
@@ -120,7 +164,8 @@ export class CodebookStore {
 
     private notify(): void {
         this.listeners.forEach((listener) => {
-            listener(this.state);
+            try { listener(this.state); }
+            catch (error) { logger.error('codebook state observer failed', { error }); }
         });
     }
 }

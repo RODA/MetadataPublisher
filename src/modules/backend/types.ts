@@ -1,4 +1,5 @@
 /** Host-neutral backend capabilities shared by native R and browser implementations. */
+import type { CheckpointStorage } from '../storage/checkpointStorage';
 
 export type BackendMode = 'nativer' | 'web';
 export type BackendInitStatus = 'ready' | 'refused';
@@ -25,6 +26,7 @@ export type BackendBinaryResult =
     | { ok: false; error: string };
 
 export interface Backend {
+    checkpointStorage?: CheckpointStorage;
     mode: BackendMode;
     capabilities: BackendCapabilities;
     ensureReady(): Promise<BackendInitStatus>;

@@ -40,7 +40,7 @@ jobs:
       - name: Setup Node
         uses: actions/setup-node@v5
         with:
-          node-version: 20
+          node-version: 24
 
       - name: Install dependencies
         run: npm install
@@ -48,14 +48,22 @@ jobs:
       - name: Prepare bundled R runtime
         run: npm run prepare:r-portable
 
-      - name: Build TypeScript output
-        run: npm run build
+      - name: Run shared regressions and bundled R checks
+        run: npm run verify:regressions
+
+      - name: Verify native application workflows
+        run: npm run smoke:runtime-parity -- --native-only
 
       - name: Build Electron app (Windows Intel)
         run: npx electron-builder --win nsis portable --x64 --publish never
 
       - name: Smoke packaged app security
         run: npm run smoke:packaged-security
+
+      - name: Verify packaged application workflows
+        env:
+          MP_PARITY_ELECTRON_PATH: ${{ github.workspace }}/build/output/win-unpacked/MetadataPublisher.exe
+        run: npm run smoke:runtime-parity -- --native-only
 
       - name: Rename Windows artifacts
         run: npm run rename:win

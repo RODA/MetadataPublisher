@@ -118,3 +118,9 @@ test('rejects metadata whose final boundary does not match the VFS size', () => 
         fs.rmSync(directory, { recursive: true, force: true });
     }
 });
+
+test('WebR staging rejects the same outdated package contract as native R',()=>{
+    const directory=fs.mkdtempSync(path.join(os.tmpdir(),'mp-old-webr-'));
+    try {makeFixture(directory,'0.21');assert.throws(()=>validateVfsBundle(directory),/requires >= 0.22/);}
+    finally {fs.rmSync(directory,{recursive:true,force:true});}
+});

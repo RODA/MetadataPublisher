@@ -51,3 +51,15 @@ test('unsaved changes preserve the document when the user cancels', async () => 
 
     assert.equal(confirmed, false);
 });
+
+test('Save-before-replace uses its accepted action callback while other actions remain locked', async () => {
+    const {createUnsavedChangesPrompt}=require('../dist/host/electron/unsavedChangesPrompt');
+    const {runDocumentAction}=require('../dist/modules/metadata/runtime/documentOperations');
+    let dirty=true;let saved=false;
+    const confirm=createUnsavedChangesPrompt({
+        dialog:{showMessageBoxSync:()=>0},getMainWindow:()=>null,hasUnsavedChanges:()=>dirty,
+        save:()=>runDocumentAction(async()=>{throw new Error('independent save cannot enter replacement');}),t:key=>key,
+    });
+    assert.equal(await runDocumentAction(()=>confirm(async()=>{saved=true;dirty=false;return true;})),true);
+    assert.equal(saved,true);
+});

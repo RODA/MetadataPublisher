@@ -13,21 +13,17 @@ import type {
     StoredReadableFile,
     StoredTextFile,
 } from './fileStorage.types';
+import { writeBrowserFile, type BrowserWritableFile } from './browserFileWriter';
 
 type FilePickerAccept = {
     description?: string;
     accept?: Record<string, string[]>;
 };
 
-type WritableFileStreamLike = {
-    write(data: BlobPart): Promise<void>;
-    close(): Promise<void>;
-};
-
 type FileSystemFileHandleLike = {
     name?: string;
     getFile(): Promise<File>;
-    createWritable(): Promise<WritableFileStreamLike>;
+    createWritable(): Promise<BrowserWritableFile>;
 };
 
 type BrowserDocumentLike = {
@@ -196,12 +192,6 @@ const getWritableHandle = async (
     }
 };
 
-const closeQuietly = async (writable: WritableFileStreamLike): Promise<void> => {
-    try {
-        await writable.close();
-    } catch {}
-};
-
 export const createBrowserFileStorage = (deps: BrowserFileStorageDeps = defaultDeps()): FileStorage => {
     return {
         kind: 'browser',
@@ -239,27 +229,14 @@ export const createBrowserFileStorage = (deps: BrowserFileStorageDeps = defaultD
             const picked = await getWritableHandle(deps, opts);
             if (!picked.ok) return picked;
 
-            let writable: WritableFileStreamLike | null = null;
-            const reader = opts.stream.getReader();
             try {
-                writable = await picked.handle.createWritable();
-                while (true) {
-                    const next = await reader.read();
-                    if (next.done) break;
-                    await writable.write(next.value);
-                }
-                await writable.close();
+                await writeBrowserFile(picked.handle, opts.stream);
                 return {
                     ok: true,
                     handle: picked.handle,
                 };
             } catch (error) {
-                if (writable) {
-                    await closeQuietly(writable);
-                }
                 return toErrorResult(error);
-            } finally {
-                reader.releaseLock();
             }
         },
 
@@ -273,11 +250,9 @@ export const createBrowserFileStorage = (deps: BrowserFileStorageDeps = defaultD
                     return saveViaAnchorDownload(deps, opts);
                 }
 
-                const writable = await picked.handle.createWritable();
-                await writable.write(new Blob([opts.text], {
+                await writeBrowserFile(picked.handle, new Blob([opts.text], {
                     type: opts.mimeType || 'text/plain;charset=utf-8',
-                }));
-                await writable.close();
+                }).stream());
 
                 return {
                     ok: true,

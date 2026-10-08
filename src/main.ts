@@ -31,6 +31,7 @@ import { createElectronUpdateService } from './host/electron/updater/electronUpd
 import * as hostDialogs from './host/electron/codebookFileDialogs';
 import { createUnsavedChangesPrompt } from './host/electron/unsavedChangesPrompt';
 import { createCodebookPdfActions } from './modules/metadata/actions/codebookPdfActions';
+import { createNativeDocumentRecoveryStorage } from './host/electron/documentRecoveryStorage';
 
 app.setName('MetadataPublisher');
 
@@ -113,6 +114,7 @@ const rebuildApplicationMenu = () => {
 };
 
 const backendBoot = createBackendBootController({
+    recoverInterruptedDocument: () => codebookActions.recoverInterruptedDocument(),
     getBackend,
     getMainWindow: () => (mainWindow && !mainWindow.isDestroyed() ? mainWindow : null),
     safeSend,
@@ -143,12 +145,15 @@ const updateService = createElectronUpdateService({
 });
 
 const pdfActions = createCodebookPdfActions({
+    ensureXmlIndexReady: cdbact.ensureVarXmlIndexReady,
     getWindow: () => (mainWindow && !mainWindow.isDestroyed() ? mainWindow : null),
     getBackend,
     getVariableMetadataBatch: cdbact.getVariableMetadataBatch,
 });
 
+const documentRecoveryStorage = createNativeDocumentRecoveryStorage(() => app.getPath('userData'));
 const codebookActions = cdbact.createCodebookActions({
+    getDocumentRecoveryStorage: () => documentRecoveryStorage,
     getMainWindow: () => (mainWindow && !mainWindow.isDestroyed() ? mainWindow : null),
     dropTempDir: DROP_TEMP_DIR,
     confirmDiscardUnsavedChanges,
@@ -168,7 +173,7 @@ function createMainWindow() {
         markBackendReady: () => {
             if (!packagedSecuritySmokeOutput) {
                 backendBoot.markMainWindowReady();
-                updateService.checkForUpdates();
+                if (app.isPackaged) updateService.checkForUpdates();
             }
         },
     });

@@ -10,6 +10,7 @@ const seed = () => {
     codebookStore.update({
         loadedCodebook: { name: 'codeBook', children: [{ name: 'labl', value: 'Keep me' }] },
         loadedCodebookSourcePath: '/old/source.xml',
+        loadedCodebookRecoveryPath: '/old/saved-snapshot.xml',
         loadedCodebookExportHintPath: '/old/hint.xml',
         loadedCodebookSavePath: '/old/save.xml',
         loadedCodebookImportSource: 'dragdrop',
@@ -58,7 +59,7 @@ for (const action of ['newCodebook', 'closeCodebook']) {
         assert.deepEqual(calls, ['flush', 'confirm', 'clear']);
         const state = codebookStore.getState();
         assert.deepEqual(state.loadedCodebook, action === 'newCodebook' ? { name: 'codeBook', children: [] } : null);
-        for (const key of ['loadedCodebookSourcePath', 'loadedCodebookExportHintPath', 'loadedCodebookSavePath',
+        for (const key of ['loadedCodebookSourcePath', 'loadedCodebookRecoveryPath', 'loadedCodebookExportHintPath', 'loadedCodebookSavePath',
             'varXmlIndex', 'shadowXmlPath', 'varFragmentStoreDir', 'languageProfile', 'selectedDocumentLanguage']) {
             assert.equal(state[key], null, key);
         }
@@ -102,3 +103,18 @@ for (const action of ['newCodebook', 'closeCodebook']) {
         });
     }
 }
+
+test('a late reset failure restores backend bytes and leaves the old document published',async()=>{
+    const {preserveDataset}=require('../dist/modules/metadata/runtime/datasetCheckpoint');
+    const before=seed();let bytes=Uint8Array.of(42,7);let origin='foreign';
+    const backend={runMetadataCommand:async request=>request.kind==='get-dataset-origin'?{ok:true,result:origin}:(origin=request.origin,{ok:true}),
+        getEmbeddedDataset:async()=>({ok:true,stream:new Blob([bytes]).stream()}),
+        loadEmbeddedDataset:async stream=>{bytes=new Uint8Array(await new Response(stream).arrayBuffer());return {ok:true};}};
+    const {actions}=makeActions({
+        withBackendRollback:operation=>preserveDataset(backend,operation),
+        clearBackendDataset:async()=>{bytes=new Uint8Array();},
+        abortBackgroundIndex:async()=>{throw new Error('late abort failure');},
+    });
+    await assert.rejects(actions.newCodebook(),/late abort failure/);
+    assert.deepEqual(bytes,Uint8Array.of(42,7));assert.equal(origin,'foreign');assert.equal(codebookStore.getState(),before);
+});

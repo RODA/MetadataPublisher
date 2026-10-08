@@ -14,7 +14,7 @@ const makeBackend = (value = Uint8Array.from([1, 2, 3])) => {
     const backend = {
         ensureReady: async () => 'ready',
         run: async cmd => { if (cmd === 'get_dataset_origin()') return { ok: true, result: state.origin }; state.reads++; return { ok: true, result: [...state.value] }; },
-        runMetadataCommand: async request => { state.origin = request.origin; return { ok: true }; },
+        runMetadataCommand: async request => {if(request.kind==='get-dataset-origin')return {ok:true,result:state.origin};state.origin=request.origin;return {ok:true};},
         getEmbeddedDataset: async () => ({ ok: true, stream: bytes(state.value) }),
         loadEmbeddedDataset: async stream => {
             state.loads++;
@@ -82,4 +82,11 @@ test('inner R restoration failure is not mistaken for transport success', async 
     const checkpoint = await captureDatasetCheckpoint(backend);
     backend.loadEmbeddedDataset = async () => ({ ok: true, result: { ok: false } });
     await assert.rejects(checkpoint.restore(), /checkpoint command failed/);
+});
+
+
+test('checkpoints use typed commands when arbitrary R evaluation is unavailable',async()=>{
+    const {backend,state}=makeBackend();backend.run=async()=>assert.fail('HTTP backends reject arbitrary R');
+    const snapshot=await captureDatasetCheckpoint(backend);state.value=Uint8Array.from([99]);state.origin='xml';
+    await snapshot.restore();assert.deepEqual([...state.value],[1,2,3]);assert.equal(state.origin,'foreign');
 });

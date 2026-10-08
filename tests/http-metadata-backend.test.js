@@ -29,3 +29,18 @@ test('HTTP metadata backend uses the typed service protocol and CSRF token', asy
         globalThis.fetch = originalFetch;
     }
 });
+
+test('HTTP metadata and binary loaders use the shared strict response envelope',async t=>{
+    const original=globalThis.fetch;t.after(()=>{globalThis.fetch=original;});
+    let payload={};
+    globalThis.fetch=async url=>String(url).endsWith('/status')?Response.json({status:'ready',csrfToken:'test'}):Response.json(payload);
+    const backend=createHttpMetadataBackend('https://catalog.example/api');
+    for(const invalid of [{},[],{ok:'true'},{result:42}]) {
+        payload=invalid;
+        assert.equal((await backend.runMetadataCommand({kind:'variable-names'})).ok,false);
+        assert.equal((await backend.loadEmbeddedDataset(new Blob([]).stream())).ok,false);
+    }
+    payload={ok:false,error:'corrupt dataset'};
+    assert.deepEqual(await backend.loadEmbeddedDataset(new Blob([]).stream()),payload);
+    payload={ok:true,result:null};assert.deepEqual(await backend.runMetadataCommand({kind:'variable-names'}),payload);
+});

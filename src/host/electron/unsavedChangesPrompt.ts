@@ -12,9 +12,9 @@ type UnsavedChangesPromptOptions = {
 };
 
 export const createUnsavedChangesPrompt = (options: UnsavedChangesPromptOptions) => {
-    return async (): Promise<boolean> => confirmUnsavedChanges({
+    return async (saveWithinAction?: () => Promise<boolean>): Promise<boolean> => confirmUnsavedChanges({
         hasUnsavedChanges: options.hasUnsavedChanges,
-        save: options.save,
+        save: saveWithinAction ?? options.save,
         choose: (): UnsavedChangesDecision => {
             const prompt: MessageBoxSyncOptions = {
                 type: 'warning',

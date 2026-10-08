@@ -10,7 +10,7 @@ import { getRendererDatasetSelectedVariable, getLastRendererDatasetSelectedVaria
 const dataEditorOwners = createLifecycleOwnerRegistry();
 let dataEditorArea: HTMLElement | null = null;
 
-let state = {
+const state = {
     rowStart: 1,
     colStart: 1,
     rowCount: 50,

@@ -7,6 +7,8 @@ import type {
     BackendRunOptions,
     BackendRunResult,
 } from './types';
+import { parseRunResult } from './rUtils';
+import { createBrowserCheckpointStorage } from '../storage/checkpointStorage';
 
 type StatusEnvelope = {
     status?: BackendInitStatus;
@@ -53,6 +55,7 @@ export const createHttpMetadataBackend = (apiBaseUrl: string): Backend => {
     };
 
     return {
+        checkpointStorage: createBrowserCheckpointStorage(),
         mode: 'web',
         capabilities: {
             supportsHostMounts: false,
@@ -78,7 +81,7 @@ export const createHttpMetadataBackend = (apiBaseUrl: string): Backend => {
                 }),
             });
             if (!response.ok) return { ok: false, error: await errorMessage(response) };
-            return await response.json() as BackendRunResult;
+            return parseRunResult(await response.text());
         },
         loadEmbeddedDataset: async (stream): Promise<BackendRunResult> => {
             const bytes = await new Response(stream).arrayBuffer();
@@ -88,7 +91,7 @@ export const createHttpMetadataBackend = (apiBaseUrl: string): Backend => {
                 body: bytes,
             });
             if (!response.ok) return { ok: false, error: await errorMessage(response) };
-            return await response.json() as BackendRunResult;
+            return parseRunResult(await response.text());
         },
         getEmbeddedDataset: async (): Promise<BackendBinaryResult> => {
             const response = await authenticatedFetch('/dataset', { method: 'GET' });

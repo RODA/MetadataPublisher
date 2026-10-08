@@ -30,6 +30,11 @@ export const setLoadedCodebookSourcePath = (path: string | null) => {
 
 export const getLoadedCodebookSourcePath = () => codebookStore.getState().loadedCodebookSourcePath;
 
+export const setLoadedCodebookRecoveryPath = (path: string | null) => {
+    codebookStore.update({ loadedCodebookRecoveryPath: path || null });
+};
+export const getLoadedCodebookRecoveryPath = () => codebookStore.getState().loadedCodebookRecoveryPath;
+
 export const setLoadedCodebookExportHintPath = (path: string | null) => {
     codebookStore.update({
         loadedCodebookExportHintPath: (typeof path === 'string' && path) ? path : null
@@ -69,7 +74,7 @@ export const clearVarXmlOverrides = () => {
 };
 
 export const clearVarXmlFragments = () => {
-    clearVariableLanguageProjections();
+    codebookStore.afterCommit(clearVariableLanguageProjections);
     codebookStore.update({
         varXmlFragments: new Map()
     });
@@ -147,11 +152,14 @@ export const getVarXmlFragment = (name: string) => {
 export const getAllVarXmlFragments = () => codebookStore.getState().varXmlFragments;
 
 export const setVarXmlIndex = (index: VarXmlIndex | null) => {
-    if (codebookStore.getState().varXmlIndex !== index) clearVariableLanguageProjections();
+    const previous = codebookStore.getState().varXmlIndex;
+    if (previous !== index) codebookStore.afterCommit(clearVariableLanguageProjections);
     // Stop any previous background reader.
-    try { codebookStore.getState().varXmlIndex?.stop(); } catch (error) {
-        logger.warn('failed to stop previous variable XML index', { error });
-    }
+    codebookStore.afterCommit(() => {
+        try { previous?.stop(); } catch (error) {
+            logger.warn('failed to stop previous variable XML index', { error });
+        }
+    });
     codebookStore.update({
         varXmlIndex: index
     });

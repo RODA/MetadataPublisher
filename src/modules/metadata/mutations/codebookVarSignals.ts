@@ -54,11 +54,13 @@ export const deriveVarSignalsFromVarXmlJs = (
         const missing = String(catgry.attributes?.missing ?? '').trim().toUpperCase() === 'Y';
         categories.push({ value: rawVal, label: lab, missing });
     });
-    const missingValues = categories.filter((category) => category.missing).map((category) => category.value);
+    const invalrng = getFirstChildByName(root, 'invalrng');
+    const missingItems = (invalrng?.children ?? []).filter((node) => String(node?.name) === 'item')
+        .map((node) => String(node.attributes?.VALUE ?? '').trim()).filter(Boolean);
+    const missingValues = [...categories.filter((category) => category.missing).map((category) => category.value), ...missingItems];
     const missing_values = missingValues.length ? Array.from(new Set(missingValues)) : null;
 
     let missing_range: { min: string; max: string } | null = null;
-    const invalrng = getFirstChildByName(root, 'invalrng');
     const range = invalrng ? getFirstChildByName(invalrng, 'range') : null;
     if (range && range.attributes && typeof range.attributes === 'object') {
         let min = String(range.attributes.min ?? '').trim();

@@ -357,7 +357,16 @@ env$mp_set_dataset <- function(data = NULL) {
 }
 
 env$convert_dataset <- function(file_path) {
-    mp_set_dataset(DDIwR::convert(file_path))
+    data <- DDIwR::convert(file_path)
+    # Foreign files have no DDI identity. Assign it once at the import boundary
+    # so metadata sweeps, edits and the embedded Save payload share the same IDs.
+    for (name in names(data)) {
+        id <- attr(data[[name]], "ID", exact = TRUE)
+        if (is.null(id) || !length(id) || is.na(id[1]) || !nzchar(as.character(id[1]))) {
+            attr(data[[name]], "ID") <- DDIwR::generateID(1L)
+        }
+    }
+    mp_set_dataset(data)
     invisible(NULL)
 }
 
@@ -381,7 +390,8 @@ env$mp_get_metadata_projection <- function(var_names = NULL) {
     if (!exists("mp_metadata_sweep", envir = mp_env, inherits = FALSE)) {
         assign(
             "mp_metadata_sweep",
-            DDIwR::metadataSweepCapture(ds, revision = 1L),
+            DDIwR::metadataSweepCapture(as.data.frame(lapply(ds, mp_analysis_variable),
+                optional = TRUE, row.names = row.names(ds)), revision = 1L),
             envir = mp_env
         )
     }
@@ -407,6 +417,27 @@ env$mp_get_metadata_projection <- function(var_names = NULL) {
         result$projection$identity$position,
         function(position) attr(ds[[position]], "label", exact = TRUE)
     )
+    # Unlabelled missing codes are not emitted as catgry by DDIwR. Represent
+    # them as DDI invalrng/item values so XML refresh and reopen retain them.
+    for (i in seq_along(result$projection$xml)) {
+        position <- result$projection$identity$position[i]
+        missing_codes <- attr(ds[[position]], "na_values", exact = TRUE)
+        if (is.null(missing_codes) || !length(missing_codes)) next
+        document <- xml2::read_xml(result$projection$xml[[i]])
+        root <- xml2::xml_root(document)
+        represented <- xml2::xml_text(xml2::xml_find_all(root, "./catgry[@missing='Y']/catValu"))
+        represented <- c(represented, xml2::xml_attr(xml2::xml_find_all(root, "./invalrng/item"), "VALUE"))
+        remaining <- setdiff(as.character(missing_codes[!is.na(missing_codes)]), represented)
+        if (!length(remaining)) next
+        invalid <- xml2::xml_find_first(root, "./invalrng")
+        if (inherits(invalid, "xml_missing")) {
+            children <- xml2::xml_children(root)
+            after <- which(xml2::xml_name(children) %in% c("sumStat", "catgry", "varFormat"))[1]
+            invalid <- xml2::xml_add_child(root, "invalrng", .where = if (is.na(after)) Inf else after - 1L)
+        }
+        for (code in remaining) xml2::xml_add_child(invalid, "item", VALUE = code)
+        result$projection$xml[[i]] <- as.character(root)
+    }
     result
 }
 
@@ -558,7 +589,7 @@ env$get_variable_measure_map <- function() {
     }
 
     out <- lapply(names(dataset), function(nm) {
-        variable <- dataset[[nm]]
+        variable <- mp_analysis_variable(dataset[[nm]])
         ctype <- DDIwR::checkType(variable)
         tc <- admisc::tryCatchWEM(declared::measurement(variable), capture = TRUE)
         if (is.null(tc$error)) {
@@ -628,7 +659,7 @@ env$describe_variable <- function(name, wt = NULL) {
         }
 
         # Categories and missing values: catgry elements
-        catgry <- DDIwR::etChildren("catgry", from = v)
+        catgry <- DDIwR::getChildren("catgry", from = v)
         values <- character()
         labels <- character()
         na_values <- character()
@@ -696,10 +727,10 @@ env$describe_variable <- function(name, wt = NULL) {
     }
 
     if (!is.null(wt)) {
-        wt <- dataset[[wt]]
+        wt <- mp_analysis_variable(dataset[[wt]])
     }
 
-    variable <- dataset[[name]]
+    variable <- mp_analysis_variable(dataset[[name]])
 
     # "char" just character
     # "catchar": categorical with character codes
@@ -707,7 +738,10 @@ env$describe_variable <- function(name, wt = NULL) {
     # "numcat": numeric with few values, can be interpreted as categorical
     # "cat": pure categorical
     # "catnum": categorical with many numeric codes, can be interpreted as numeric
-    ctype <- DDIwR::checkType(variable)
+    ctype <- DDIwR::checkType(mp_plain_labelled_values(variable),
+        labels = attr(variable, "labels", exact = TRUE),
+        na_values = attr(variable, "na_values", exact = TRUE),
+        na_range = mp_valid_missing_range(variable))
 
     typesplit <- NULL
 
@@ -731,7 +765,7 @@ env$describe_variable <- function(name, wt = NULL) {
     result <- list(
         type = typesplit
         , na_values = declared::missing_values(variable)
-        , na_range = declared::missing_range(variable)
+        , na_range = mp_valid_missing_range(variable)
         , measurement = declared::measurement(variable)
         , numeric = admisc::possibleNumeric(variable)
         , possible_weight = FALSE
@@ -828,10 +862,10 @@ env$describe_variable_stats <- function(name, wt = NULL) {
         wt <- NULL
     }
     if (!is.null(wt)) {
-        wt <- dataset[[wt]]
+        wt <- mp_analysis_variable(dataset[[wt]])
     }
 
-    variable <- dataset[[name]]
+    variable <- mp_analysis_variable(dataset[[name]])
 
     ctype <- DDIwR::checkType(variable)
     typesplit <- NULL
@@ -954,6 +988,7 @@ env$update_variable_meta <- function(name, patch_json) {
     keep_meta <- function(x) {
         tc <- NULL
         list(
+            ID = attr(x, "ID", exact = TRUE),
             label = attr(x, "label", exact = TRUE),
             labels = attr(x, "labels", exact = TRUE),
             na_values = {
@@ -975,6 +1010,7 @@ env$update_variable_meta <- function(name, patch_json) {
     }
 
     restore_meta <- function(x, meta) {
+        if (!is.null(meta$ID)) attr(x, "ID") <- meta$ID
         if (!is.null(meta$label)) attr(x, "label") <- meta$label
         if (!is.null(meta$labels)) attr(x, "labels") <- meta$labels
         if (!is.null(meta$width)) attr(x, "width") <- meta$width
@@ -1265,6 +1301,7 @@ env$update_dataset_var_signals_batch <- function(batch_json) {
         if (is.null(signal) || !is.list(signal)) next
 
         variable <- ds[[nm]]
+        variable_id <- attr(variable, "ID", exact = TRUE)
 
         if (is.null(signal$label)) {
             attr(variable, "label") <- NULL
@@ -1298,7 +1335,8 @@ env$update_dataset_var_signals_batch <- function(batch_json) {
         if (is.null(mv) || length(mv) == 0) {
             mv <- NULL
         } else {
-            mv <- as.character(unlist(mv, use.names = FALSE))
+            mv <- unlist(mv, use.names = FALSE)
+            mv <- if (is.numeric(variable)) suppressWarnings(as.numeric(mv)) else as.character(mv)
         }
         tc_mv <- admisc::tryCatchWEM(declared::missing_values(variable) <- mv)
         if (!is.null(tc_mv$error)) {
@@ -1308,6 +1346,7 @@ env$update_dataset_var_signals_batch <- function(batch_json) {
         rng <- signal$missing_range
         if (!is.null(rng) && is.list(rng) && !is.null(rng$min) && !is.null(rng$max)) {
             rr <- c(min = as.character(rng$min)[1], max = as.character(rng$max)[1])
+            if (is.numeric(variable)) rr <- setNames(suppressWarnings(as.numeric(rr)), c("min", "max"))
             tc_r <- admisc::tryCatchWEM(declared::missing_range(variable) <- rr)
             if (!is.null(tc_r$error)) {
                 attr(variable, "na_range") <- rr
@@ -1339,6 +1378,7 @@ env$update_dataset_var_signals_batch <- function(batch_json) {
             if (!is.na(dn) && dn >= 0) attr(variable, "decimals") <- dn
         }
 
+        attr(variable, "ID") <- variable_id
         ds[[nm]] <- variable
         updated <- updated + 1L
     }
@@ -1501,6 +1541,27 @@ env$get_embedded_dataset_b64 <- function() {
     as.character(tc$value)[1]
 }
 
+env$mp_plain_labelled_values <- function(x) {
+    if (inherits(x, "declared") || inherits(x, "haven_labelled")) unclass(x) else x
+}
+
+env$mp_valid_missing_range <- function(x) {
+    value <- attr(x, "na_range", exact = TRUE)
+    if (is.null(value) || !is.numeric(value) || length(value) != 2L ||
+        anyNA(value) || value[1] > value[2]) return(NULL)
+    setNames(as.numeric(value), c("min", "max"))
+}
+
+# Analysis libraries dispatch differently on haven/vctrs and declared values.
+# Adapt a copy for analysis, preserving the stored vector and missing codes.
+env$mp_analysis_variable <- function(x) {
+    if (inherits(x, "haven_labelled")) {
+        class(x) <- c("declared", if (is.numeric(x)) "numeric" else "character")
+    }
+    if (inherits(x, "declared")) attr(x, "na_range") <- mp_valid_missing_range(x)
+    x
+}
+
 env$mp_get_dataset_content <- function(row_start, row_count, col_start, col_count) {
     if (!exists("dataset", envir = .GlobalEnv)) {
         return(list(
@@ -1553,14 +1614,19 @@ env$mp_get_dataset_content <- function(row_start, row_count, col_start, col_coun
     selected_rows <- if (actual_row_count > 0) row_names[row_start:row_end] else character(0)
 
     columns_meta <- list()
+    formatted_cols <- list()
     if (actual_col_count > 0) {
         columns_meta <- lapply(selected_cols, function(nm) {
             col_obj <- ds[[nm]]
-            ctype <- DDIwR::checkType(col_obj)
+            values <- mp_plain_labelled_values(col_obj)
+            ctype <- DDIwR::checkType(values,
+                labels = attr(col_obj, "labels", exact = TRUE),
+                na_values = attr(col_obj, "na_values", exact = TRUE),
+                na_range = mp_valid_missing_range(col_obj))
             dec <- attr(col_obj, "decimals", exact = TRUE)
             if (is.null(dec) || length(dec) == 0 || is.na(dec)) {
                 if (is.numeric(col_obj)) {
-                    non_na <- col_obj[!is.na(col_obj)]
+                    non_na <- values[!is.na(values)]
                     if (length(non_na) > 0 && any(abs(non_na - round(non_na)) > .Machine$double.eps^0.5, na.rm = TRUE)) {
                         dec <- 3L
                     } else {
@@ -1585,7 +1651,7 @@ env$mp_get_dataset_content <- function(row_start, row_count, col_start, col_coun
             nm <- selected_cols[col_idx]
             col_meta <- columns_meta[[col_idx]]
             col_obj <- ds[[nm]]
-            col_slice <- col_obj[row_start:row_end]
+            col_slice <- mp_plain_labelled_values(col_obj)[row_start:row_end]
 
             is_num <- is.numeric(col_obj)
             dec <- col_meta$decimals
@@ -1607,7 +1673,6 @@ env$mp_get_dataset_content <- function(row_start, row_count, col_start, col_coun
                     }
                 }
             }
-
             # Format raw values
             if (is.factor(col_slice)) {
                 raw_val <- as.character(as.integer(col_slice))
@@ -1631,14 +1696,18 @@ env$mp_get_dataset_content <- function(row_start, row_count, col_start, col_coun
                 disp_val[is_miss_vec] <- na_map[is_miss_vec]
             }
 
-            # Missing flag
-            is_missing_vec <- rep(FALSE, actual_row_count)
-            if (is_decl) {
-                empty_checked <- declared::is.empty(col_slice)
-                empty_checked[is.na(empty_checked)] <- FALSE
-                is_missing_vec <- empty_checked
-                is_na_val <- is.na(col_slice)
-                is_missing_vec[is_na_val] <- is_miss_vec[is_na_val]
+            # Missing codes belong to presentation, without dispatching labelled
+            # vector arithmetic or mutating the stored classes/attributes.
+            is_missing_vec <- is_miss_vec
+            if (is_decl || inherits(col_obj, "haven_labelled")) {
+                missing_values <- attr(col_obj, "na_values", exact = TRUE)
+                missing_values <- missing_values[!is.na(missing_values)]
+                is_missing_vec <- is_missing_vec | col_slice %in% missing_values
+                missing_range <- mp_valid_missing_range(col_obj)
+                if (!is.null(missing_range) && is.numeric(col_slice)) {
+                    in_range <- !is.na(col_slice) & col_slice >= missing_range[1] & col_slice <= missing_range[2]
+                    is_missing_vec <- is_missing_vec | in_range
+                }
             }
 
             list(
@@ -1682,6 +1751,7 @@ env$mp_update_dataset_cell <- function(row, column, value) {
 
     col_obj <- ds[[col_nm]]
     meta_attrs <- list(
+        ID = attr(col_obj, "ID", exact = TRUE),
         label = attr(col_obj, "label", exact = TRUE),
         labels = attr(col_obj, "labels", exact = TRUE),
         na_values = attr(col_obj, "na_values", exact = TRUE),
@@ -1815,6 +1885,7 @@ env$mp_insert_column <- function(column_name, position_override = "after", targe
     }
 
     new_col <- rep(NA_real_, nrow(ds))
+    attr(new_col, "ID") <- DDIwR::generateID(1L)
     attr(new_col, "label") <- paste("Variable", column_name)
     attr(new_col, "measurement") <- "nominal"
     attr(new_col, "decimals") <- 0L
@@ -2024,6 +2095,7 @@ env$run_metadata_command <- local({
         switch(
             kind,
             "load-ddi-bundle" = ddi_tree_elements(),
+            "get-dataset-origin" = get_dataset_origin(),
             "set-dataset-origin" = set_dataset_origin(scalar_string(request$origin)),
             "load-embedded-dataset-b64" = load_embedded_dataset_b64(scalar_string(request$payload)),
             "load-embedded-dataset-b64-file" = load_embedded_dataset_b64_file(scalar_string(request$filePath)),

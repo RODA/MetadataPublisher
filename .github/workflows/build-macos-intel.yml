@@ -40,7 +40,7 @@ jobs:
       - name: Setup Node
         uses: actions/setup-node@v5
         with:
-          node-version: 20
+          node-version: 24
 
       - name: Verify macOS signing secrets
         shell: bash
@@ -57,8 +57,11 @@ jobs:
       - name: Prepare bundled R runtime
         run: npm run prepare:r-portable
 
-      - name: Build TypeScript output
-        run: npm run build
+      - name: Run shared regressions and bundled R checks
+        run: npm run verify:regressions
+
+      - name: Verify native application workflows
+        run: npm run smoke:runtime-parity -- --native-only
 
       - name: Build Electron app (macOS Intel, signed)
         run: npx electron-builder --mac dmg zip --x64 --publish never -c.mac.forceCodeSigning=true
@@ -81,6 +84,11 @@ jobs:
 
       - name: Smoke packaged app security
         run: npm run smoke:packaged-security
+
+      - name: Verify packaged application workflows
+        env:
+          MP_PARITY_ELECTRON_PATH: ${{ github.workspace }}/build/output/mac/MetadataPublisher.app/Contents/MacOS/MetadataPublisher
+        run: npm run smoke:runtime-parity -- --native-only
 
       - name: Rename macOS artifacts
         run: npm run rename:mac

@@ -40,8 +40,8 @@ function run(cmd, args, opts = {}) {
 })();
 
 (async () => {
-  // Always compile TS first
-  await run.npm('build');
+  // Local packaging obeys the same regression contract as release workflows.
+  await run.npm('verify:regressions');
 
   if (isLinux) {
     // Use the Linux-specific builder to avoid mac config, then rename

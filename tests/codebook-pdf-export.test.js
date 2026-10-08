@@ -252,3 +252,27 @@ test('native File menu exposes the PDF codebook action', async () => {
     await exportItem.click();
     assert.equal(exported, true);
 });
+
+test('PDF waits for indexing, rejects overlapping edits/actions, and releases boundaries after failure',async()=>{
+    const {runDocumentAction,runRendererRequest}=require('../dist/modules/metadata/runtime/documentOperations');
+    for(const fail of [false,true]){
+        cdb.codebookStore.reset();cdb.setLoadedCodebook(minimalBook);
+        let release,entered;let exported=0;const errors=[];
+        const ready=new Promise(resolve=>entered=resolve);
+        const actions=createCodebookPdfActions({
+            getWindow:()=>({isDestroyed:()=>false,webContents:{send(){}}}),flushActiveRendererEdit:async()=>{},
+            promptPdfFrequencyTableStyle:async()=> 'r-like',promptSavePdfFile:async()=> '/virtual/book.pdf',
+            ensureXmlIndexReady:async()=>{entered();await new Promise(resolve=>release=resolve);if(fail)throw new Error('index failed');},
+            exportPdfDocument:async()=>{exported++;return {ok:true,model:{}};},showErrorBox:(_title,message)=>errors.push(message),
+        });
+        try{
+            const operation=runDocumentAction(actions.promptExportPdf);await ready;
+            assert.equal(exported,0);
+            await assert.rejects(runRendererRequest(()=>{}),/being prepared/);
+            await assert.rejects(runDocumentAction(async()=>{}),/current document action/);
+            release();assert.equal(await operation,!fail);assert.equal(exported,fail?0:1);
+            assert.equal(errors.length,fail?1:0);
+            await runRendererRequest(()=>{});await runDocumentAction(async()=>{});
+        }finally{release?.();cdb.codebookStore.reset();}
+    }
+});

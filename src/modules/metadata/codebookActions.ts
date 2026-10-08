@@ -1,6 +1,12 @@
 /** Compatibility facade that composes the focused codebook action modules. */
 
 import { getBackend } from '../backend';
+import * as fs from 'fs';
+import * as path from 'path';
+import { copyFileAtomic } from '../storage/atomicFileCopy';
+import type { DocumentRecoveryStorage } from '../storage/documentRecoveryStorage';
+import { writeStreamToPathAtomic } from '../storage/atomicStreamFile';
+import { makeShadowPathForSource } from './io/codebookPaths';
 import type { Backend } from '../backend';
 import { createLogger } from '../../library/logger';
 import { getExtension } from '../../library/sharedUtils';
@@ -9,6 +15,17 @@ import {
     getAllVarXmlOverrides,
     getDocumentLanguageState,
     getLoadedCodebookSourcePath,
+    getLoadedCodebookRecoveryPath,
+    getLoadedCodebook,
+    getLoadedCodebookSavePath,
+    getLoadedCodebookExportHintPath,
+    getLoadedCodebookImportSource,
+    isCodebookDirty,
+    setLoadedCodebookSavePath,
+    setLoadedCodebookExportHintPath,
+    setLoadedCodebookImportSource,
+    setCodebookDirty,
+    setLoadedCodebookRecoveryPath,
     getShadowXmlPath,
     getVarXmlIndex,
     getVarXmlOverride,
@@ -41,7 +58,9 @@ import { createShadowRebuildController } from './fragments/shadowXml';
 import { createBackgroundVarIndexController } from './fragments/backgroundVarIndex';
 import { primeVariableLanguageProjections } from './fragments/variableLanguageProjectionCache';
 import { runMetadataCommandOrThrowNoUi } from './runtime/rBackend';
-import { loadEmbeddedDatasetB64Command, loadEmbeddedDatasetB64Request } from './runtime/rCommands';
+import { loadEmbeddedDatasetB64Command, loadEmbeddedDatasetB64Request, setDatasetOriginCommand, setDatasetOriginRequest } from './runtime/rCommands';
+import { runDocumentAction } from './runtime/documentOperations';
+import { preserveDataset, captureDatasetCheckpoint } from './runtime/datasetCheckpoint';
 
 const timingLogger = createLogger('metadata:timing');
 const shadowLogger = createLogger('metadata:shadow-rebuild');
@@ -113,17 +132,20 @@ export const loadCodebookXmlStream = (
 };
 
 type CodebookActionsDeps = {
+    getDocumentRecoveryStorage?: () => DocumentRecoveryStorage | null;
+    completeExport?: () => Promise<void>;
+    resolveExportPath?: (path: string) => string;
     flushActiveRendererEdit?: typeof hostView.flushActiveRendererEdit;
     getMainWindow: () => hostView.CodebookHostWindow | null;
     dropTempDir: string;
-    confirmDiscardUnsavedChanges: () => Promise<boolean>;
+    confirmDiscardUnsavedChanges: (saveWithinAction?: () => Promise<boolean>) => Promise<boolean>;
     promptExportPdf?: () => Promise<boolean>;
 };
 
 export { persistVarFragmentAndOrder, persistVarFragmentShadowVoid, setVarFragmentOrderAndPersistVoid };
 
 const runtimeActions = createCodebookRuntimeActions({
-    getSourcePath: getLoadedCodebookSourcePath,
+    getSourcePath: () => getLoadedCodebookRecoveryPath() || getLoadedCodebookSourcePath(),
     loadCodebook,
 });
 
@@ -224,7 +246,45 @@ export const scheduleShadowRebuild = () => {
     return shadowRebuild.schedule();
 };
 
+export const ensureVarXmlIndexReady = async (): Promise<void> => {
+    if (getExtension(getLoadedCodebookSourcePath() || '') !== 'xml') return;
+    const result = await backgroundVarIndex.waitForIdle();
+    if (!result.ok) throw new Error(result.error);
+};
+
 export const createCodebookActions = (deps: CodebookActionsDeps) => {
+    let recoveringDocument = false;
+    let recoveryFailure: Error | null = null;
+    const prepareCheckpoint = async () => {
+        if (deps.getDocumentRecoveryStorage?.() && !recoveringDocument && getLoadedCodebook()) {
+            await ensureVarXmlIndexReady();
+        }
+    };
+    const captureCheckpoint: typeof captureDatasetCheckpoint = async backend => {
+        const checkpoint = await captureDatasetCheckpoint(backend);
+        const storage = deps.getDocumentRecoveryStorage?.();
+        if (!storage || recoveringDocument || !getLoadedCodebook()) return checkpoint;
+        try {
+            const origin = await backend.runMetadataCommand?.({ kind: 'get-dataset-origin' });
+            if (!origin?.ok || !['xml', 'foreign', 'unknown'].includes(String(origin.result))) {
+                throw new Error('The document recovery origin could not be captured.');
+            }
+            const xml = await exportDdiXmlStream(backend);
+            if (!xml.ok) throw new Error(xml.error);
+            await storage.capture(xml.stream, {
+                checkpointId: checkpoint.storageId ?? null,
+                savePath: getLoadedCodebookSavePath(),
+                exportHint: getLoadedCodebookExportHintPath(),
+                importSource: getLoadedCodebookImportSource(),
+                origin: origin.result as 'xml' | 'foreign' | 'unknown',
+                dirty: isCodebookDirty(),
+            });
+        } catch (error) { try { await checkpoint.dispose(); } catch {} throw error; }
+        return {
+            restore: checkpoint.restore,
+            dispose: async () => { await checkpoint.dispose(); await storage.clear(); },
+        };
+    };
     // Resolve the window at call time. Electron may have destroyed and
     // recreated it since this action collection was assembled.
     const getWindow = () => {
@@ -232,13 +292,18 @@ export const createCodebookActions = (deps: CodebookActionsDeps) => {
     };
 
     const sessionActions = createCodebookSessionActions({
+        prepareCheckpoint,
         getWindow,
         dropTempDir: deps.dropTempDir,
         abortBackgroundIndex: async () => {
             backgroundVarIndex.abort();
             await backgroundVarIndex.waitForIdle();
         },
-        confirmDiscardUnsavedChanges: deps.confirmDiscardUnsavedChanges,
+        pauseBackgroundIndex: backgroundVarIndex.pause,
+        withBackendRollback: operation => preserveDataset(getBackend(), operation, undefined, captureCheckpoint),
+        // Saving from this confirmation belongs to the accepted replacement;
+        // unrelated Save menu requests still pass through the action lock.
+        confirmDiscardUnsavedChanges: () => deps.confirmDiscardUnsavedChanges(saveActions.promptSaveDDIXml),
         flushActiveRendererEdit: deps.flushActiveRendererEdit,
         clearBackendDataset: async () => {
             await runMetadataCommandOrThrowNoUi(getBackend(),
@@ -248,17 +313,23 @@ export const createCodebookActions = (deps: CodebookActionsDeps) => {
     });
 
     const saveActions = createCodebookSaveActions({
-        getWindow,
-        exportDdiXmlToPath,
-        flushActiveRendererEdit: deps.flushActiveRendererEdit,
-        ensureXmlIndexReady: async () => {
-            if (getExtension(getLoadedCodebookSourcePath() || '') !== 'xml') return;
-            const result = await backgroundVarIndex.waitForIdle();
-            if (!result.ok) throw new Error(result.error);
+        recordExport: async requestedPath => {
+            const shadow = getShadowXmlPath() || makeShadowPathForSource(appEnvironment.getHostUserDataDir(), requestedPath);
+            const snapshot = `${shadow}.saved.xml`;
+            await fs.promises.mkdir(path.dirname(snapshot), { recursive: true });
+            await copyFileAtomic(deps.resolveExportPath?.(requestedPath) ?? requestedPath, snapshot, fs);
+            setLoadedCodebookRecoveryPath(snapshot);
         },
+        getWindow,
+        exportDdiXmlToPath: (backend, filePath) => exportDdiXmlToPath(backend, deps.resolveExportPath?.(filePath) ?? filePath),
+        completeExport: deps.completeExport,
+        flushActiveRendererEdit: deps.flushActiveRendererEdit,
+        ensureXmlIndexReady: ensureVarXmlIndexReady,
     });
 
     const loadActions = createCodebookLoadActions({
+        prepareCheckpoint,
+        captureDatasetCheckpoint: captureCheckpoint,
         getWindow,
         dropTempDir: deps.dropTempDir,
         loadCodebook,
@@ -276,14 +347,54 @@ export const createCodebookActions = (deps: CodebookActionsDeps) => {
         confirmDiscardUnsavedChanges: sessionActions.confirmReplaceCurrentDocument,
     });
 
-    let actionInFlight = false;
-    const exclusive = async <T>(action: () => Promise<T>): Promise<T> => {
-        if (actionInFlight) throw new Error('Wait for the current document action to finish.');
-        actionInFlight = true;
-        try { return await action(); } finally { actionInFlight = false; }
+    const exclusive = <T>(action: () => Promise<T>) => {
+        if (recoveryFailure) return Promise.reject(recoveryFailure);
+        return runDocumentAction(action);
     };
 
+    const recoverInterruptedDocument = () => runDocumentAction(async () => {
+        const storage = deps.getDocumentRecoveryStorage?.();
+        if (!storage) return false;
+        let saved;
+        try { saved = await storage.load(); }
+        catch (error) {
+            recoveryFailure = new Error(`The interrupted document must be recovered before replacement: ${error instanceof Error ? error.message : String(error)}`);
+            throw recoveryFailure;
+        }
+        if (!saved) return false;
+        const stage = makeShadowPathForSource(appEnvironment.getHostUserDataDir(), 'recovered-document.xml');
+        recoveringDocument = true;
+        try {
+            await fs.promises.mkdir(path.dirname(stage), { recursive: true });
+            await writeStreamToPathAtomic(saved.stream, stage, fs);
+            const loaded = await loadActions.loadCodebookFile(stage, saved.info.importSource, { showSourceName: false });
+            if (!loaded.ok) throw new Error(`Interrupted document recovery failed: ${loaded.error}`);
+            await ensureVarXmlIndexReady();
+            await runMetadataCommandOrThrowNoUi(getBackend(), setDatasetOriginRequest(saved.info.origin),
+                setDatasetOriginCommand(saved.info.origin), { returnValue: false });
+            setLoadedCodebookSavePath(saved.info.savePath);
+            setLoadedCodebookExportHintPath(saved.info.exportHint);
+            setLoadedCodebookImportSource(saved.info.importSource);
+            setCodebookDirty(saved.info.dirty);
+            sessionActions.broadcastMonolang();
+            sessionActions.broadcastDocumentLanguageState();
+            hostView.broadcastLoadedCodebook(getLoadedCodebook());
+            if (saved.info.checkpointId) await getBackend().checkpointStorage?.discard?.(saved.info.checkpointId);
+            await storage.clear();
+            recoveryFailure = null;
+            return true;
+        } catch (error) {
+            recoveryFailure = new Error(`The interrupted document must be recovered before replacement: ${error instanceof Error ? error.message : String(error)}`);
+            throw recoveryFailure;
+        } finally {
+            recoveringDocument = false;
+            try { await saved.stream.cancel(); } catch {}
+            try { await fs.promises.unlink(stage); } catch {}
+        }
+    });
+
     return {
+        recoverInterruptedDocument,
         broadcastMonolang: sessionActions.broadcastMonolang,
         dumpLoadedCodebook: sessionActions.dumpLoadedCodebook,
         loadCodebookFile: (...args: Parameters<typeof loadActions.loadCodebookFile>) => exclusive(() => loadActions.loadCodebookFile(...args)),
@@ -294,7 +405,7 @@ export const createCodebookActions = (deps: CodebookActionsDeps) => {
         promptLoadCodebook: () => exclusive(loadActions.promptLoadCodebook),
         promptSaveDDIXml: () => exclusive(saveActions.promptSaveDDIXml),
         promptSaveAsDDIXml: () => exclusive(saveActions.promptSaveAsDDIXml),
-        promptExportPdf: deps.promptExportPdf,
+        promptExportPdf: deps.promptExportPdf ? () => exclusive(deps.promptExportPdf!) : undefined,
         // backward-compatible alias (to be removed)
         promptExportDDIXml: () => exclusive(saveActions.promptSaveAsDDIXml),
     };
