@@ -274,6 +274,11 @@ async function main(tmpRoot) {
   await extractArchive(archivePath, extractDir);
 
   const extractedRoot = detectExtractedRoot(extractDir);
+  // An explicit source build can upgrade a published older package. Keep the
+  // normal version/API validation and atomic replacement after compilation.
+  if (process.env.MP_R_PORTABLE_DDIWR_SOURCE) {
+    require('./install-ddiwr-source').installSource(extractedRoot, process.env.MP_R_PORTABLE_DDIWR_SOURCE);
+  }
   const versions = stageRuntime(extractedRoot);
 
   console.log(`[prepare-r-portable] Prepared ${targetDir} with DDIwR ${versions.DDIwR}`);
