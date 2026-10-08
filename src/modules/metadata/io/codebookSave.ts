@@ -35,8 +35,8 @@ export const prepareXmlFragmentsForExport = async (opts: {
     return { ok: true };
 };
 
-export const saveDdiXmlDocument = async (opts: {
-    filePath: string;
+type SavePreparation = {
+    ensureXmlIndexReady?: () => Promise<void>;
     getLoadedCodebook: () => unknown;
     getSourcePath: () => string | null;
     hasXmlIndex: () => boolean;
@@ -44,12 +44,13 @@ export const saveDdiXmlDocument = async (opts: {
         onProgress?: (done: number, total: number) => void;
     }) => Promise<{ ok: boolean; error?: string }>;
     onFragmentProgress?: (done: number, total: number) => void;
-    exportDdiXmlToPath: (filePath: string) => Promise<{ ok: boolean; error?: string }>;
-    setLoadedCodebookSavePath: (filePath: string) => void;
-    setCodebookDirty: (dirty: boolean) => void;
     noCodebookMessage: string;
     validateLanguages?: LanguageValidator;
-}): Promise<{ ok: true } | { ok: false; error: string }> => {
+};
+
+const prepareDdiXmlSave = async (
+    opts: SavePreparation
+): Promise<{ ok: true } | { ok: false; error: string }> => {
     if (!opts.getLoadedCodebook()) {
         return {
             ok: false,
@@ -58,6 +59,7 @@ export const saveDdiXmlDocument = async (opts: {
     }
 
     try {
+        await opts.ensureXmlIndexReady?.();
         const prep = await prepareXmlFragmentsForExport({
             sourcePath: opts.getSourcePath(),
             hasXmlIndex: opts.hasXmlIndex(),
@@ -80,6 +82,18 @@ export const saveDdiXmlDocument = async (opts: {
     if (!validation.ok) {
         return { ok: false, error: validation.error || 'multilingual-label-validation-failed' };
     }
+
+    return { ok: true };
+};
+
+export const saveDdiXmlDocument = async (opts: SavePreparation & {
+    filePath: string;
+    exportDdiXmlToPath: (filePath: string) => Promise<{ ok: boolean; error?: string }>;
+    setLoadedCodebookSavePath: (filePath: string) => void;
+    setCodebookDirty: (dirty: boolean) => void;
+}): Promise<{ ok: true } | { ok: false; error: string }> => {
+    const prepared = await prepareDdiXmlSave(opts);
+    if (!prepared.ok) return prepared;
 
     const exported = await opts.exportDdiXmlToPath(opts.filePath);
 
@@ -96,56 +110,19 @@ export const saveDdiXmlDocument = async (opts: {
     return { ok: true };
 };
 
-export const saveDdiXmlDocumentToStorage = async (opts: {
+export const saveDdiXmlDocumentToStorage = async (opts: SavePreparation & {
     suggestedName: string;
     storage: FileStorage;
     storageHandle?: unknown;
-    getLoadedCodebook: () => unknown;
-    getSourcePath: () => string | null;
-    hasXmlIndex: () => boolean;
-    ensureVarFragmentStoreComplete: (opts?: {
-        onProgress?: (done: number, total: number) => void;
-    }) => Promise<{ ok: boolean; error?: string }>;
-    onFragmentProgress?: (done: number, total: number) => void;
     exportDdiXmlText: () => Promise<{ ok: true; xml: string } | { ok: false; error?: string }>;
     exportDdiXmlStream?: () => Promise<{
         ok: true;
         stream: ReadableStream<BlobPart>;
     } | { ok: false; error?: string }>;
     setCodebookDirty: (dirty: boolean) => void;
-    noCodebookMessage: string;
-    validateLanguages?: LanguageValidator;
 }): Promise<{ ok: true; handle?: unknown } | { ok: false; canceled?: boolean; error: string }> => {
-    if (!opts.getLoadedCodebook()) {
-        return {
-            ok: false,
-            error: opts.noCodebookMessage,
-        };
-    }
-
-    try {
-        const prep = await prepareXmlFragmentsForExport({
-            sourcePath: opts.getSourcePath(),
-            hasXmlIndex: opts.hasXmlIndex(),
-            ensureVarFragmentStoreComplete: opts.ensureVarFragmentStoreComplete,
-            onProgress: opts.onFragmentProgress,
-        });
-
-        if (!prep.ok) {
-            return prep;
-        }
-    } catch (err) {
-        const msg = err instanceof Error ? err.message : String(err);
-        return {
-            ok: false,
-            error: `fragment-hydration-failed: ${msg}`,
-        };
-    }
-
-    const validation = await (opts.validateLanguages ?? validateCurrentCodebookLanguages)();
-    if (!validation.ok) {
-        return { ok: false, error: validation.error || 'multilingual-label-validation-failed' };
-    }
+    const prepared = await prepareDdiXmlSave(opts);
+    if (!prepared.ok) return prepared;
 
     const exported = opts.exportDdiXmlStream
         ? await opts.exportDdiXmlStream()

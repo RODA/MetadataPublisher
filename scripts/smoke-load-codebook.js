@@ -51,6 +51,7 @@ const main = async function() {
 
     const actions = cdbact.createCodebookActions({
         getMainWindow: () => win,
+        confirmDiscardUnsavedChanges: async () => true,
         dropTempDir: path.join(app.getPath('temp'), 'metadata-publisher-smoke-drops')
     });
 

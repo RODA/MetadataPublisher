@@ -1,19 +1,18 @@
-export const settings = {
-    get(key: string): unknown {
-        try {
-            const raw = localStorage.getItem(`mp-setting:${key}`);
-            if (raw === null) return undefined;
-            return JSON.parse(raw);
-        } catch {
-            return undefined;
-        }
+/** Browser storage adapter for the shared setting-value and failure policy. */
+
+import { createSettingsStore } from '../../modules/settingsStore';
+
+type BrowserSettingsStorage = Pick<Storage, 'getItem' | 'setItem' | 'removeItem'>;
+
+export const createBrowserSettingsStore = (getStorage: () => BrowserSettingsStorage) => createSettingsStore({
+    read: (key) => getStorage().getItem(`mp-setting:${key}`),
+    write: (key, encoded) => {
+        if (encoded === undefined) getStorage().removeItem(`mp-setting:${key}`);
+        else getStorage().setItem(`mp-setting:${key}`, encoded);
     },
-    set(key: string, value: unknown): void {
-        try {
-            localStorage.setItem(`mp-setting:${key}`, JSON.stringify(value));
-        } catch {}
-    },
-};
+});
+
+export const settings = createBrowserSettingsStore(() => localStorage);
 
 export const getBackendMode = (): 'web' => {
     return 'web';

@@ -1,9 +1,9 @@
 import { IpcEvent } from '../../transport/ipcRoutes';
-import * as cdb from '../../modules/metadata/codebook';
 import { i18n, setBrowserLocale } from './browserI18n';
 
 type CodebookActions = {
     newCodebook?: () => Promise<boolean> | boolean;
+    closeCodebook: () => Promise<boolean> | boolean;
     promptLoadCodebook: () => Promise<unknown> | unknown;
     promptSaveDDIXml?: () => Promise<unknown> | unknown;
     promptSaveAsDDIXml?: () => Promise<unknown> | unknown;
@@ -11,7 +11,6 @@ type CodebookActions = {
 
 type PortalMenuOptions = {
     codebookActions: CodebookActions;
-    confirmDiscardUnsavedChanges: () => Promise<boolean>;
     settings: {
         get: (key: string) => unknown;
         set: (key: string, value: unknown) => void;
@@ -32,25 +31,12 @@ const openMenu = (root: HTMLElement) => {
     root.querySelector<HTMLButtonElement>('.web-menu-button')?.setAttribute('aria-expanded', 'true');
 };
 
-const resetLoadedDocument = (sendToRenderer: PortalMenuOptions['sendToRenderer']) => {
-    cdb.setLoadedCodebook(null);
-    cdb.setLoadedCodebookSourcePath(null);
-    cdb.setLoadedCodebookExportHintPath(null);
-    cdb.setLoadedCodebookSavePath(null);
-    cdb.setLoadedCodebookImportSource('unknown');
-    cdb.setVarXmlIndex(null);
-    cdb.setShadowXmlPath(null);
-    cdb.clearVarXmlOverrides();
-    cdb.clearVarXmlFragments();
-    cdb.setCodebookDirty(false);
-    sendToRenderer('newDocument');
-};
-
 const setTreeLabelMode = (
     mode: 'name' | 'title' | 'both',
     options: PortalMenuOptions,
+    persist = true,
 ) => {
-    options.settings.set('treeLabelMode', mode);
+    if (persist) options.settings.set('treeLabelMode', mode);
     options.sendToRenderer(IpcEvent.treeLabelModeChanged, mode);
     document.querySelectorAll<HTMLElement>('[data-portal-tree-label]').forEach((item) => {
         item.setAttribute('aria-checked', item.dataset.portalTreeLabel === mode ? 'true' : 'false');
@@ -60,8 +46,9 @@ const setTreeLabelMode = (
 const setLanguage = (
     lang: 'en' | 'fr' | 'ro' | 'de',
     options: PortalMenuOptions,
+    persist = true,
 ) => {
-    options.settings.set('language', lang);
+    if (persist) options.settings.set('language', lang);
     setBrowserLocale(lang);
     i18n.translateDocument(document);
     options.sendToRenderer(IpcEvent.i18nLanguageChanged, lang);
@@ -129,15 +116,18 @@ export const installPortalMenu = (options: PortalMenuOptions): void => {
         if (event.key === 'Escape') closeMenus();
     });
 
+    const runMenuAction = async (handler: () => Promise<void> | void) => {
+        closeMenus();
+        try {
+            await handler();
+        } catch (error) {
+            alert(error instanceof Error ? error.message : String(error));
+        }
+    };
     const bind = (id: string, handler: () => Promise<void> | void) => {
-        document.getElementById(id)?.addEventListener('click', async (event) => {
+        document.getElementById(id)?.addEventListener('click', (event) => {
             event.preventDefault();
-            closeMenus();
-            try {
-                await handler();
-            } catch (error) {
-                alert(error instanceof Error ? error.message : String(error));
-            }
+            void runMenuAction(handler);
         });
     };
 
@@ -147,8 +137,8 @@ export const installPortalMenu = (options: PortalMenuOptions): void => {
         options.sendToRenderer('newDocument');
     });
     bind('metadata-publisher-browser-close', async () => {
-        if (await options.confirmDiscardUnsavedChanges()) {
-            resetLoadedDocument(options.sendToRenderer);
+        if (await options.codebookActions.closeCodebook()) {
+            options.sendToRenderer('newDocument');
         }
     });
     bind('metadata-publisher-browser-load', async () => {
@@ -172,8 +162,7 @@ export const installPortalMenu = (options: PortalMenuOptions): void => {
         button.addEventListener('click', () => {
             const mode = button.dataset.portalTreeLabel;
             if (mode === 'name' || mode === 'title' || mode === 'both') {
-                setTreeLabelMode(mode, options);
-                closeMenus();
+                void runMenuAction(() => setTreeLabelMode(mode, options));
             }
         });
     });
@@ -182,8 +171,7 @@ export const installPortalMenu = (options: PortalMenuOptions): void => {
         button.addEventListener('click', () => {
             const lang = button.dataset.portalLanguage;
             if (lang === 'en' || lang === 'fr' || lang === 'ro' || lang === 'de') {
-                setLanguage(lang, options);
-                closeMenus();
+                void runMenuAction(() => setLanguage(lang, options));
             }
         });
     });
@@ -198,6 +186,7 @@ export const installPortalMenu = (options: PortalMenuOptions): void => {
             ? currentMode
             : 'both',
         options,
+        false,
     );
 
     const currentLanguage = options.settings.get('language');
@@ -206,5 +195,6 @@ export const installPortalMenu = (options: PortalMenuOptions): void => {
             ? currentLanguage
             : 'en',
         options,
+        false,
     );
 };

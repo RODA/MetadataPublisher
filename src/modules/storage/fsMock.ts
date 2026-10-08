@@ -6,6 +6,13 @@ const directories = new Set<string>(['/', '/tmp', '/virtual', '/home']);
 type WriteHook = (path: string, data: string | Uint8Array) => void;
 const writeHooks = new Set<WriteHook>();
 
+const notifyWrite = (path: string, data: string | Uint8Array): void => {
+    for (const hook of writeHooks) {
+        try { hook(path, data); }
+        catch (error) { console.error('fsMock write hook failed', error); }
+    }
+};
+
 export const registerWriteHook = (hook: WriteHook): void => {
     writeHooks.add(hook);
 };
@@ -64,13 +71,7 @@ export const writeFileSync = (p: string, data: any): void => {
     const normalized = normalizePath(p);
     ensureParentDirectories(normalized);
     files.set(normalized, data);
-    for (const hook of writeHooks) {
-        try {
-            hook(normalized, data);
-        } catch (e) {
-            console.error('fsMock write hook failed', e);
-        }
-    }
+    notifyWrite(normalized, data);
 };
 
 export const mkdirSync = (p: string, options?: any): void => {
@@ -89,6 +90,7 @@ export const renameSync = (src: string, dest: string): void => {
         ensureParentDirectories(target);
         files.set(target, val);
         files.delete(source);
+        notifyWrite(target, val);
     } else {
         const err = new Error(`ENOENT: no such file or directory, rename '${src}' -> '${dest}'`);
         (err as any).code = 'ENOENT';
@@ -128,6 +130,7 @@ export const constants = {
 };
 
 export const createReadStream = (p: string, options?: any) => {
+    void options;
     const emitter = new EventEmitter();
 
     // XML loading consumes Node streams through async iteration. Keep the
@@ -153,33 +156,64 @@ export const createReadStream = (p: string, options?: any) => {
 
 export const createWriteStream = (p: string, options?: any) => {
     const emitter = new EventEmitter();
-    const chunks: any[] = [];
+    const chunks: Uint8Array[] = [];
+    const stream = emitter as any;
+    stream.destroyed = false;
+    stream.closed = false;
+    let ended = false;
+    const encode = (chunk: any): Uint8Array => typeof chunk === 'string'
+        ? new TextEncoder().encode(chunk) : new Uint8Array(chunk);
 
-    (emitter as any).write = (chunk: any) => {
-        chunks.push(chunk);
+    stream.write = (chunk: any, encodingOrCallback?: any, callback?: (error?: Error) => void) => {
+        const done = typeof encodingOrCallback === 'function' ? encodingOrCallback : callback;
+        if (ended || stream.destroyed) {
+            const error = new Error('write after end');
+            queueMicrotask(() => { done?.(error); emitter.emit('error', error); });
+            return false;
+        }
+        chunks.push(encode(chunk));
+        queueMicrotask(() => done?.());
         return true;
     };
 
-    (emitter as any).end = (chunk?: any) => {
-        if (chunk) chunks.push(chunk);
-
-        let finalData: Uint8Array | string;
-        if (chunks.length > 0 && typeof chunks[0] === 'string') {
-            finalData = chunks.join('');
-        } else {
-            const len = chunks.reduce((acc, c) => acc + c.length, 0);
-            const buf = new Uint8Array(len);
-            let offset = 0;
-            for (const c of chunks) {
-                buf.set(c, offset);
-                offset += c.length;
+    stream.end = (chunkOrCallback?: any, encodingOrCallback?: any, callback?: (error?: Error) => void) => {
+        const done = typeof chunkOrCallback === 'function' ? chunkOrCallback
+            : typeof encodingOrCallback === 'function' ? encodingOrCallback : callback;
+        if (typeof chunkOrCallback !== 'function' && chunkOrCallback != null) chunks.push(encode(chunkOrCallback));
+        ended = true;
+        queueMicrotask(() => {
+            if (stream.destroyed) { done?.(new Error('stream destroyed')); return; }
+            try {
+                if (options?.flags === 'wx' && existsSync(p)) throw new Error(`EEXIST: file already exists, open '${p}'`);
+                const len = chunks.reduce((acc, c) => acc + c.length, 0);
+                const buf = new Uint8Array(len);
+                let offset = 0;
+                for (const c of chunks) {
+                    buf.set(c, offset);
+                    offset += c.length;
+                }
+                writeFileSync(p, buf);
+                done?.();
+                emitter.emit('finish');
+            } catch (error) {
+                done?.(error);
+                emitter.emit('error', error);
+            } finally {
+                stream.closed = true;
+                stream.destroyed = true;
+                emitter.emit('close');
             }
-            finalData = buf;
-        }
+        });
+        return stream;
+    };
 
-        writeFileSync(p, finalData);
-        emitter.emit('finish');
+    stream.destroy = () => {
+        if (stream.destroyed) return stream;
+        stream.destroyed = true;
+        stream.closed = true;
+        chunks.length = 0;
         emitter.emit('close');
+        return stream;
     };
 
     return emitter;
@@ -229,6 +263,7 @@ export const promises = {
         }
     },
     async access(p: string, mode?: number): Promise<void> {
+        void mode;
         if (!existsSync(p)) {
             const err = new Error(`ENOENT: no such file or directory, access '${p}'`);
             (err as any).code = 'ENOENT';
@@ -236,6 +271,7 @@ export const promises = {
         }
     },
     async open(p: string, flags: string) {
+        void flags;
         return {
             async read(buffer: Uint8Array, offset: number, length: number, position: number) {
                 const raw = readFileSync(p);

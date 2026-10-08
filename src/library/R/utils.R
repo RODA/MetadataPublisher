@@ -342,9 +342,22 @@ env$mp_clear_metadata_sweep <- function() {
     invisible(TRUE)
 }
 
-env$convert_dataset <- function(file_path) {
-    assign("dataset", DDIwR::convert(file_path), envir = .GlobalEnv)
+env$mp_set_dataset <- function(data = NULL) {
+    # Dataset operations use .GlobalEnv. Clear the former embedded-data binding
+    # so reopening XML cannot leave a previous imported dataset hiding it.
+    mp_env <- as.environment("MetadataPublisher")
+    if (exists("dataset", envir = mp_env, inherits = FALSE)) rm("dataset", envir = mp_env)
+    if (is.null(data)) {
+        if (exists("dataset", envir = .GlobalEnv, inherits = FALSE)) rm("dataset", envir = .GlobalEnv)
+    } else {
+        assign("dataset", data, envir = .GlobalEnv)
+    }
     mp_clear_metadata_sweep()
+    invisible(NULL)
+}
+
+env$convert_dataset <- function(file_path) {
+    mp_set_dataset(DDIwR::convert(file_path))
     invisible(NULL)
 }
 
@@ -373,7 +386,7 @@ env$mp_get_metadata_projection <- function(var_names = NULL) {
         )
     }
 
-    DDIwR::metadataSweepRead(
+    result <- DDIwR::metadataSweepRead(
         get("mp_metadata_sweep", envir = mp_env, inherits = FALSE),
         revision = 1L,
         columns = positions,
@@ -387,6 +400,14 @@ env$mp_get_metadata_projection <- function(var_names = NULL) {
         ),
         xml_options = list(MetadataPublisher = TRUE)
     )
+
+    # DDIwR normalizes labels while preparing XML (quotes, whitespace and
+    # backslashes). Application annotations must retain the stored text.
+    result$projection$annotations$label <- lapply(
+        result$projection$identity$position,
+        function(position) attr(ds[[position]], "label", exact = TRUE)
+    )
+    result
 }
 
 env$make_DDI_tree <- function(root = "codeBook") {
@@ -1348,10 +1369,7 @@ env$load_embedded_dataset_b64 <- function(b64) {
     b64 <- gsub("\\s+", "", b64, perl = TRUE)
 
     if (!nzchar(b64)) {
-        if (exists("dataset", envir = mp_env, inherits = FALSE)) {
-            rm("dataset", envir = mp_env)
-        }
-        mp_clear_metadata_sweep()
+        mp_set_dataset(NULL)
         set_dataset_origin("unknown")
         set_cb_dataset_missing(TRUE)
         return(list(ok = TRUE, loaded = FALSE))
@@ -1369,8 +1387,7 @@ env$load_embedded_dataset_b64 <- function(b64) {
             data <- as.data.frame(data, stringsAsFactors = FALSE)
         }
 
-        assign("dataset", data, envir = mp_env)
-        mp_clear_metadata_sweep()
+        mp_set_dataset(data)
         set_dataset_origin("xml")
         set_cb_dataset_missing(FALSE)
 
@@ -1378,13 +1395,7 @@ env$load_embedded_dataset_b64 <- function(b64) {
     }, capture = TRUE)
 
     if (!is.null(tc$error)) {
-        if (exists("dataset", envir = mp_env, inherits = FALSE)) {
-            rm("dataset", envir = mp_env)
-        }
-        mp_clear_metadata_sweep()
-        set_dataset_origin("unknown")
-        set_cb_dataset_missing(TRUE)
-        return(list(ok = TRUE, loaded = FALSE))
+        admisc::stopError(as.character(tc$error)[1])
     }
 
     tc$value
@@ -1414,7 +1425,7 @@ env$load_embedded_dataset_b64_file <- function(path) {
     }, capture = TRUE)
 
     if (!is.null(tc$error)) {
-        return(load_embedded_dataset_b64(""))
+        admisc::stopError(as.character(tc$error)[1])
     }
 
     tc$value
@@ -1427,6 +1438,8 @@ env$load_embedded_dataset_binary_file <- function(path) {
         admisc::stopError("Source file not found.")
     }
 
+    if (file.info(p)$size == 0) return(load_embedded_dataset_b64(""))
+
     tc <- admisc::tryCatchWEM({
         size <- file.info(p)$size
         con <- file(p, open = "rb")
@@ -1436,8 +1449,7 @@ env$load_embedded_dataset_binary_file <- function(path) {
         if (!inherits(data, "data.frame")) {
             data <- as.data.frame(data, stringsAsFactors = FALSE)
         }
-        assign("dataset", data, envir = mp_env)
-        mp_clear_metadata_sweep()
+        mp_set_dataset(data)
         set_dataset_origin("xml")
         if (exists("codeBook", envir = mp_env, inherits = FALSE)) {
             cb <- get("codeBook", envir = mp_env, inherits = FALSE)
@@ -1449,19 +1461,18 @@ env$load_embedded_dataset_binary_file <- function(path) {
     }, capture = TRUE)
 
     if (!is.null(tc$error)) {
-        return(load_embedded_dataset_b64(""))
+        admisc::stopError(as.character(tc$error)[1])
     }
     tc$value
 }
 
 env$write_embedded_dataset_binary_file <- function(path) {
-    mp_env <- as.environment("MetadataPublisher")
     p <- as.character(path)[1]
-    if (!exists("dataset", envir = mp_env, inherits = FALSE)) {
+    if (!exists("dataset", envir = .GlobalEnv, inherits = FALSE)) {
         return(list(ok = TRUE, written = FALSE, bytes = 0))
     }
 
-    ds <- get("dataset", envir = mp_env, inherits = FALSE)
+    ds <- get("dataset", envir = .GlobalEnv, inherits = FALSE)
     raw <- memCompress(serialize(ds, NULL), type = "gzip")
     con <- file(p, open = "wb")
     on.exit(try(close(con), silent = TRUE), add = TRUE)
@@ -1470,12 +1481,11 @@ env$write_embedded_dataset_binary_file <- function(path) {
 }
 
 env$get_embedded_dataset_b64 <- function() {
-    mp_env <- as.environment("MetadataPublisher")
-    if (!exists("dataset", envir = mp_env, inherits = FALSE)) {
+    if (!exists("dataset", envir = .GlobalEnv, inherits = FALSE)) {
         return("")
     }
 
-    ds <- get("dataset", envir = mp_env, inherits = FALSE)
+    ds <- get("dataset", envir = .GlobalEnv, inherits = FALSE)
     tc <- admisc::tryCatchWEM({
         raw <- serialize(ds, NULL)
         gz <- memCompress(raw, type = "gzip")

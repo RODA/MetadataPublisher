@@ -4,8 +4,52 @@ const assert = require('node:assert/strict');
 const test = require('node:test');
 
 const {
+    saveDdiXmlDocument,
     saveDdiXmlDocumentToStorage,
 } = require('../dist/modules/metadata/io/codebookSave');
+
+test('path and storage saves await XML indexing before checking and hydrating fragments', async () => {
+    for (const destination of ['path', 'storage']) {
+        const calls = [];
+        let indexed = false;
+        const common = {
+            getLoadedCodebook: () => ({}), getSourcePath: () => '/study.xml',
+            hasXmlIndex: () => { assert.equal(indexed, true); return true; },
+            ensureXmlIndexReady: async () => { await Promise.resolve(); indexed = true; calls.push('index'); },
+            ensureVarFragmentStoreComplete: async () => { calls.push('fragments'); return { ok: true }; },
+            validateLanguages: async () => { calls.push('languages'); return { ok: true }; },
+            setCodebookDirty: () => calls.push('clean'), noCodebookMessage: 'No document',
+        };
+        const result = destination === 'path'
+            ? await saveDdiXmlDocument({ ...common, filePath: '/saved.xml',
+                exportDdiXmlToPath: async () => { calls.push('export'); return { ok: true }; },
+                setLoadedCodebookSavePath: () => calls.push('target') })
+            : await saveDdiXmlDocumentToStorage({ ...common, suggestedName: 'saved.xml',
+                storage: { saveTextFile: async () => { calls.push('write'); return { ok: true }; } },
+                exportDdiXmlText: async () => { calls.push('export'); return { ok: true, xml: '<codeBook/>' }; } });
+        assert.equal(result.ok, true);
+        assert.deepEqual(calls, destination === 'path'
+            ? ['index', 'fragments', 'languages', 'export', 'target', 'clean']
+            : ['index', 'fragments', 'languages', 'export', 'write', 'clean']);
+    }
+});
+
+test('an index failure aborts both save destinations before export or clean-state publication', async () => {
+    const common = {
+        getLoadedCodebook: () => ({}), getSourcePath: () => '/study.xml', hasXmlIndex: () => false,
+        ensureXmlIndexReady: async () => { throw new Error('index failed'); },
+        ensureVarFragmentStoreComplete: async () => assert.fail('unexpected hydration'),
+        validateLanguages: async () => assert.fail('unexpected validation'),
+        setCodebookDirty: () => assert.fail('unexpected clean state'), noCodebookMessage: 'No document',
+    };
+    for (const result of [
+        await saveDdiXmlDocument({ ...common, filePath: '/saved.xml',
+            exportDdiXmlToPath: async () => assert.fail('unexpected export'),
+            setLoadedCodebookSavePath: () => assert.fail('unexpected target') }),
+        await saveDdiXmlDocumentToStorage({ ...common, suggestedName: 'saved.xml', storage: {},
+            exportDdiXmlText: async () => assert.fail('unexpected export') }),
+    ]) assert.deepEqual(result, { ok: false, error: 'fragment-hydration-failed: index failed' });
+});
 
 const readBlobPartStreamText = async (stream) => {
     const reader = stream.getReader();

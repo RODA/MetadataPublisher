@@ -2,6 +2,7 @@
 
 import * as fs from 'fs';
 import * as path from 'path';
+import { createAtomicFileTempPath } from '../../storage/atomicFilePath';
 
 const makeTimestamp = (): string => {
     return new Date().toISOString().replace(/[:.]/g, '-');
@@ -17,7 +18,7 @@ export const makeShadowPathForSource = (
 ): string => {
     const base = safeBaseName(sourcePath);
     const dir = path.join(userDataDir, 'shadowXml');
-    return path.join(dir, `${base}.${makeTimestamp()}.shadow.xml`);
+    return `${createAtomicFileTempPath(path.join(dir, `${base}.${makeTimestamp()}`))}.shadow.xml`;
 };
 
 export const makeStableImportCopyPath = (
@@ -53,7 +54,7 @@ export const createStableImportSource = async (opts: {
         opts.hostFilePath
     );
 
-    const tmpPath = `${stableSourcePath}.tmp-${process.pid}-${Math.random().toString(16).slice(2)}`;
+    const tmpPath = createAtomicFileTempPath(stableSourcePath);
     await fs.promises.mkdir(path.dirname(stableSourcePath), { recursive: true });
     try {
         await fs.promises.copyFile(opts.hostFilePath, tmpPath);

@@ -75,6 +75,7 @@ const main = async () => {
     cleanupPaths.add(droppedTestFile);
     const actions = cdbact.createCodebookActions({
         getMainWindow: () => win,
+        confirmDiscardUnsavedChanges: async () => true,
         dropTempDir,
     });
     const loadResult = await actions.loadCodebookFile(droppedTestFile);
@@ -92,6 +93,21 @@ const main = async () => {
     cleanupPaths.add(stableSourcePath);
 
     const backend = getBackend();
+    const { escapeForR } = require('../dist/modules/backend/rUtils');
+    const literal = 'România "quote" \\path\n\t$& {label}';
+    const reply = await backend.run(`"${escapeForR(literal)}"`, { returnValue: true });
+    if (!reply.ok || reply.result !== literal) {
+        throw new Error(`Native R command lost literal content: ${JSON.stringify(reply)}`);
+    }
+    const suppressed = await backend.run('1 + 1', { returnValue: false });
+    if (!suppressed.ok || suppressed.result !== null) {
+        throw new Error(`Native R return suppression failed: ${JSON.stringify(suppressed)}`);
+    }
+    const rejected = await backend.run('stop("smoke intentional R error")');
+    if (rejected.ok || !rejected.error?.includes('smoke intentional R error')) {
+        throw new Error(`Native R failure envelope was lost: ${JSON.stringify(rejected)}`);
+    }
+    console.log('[smoke-sav-renderer] Literal command content and R failure envelopes passed.');
     const rows = await cdbact.getVariableMetadataBatch(backend, ['B8_trstplc', 'B9_trstplt']);
     const byName = new Map((Array.isArray(rows) ? rows : []).map((row) => [String(row.name || ''), row]));
     for (const name of ['B8_trstplc', 'B9_trstplt']) {

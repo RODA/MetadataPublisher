@@ -3,6 +3,7 @@
 import type { Backend } from '../../backend';
 import type { BackendRunOptions, BackendRunResult } from '../../backend/types';
 import type { DDIBundle } from '../dditree.types';
+import { recoverPendingDataset, DatasetRecoveryError } from './datasetCheckpoint';
 import { normalizeOptionalBoolean } from '../core/optionalBoolean';
 import * as Types from '../codebook.types';
 import {
@@ -43,6 +44,7 @@ export type LoadedDatasetReloader = (
 
 export const ensureBackendReadyNoUi = async (backend: Backend): Promise<boolean> => {
     try {
+        await recoverPendingDataset(backend);
         const init = await backend.ensureReady();
         return init === 'ready';
     }
@@ -56,6 +58,7 @@ export const runOrThrowNoUi = async (
     cmd: string,
     opts?: BackendRunOptions
 ): Promise<unknown> => {
+    await recoverPendingDataset(backend);
     const result: BackendRunResult = await backend.run(cmd, {
         returnValue: opts?.returnValue,
         ...(opts?.priority ? { priority: opts.priority } : {}),
@@ -81,6 +84,7 @@ export const runMetadataCommandOrThrowNoUi = async (
     fallbackCommand: string,
     opts?: BackendRunOptions
 ): Promise<unknown> => {
+    await recoverPendingDataset(backend);
     if (!backend.runMetadataCommand) {
         return runOrThrowNoUi(backend, fallbackCommand, opts);
     }
@@ -142,6 +146,7 @@ export const reconnectBackend = async (backend: Backend): Promise<boolean> => {
 };
 
 const isRecoverableBackendError = function(error: unknown): boolean {
+    if (error instanceof DatasetRecoveryError) return false;
     const message = String(error instanceof Error ? error.message : error).toLowerCase();
 
     return [

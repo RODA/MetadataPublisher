@@ -2,6 +2,7 @@
 
 import * as fs from 'fs';
 import * as path from 'path';
+import { createAtomicFileTempPath } from '../../storage/atomicFilePath';
 import type { Backend } from '../../backend';
 import type { GetDDIElement } from '../codebook.types';
 import { upsertEmbeddedDatasetNoteInXml } from './embeddedDatasetXml';
@@ -32,6 +33,7 @@ import {
 } from './xmlSectionStream';
 import type { VarXmlIndex } from '../fragments/varXmlIndex';
 import type { VarOverride } from '../fragments/shadowXml';
+import { recoverPendingDataset } from '../runtime/datasetCheckpoint';
 import {
     getEmbeddedDatasetB64Command,
     getEmbeddedDatasetB64Request,
@@ -201,6 +203,7 @@ const getEmbeddedDatasetReplacement = async (
     deps: ExportDeps,
     fileDscrXml: string
 ): Promise<{ ok: true; replacement: XmlSectionReplacement | null } | { ok: false; error: string }> => {
+    await recoverPendingDataset(backend);
     if (backend.capabilities?.supportsBinaryPayloads && backend.getEmbeddedDataset) {
         const binary = await backend.getEmbeddedDataset();
         if (!binary.ok) {
@@ -410,18 +413,11 @@ const destroyWriteStreamAndWait = async (writer: fs.WriteStream): Promise<void> 
     });
 };
 
-const atomicTempPathFor = (outPath: string): string => {
-    const dir = path.dirname(outPath);
-    const base = path.basename(outPath);
-    const suffix = `${process.pid}-${Date.now()}-${Math.random().toString(36).slice(2)}`;
-    return path.join(dir, `.${base}.${suffix}.tmp`);
-};
-
 export const writeReadableStreamToPathAtomic = async (
     stream: ReadableStream<BlobPart>,
     outPath: string
 ): Promise<void> => {
-    const tmpPath = atomicTempPathFor(outPath);
+    const tmpPath = createAtomicFileTempPath(outPath);
     const reader = stream.getReader();
     const writer = fs.createWriteStream(tmpPath, { flags: 'wx' });
     let writerError: Error | null = null;

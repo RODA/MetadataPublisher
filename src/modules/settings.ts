@@ -4,17 +4,20 @@ import * as fs from 'fs';
 import * as path from 'path';
 import { getHostUserDataDir } from '../host/electron/appEnvironment';
 import type { BackendMode } from './backend/types';
+import { createSettingsStore } from './settingsStore';
 
 function storePath(): string {
   return path.join(getHostUserDataDir(), 'settings.json');
 }
 
-function readStore(): Record<string, unknown> {
+function readStore(file: string): Record<string, unknown> {
   try {
-    const file = storePath();
     if (!fs.existsSync(file)) return {};
     const raw = fs.readFileSync(file, 'utf8');
-    return JSON.parse(raw) as Record<string, unknown>;
+    const data: unknown = JSON.parse(raw);
+    return data && typeof data === 'object' && !Array.isArray(data)
+      ? data as Record<string, unknown>
+      : {};
   } catch {
     return {};
   }
@@ -34,21 +37,24 @@ export function writeSettingsFileAtomic(file: string, obj: Record<string, unknow
   }
 }
 
-function writeStore(obj: Record<string, unknown>) {
-  writeSettingsFileAtomic(storePath(), obj);
-}
+const createFileSettingsStore = (getFile: () => string) => createSettingsStore({
+  read: (key) => {
+    const data = readStore(getFile());
+    return Object.hasOwn(data, key) ? JSON.stringify(data[key]) : undefined;
+  },
+  write: (key, encoded) => {
+    const file = getFile();
+    const data = readStore(file);
+    if (encoded === undefined) delete data[key];
+    else Object.defineProperty(data, key, {
+      value: JSON.parse(encoded), enumerable: true, writable: true, configurable: true,
+    });
+    writeSettingsFileAtomic(file, data);
+  },
+});
 
-export const settings = {
-  get(key: string): unknown {
-    const data = readStore();
-    return Object.prototype.hasOwnProperty.call(data, key) ? (data as any)[key] : undefined;
-  },
-  set(key: string, value: unknown): void {
-    const data = readStore();
-    (data as any)[key] = value;
-    writeStore(data);
-  },
-};
+export const createNativeSettingsStore = (file: string) => createFileSettingsStore(() => file);
+export const settings = createFileSettingsStore(storePath);
 
 export const getBackendMode = (): BackendMode => {
   return 'nativer';

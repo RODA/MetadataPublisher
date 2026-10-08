@@ -108,7 +108,6 @@ const rebuildApplicationMenu = () => {
         setLocale: (lang) => i18n.setLocale(lang),
         settings,
         t: (key) => i18n.t(key),
-        confirmDiscardUnsavedChanges,
     }));
     Menu.setApplicationMenu(mainMenu);
 };

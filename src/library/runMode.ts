@@ -12,7 +12,7 @@
  * any other automation that needs the same guarantee.
  */
 export const isUnattendedRun = (): boolean => {
-    return Boolean(
+    return typeof process !== 'undefined' && Boolean(
         process.env.MP_PACKAGED_SECURITY_SMOKE_OUTPUT
         || process.env.MP_UNATTENDED
     );
