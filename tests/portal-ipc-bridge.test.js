@@ -61,7 +61,7 @@ test('browser drop staging and user-data paths allow shared durable import copie
     try {
         // Load a fresh copy of the shared module against the actual browser fs.
         delete require.cache[require.resolve('../dist/modules/metadata/io/codebookPaths')];
-        Module._load=function(request,parent,...rest){if(request==='fs'&&/[\\/]dist[\\/]/.test(parent?.filename||''))return fsMock;return original.call(this,request,parent,...rest);};
+        Module._load=function(request,parent,...rest){if((request==='fs'||request==='path')&&/[\\/]dist[\\/]/.test(parent?.filename||''))return request==='fs'?fsMock:require('path-browserify');return original.call(this,request,parent,...rest);};
         virtualCreate=require('../dist/modules/metadata/io/codebookPaths').createStableImportSource;
     } finally {Module._load=original;}
     const staging='/virtual/drops';const incoming=await writeDroppedFile(staging,'study.sav',Uint8Array.of(1,2,3));
