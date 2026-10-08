@@ -69,10 +69,10 @@ jobs:
         run: npm run ci:check -- ci:browser
       - name: Verify native and WebR, scale and interruption recovery
         if: runner.os == 'Linux'
-        run: xvfb-run -a npm run smoke:runtime-parity
+        run: xvfb-run -a npm run ci:check -- smoke:runtime-parity
       - name: Verify native, scale and interruption recovery
         if: runner.os != 'Linux'
-        run: npm run smoke:runtime-parity -- --native-only
+        run: npm run ci:check -- smoke:runtime-parity --native-only
       - name: Build local application for functional verification
         run: npx electron-builder --${{ matrix.target }} dir --x64 --publish never
       - name: Configure Linux sandbox helper
@@ -82,17 +82,17 @@ jobs:
           sudo chmod 4755 build/output/linux-unpacked/chrome-sandbox
       - name: Verify packaged security on Linux
         if: runner.os == 'Linux'
-        run: xvfb-run -a npm run smoke:packaged-security
+        run: xvfb-run -a npm run ci:check -- smoke:packaged-security
       - name: Verify packaged security on macOS and Windows
         if: runner.os != 'Linux'
-        run: npm run smoke:packaged-security
+        run: npm run ci:check -- smoke:packaged-security
       - name: Verify packaged application on Linux
         if: runner.os == 'Linux'
         env:
           MP_PARITY_ELECTRON_PATH: ${{ github.workspace }}/${{ matrix.executable }}
-        run: xvfb-run -a npm run smoke:runtime-parity -- --native-only
+        run: xvfb-run -a npm run ci:check -- smoke:runtime-parity --native-only
       - name: Verify packaged application on macOS and Windows
         if: runner.os != 'Linux'
         env:
           MP_PARITY_ELECTRON_PATH: ${{ github.workspace }}/${{ matrix.executable }}
-        run: npm run smoke:runtime-parity -- --native-only
+        run: npm run ci:check -- smoke:runtime-parity --native-only
