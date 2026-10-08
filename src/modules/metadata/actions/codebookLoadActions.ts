@@ -20,6 +20,7 @@ import {
     setLoadedCodebookSavePath,
     setLoadedCodebookSourcePath,
     setShadowXmlPath,
+    setVarXmlIndex,
     setVarFragmentOrder,
     setVarFragmentStoreDir,
     setDocumentLanguages,
@@ -34,10 +35,15 @@ import * as appEnvironment from '../../../host/electron/appEnvironment';
 import * as hostDialogs from '../../../host/electron/codebookFileDialogs';
 import * as hostView from '../../../host/electron/codebookHostView';
 import { createStableImportSource } from '../io/codebookPaths';
+import { captureDatasetCheckpoint, recoverPendingDataset, retainDatasetRecovery, DatasetRecoveryError, type DatasetCheckpoint } from '../runtime/datasetCheckpoint';
 import type { MetadataRCommand } from '../runtime/rCommands';
 
 type CodebookLoadActionsDeps = {
     getWindow: () => hostView.CodebookHostWindow | null;
+    getBackend?: typeof getBackend;
+    captureDatasetCheckpoint?: typeof captureDatasetCheckpoint;
+    pauseBackgroundIndex: () => Promise<() => void>;
+    showErrorBox?: typeof hostDialogs.showErrorBox;
     dropTempDir: string;
     loadCodebook: Types.LoadCodebook;
     loadCodebookResult?: Types.LoadCodebookResultLoader;
@@ -92,7 +98,7 @@ const shouldRetryLoadResult = (
 };
 
 export const createCodebookLoadActions = (deps: CodebookLoadActionsDeps) => {
-    const loadCodebookFile = async (
+    const performLoad = async (
         hostFilePath: string,
         importSource: CodebookImportSource = 'unknown',
         options: LoadCodebookFileActionOptions = {},
@@ -100,21 +106,14 @@ export const createCodebookLoadActions = (deps: CodebookLoadActionsDeps) => {
         const totalStart = deps.now();
         deps.timingLog('loadCodebookFile:start', { hostFilePath });
         if (!utils.isSupportedFile(hostFilePath, SUPPORTED_CODEBOOK_EXTENSIONS)) {
-            hostDialogs.showErrorBox(
-                i18n.t('messages.load.failed'),
-                i18n.t('messages.load.unsupported')
-            );
             deps.timingLog('loadCodebookFile:unsupported', { ms: deps.now() - totalStart });
             return { ok: false, reason: 'unsupported-file', error: i18n.t('messages.load.unsupported') };
         }
         if (deps.confirmDiscardUnsavedChanges && !await deps.confirmDiscardUnsavedChanges()) {
             return { ok: false, reason: 'cancelled', error: '' };
         }
-        // Indexing reads the previous session's fragments, so stop it before
-        // any source paths or stores are replaced below.
-        deps.abortBackgroundIndex();
-
-        const backend = getBackend();
+        const backend = (deps.getBackend ?? getBackend)();
+        await recoverPendingDataset(backend);
         const win = deps.getWindow();
         const ext = path.extname(hostFilePath || '').toLowerCase();
         const isXmlInput = ext === '.xml';
@@ -134,6 +133,10 @@ export const createCodebookLoadActions = (deps: CodebookLoadActionsDeps) => {
         }
 
         let failedStableCopyPath: string | null = null;
+        let resumeIndex: (() => void) | undefined;
+        let checkpoint: DatasetCheckpoint | undefined;
+        let attempted = false;
+        let published = false;
         try {
             // If the caller might delete the file (ex. drop temp dir), create a durable copy and treat it as source.
             let stableSourcePath = hostFilePath;
@@ -151,13 +154,20 @@ export const createCodebookLoadActions = (deps: CodebookLoadActionsDeps) => {
                 }
             } catch (error) {
                 const message = error instanceof Error ? error.message : String(error);
-                hostDialogs.showErrorBox(i18n.t('messages.load.failed'), message);
                 deps.timingLog('loadCodebookFile:stable-copy-failed', {
                     ms: deps.now() - copyStart,
                     error: message,
                 });
                 return { ok: false, reason: 'stable-import-copy-failed', error: message };
             }
+
+            resumeIndex = await deps.pauseBackgroundIndex();
+            try {
+                checkpoint = await (deps.captureDatasetCheckpoint ?? captureDatasetCheckpoint)(backend);
+            } catch (error) {
+                return { ok: false, reason: 'dataset-checkpoint-failed', error: error instanceof Error ? error.message : String(error) };
+            }
+            attempted = true;
 
             const effectiveLoadPath = stableSourcePath;
 
@@ -206,7 +216,6 @@ export const createCodebookLoadActions = (deps: CodebookLoadActionsDeps) => {
             if (!codebook) {
                 const reason = result.ok ? 'load-failed' : result.reason;
                 const error = result.ok ? i18n.t('messages.native.connectionLost') : result.error;
-                hostDialogs.showErrorBox(i18n.t('messages.load.failed'), error);
                 deps.timingLog('loadCodebookFile:no-codebook', {
                     ms: deps.now() - totalStart,
                     reason,
@@ -219,6 +228,8 @@ export const createCodebookLoadActions = (deps: CodebookLoadActionsDeps) => {
             // create its shadow copy and fragment store, then switch all global
             // state together so renderers cannot observe a half-loaded file.
             const committed = await commitLoadedCodebookSession({
+                beforePublish: deps.abortBackgroundIndex,
+                setVarXmlIndex,
                 codebook,
                 effectiveLoadPath,
                 stableSourcePath,
@@ -242,13 +253,13 @@ export const createCodebookLoadActions = (deps: CodebookLoadActionsDeps) => {
                 languageProfile: result.ok ? (result.languageProfile ?? null) : null,
             });
             if (!committed.ok) {
-                hostDialogs.showErrorBox(i18n.t('messages.load.failed'), committed.error);
                 deps.timingLog('loadCodebookFile:session-commit-failed', {
                     ms: deps.now() - shadowStart,
                     error: committed.error,
                 });
                 return { ok: false, reason: 'session-commit-failed', error: committed.error };
             }
+            published = true;
             failedStableCopyPath = null;
             setLoadedCodebookImportSource(importSource);
             deps.timingLog('loadCodebookFile:shadow-copy', { ms: deps.now() - shadowStart });
@@ -268,8 +279,43 @@ export const createCodebookLoadActions = (deps: CodebookLoadActionsDeps) => {
             if (failedStableCopyPath) {
                 try { await fs.promises.unlink(failedStableCopyPath); } catch {}
             }
-            hostView.removeCover(win);
+            try {
+                if (checkpoint && attempted && !published) {
+                    const restore = checkpoint.restore;
+                    const resume = resumeIndex;
+                    resumeIndex = undefined;
+                    // Keep both the bytes and the pause if R cannot recover yet.
+                    retainDatasetRecovery(backend, async () => { await restore(); resume?.(); });
+                    await recoverPendingDataset(backend);
+                }
+            } finally {
+                resumeIndex?.();
+                hostView.removeCover(win);
+            }
         }
+    };
+
+    let loading = false;
+    const loadCodebookFile = async (
+        hostFilePath: string,
+        importSource: CodebookImportSource = 'unknown',
+        options: LoadCodebookFileActionOptions = {},
+    ): Promise<LoadCodebookFileActionResult> => {
+        if (loading) return { ok: false, reason: 'load-in-progress', error: 'A document is already loading.' };
+        loading = true;
+        let result: LoadCodebookFileActionResult;
+        try {
+            result = await performLoad(hostFilePath, importSource, options);
+        } catch (error) {
+            result = { ok: false, reason: error instanceof DatasetRecoveryError ? 'dataset-rollback-failed' : 'load-failed',
+                error: error instanceof Error ? error.message : String(error) };
+        } finally {
+            loading = false;
+        }
+        if (!result.ok && result.reason !== 'cancelled') {
+            (deps.showErrorBox ?? hostDialogs.showErrorBox)(i18n.t('messages.load.failed'), result.error);
+        }
+        return result;
     };
 
     const promptLoadCodebook = async (): Promise<void> => {

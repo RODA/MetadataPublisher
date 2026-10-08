@@ -14,6 +14,7 @@ import { registerMainProcessIpc } from './host/electron/mainProcessIpc';
 import { createCodebookActions } from './modules/metadata/codebookActions';
 import { cover } from './modules/cover';
 import settings from './renderer/main/browserSettings';
+import { flushActiveDocumentEdit } from './library/renderer/flushActiveEdit';
 import { installPortalMenu } from './renderer/main/portalMenu';
 import { createPortalAuxiliaryWindows } from './renderer/main/portalAuxiliaryWindows';
 import * as cdb from './modules/metadata/codebook';
@@ -133,6 +134,7 @@ const codebookActions = createCodebookActions({
     getMainWindow: () => mockMainWindow as any,
     dropTempDir: '/tmp',
     confirmDiscardUnsavedChanges,
+    flushActiveRendererEdit: () => flushActiveDocumentEdit(),
 });
 
 const sha256Hex = async (bytes: Uint8Array): Promise<string> => {
@@ -209,7 +211,6 @@ const loadInitialDocument = async (documentConfig: PortalInitialDocumentConfig):
 };
 installPortalMenu({
     codebookActions,
-    confirmDiscardUnsavedChanges,
     settings,
     sendToRenderer: (channel, ...args) => localIpcInstance.sendToRenderer(channel, ...args),
 });
@@ -273,24 +274,25 @@ const createConfiguredBackend = (config: PortalHostConfig) => (
 const configureHostPersistence = (config: PortalHostConfig): void => {
     if (!config.persistence) {
         registerPortalExportHandler(null);
-        return;
-    }
-    registerPortalExportHandler(async (bytes) => {
-        const response = await fetch(config.persistence!.saveUrl, {
-            method: 'PUT',
-            credentials: 'same-origin',
-            cache: 'no-store',
-            headers: {
-                'content-type': 'application/xml; charset=utf-8',
-                'x-csrf-token': config.persistence!.csrfToken,
-            },
-            body: bytes as unknown as BodyInit,
+    } else {
+        const persistence = config.persistence;
+        registerPortalExportHandler(async (bytes) => {
+            const response = await fetch(persistence.saveUrl, {
+                method: 'PUT',
+                credentials: 'same-origin',
+                cache: 'no-store',
+                headers: {
+                    'content-type': 'application/xml; charset=utf-8',
+                    'x-csrf-token': persistence.csrfToken,
+                },
+                body: bytes as unknown as BodyInit,
+            });
+            if (!response.ok) {
+                const payload = await response.json().catch(() => null) as { message?: string } | null;
+                throw new Error(payload?.message || `The host could not save the metadata draft (${response.status}).`);
+            }
         });
-        if (!response.ok) {
-            const payload = await response.json().catch(() => null) as { message?: string } | null;
-            throw new Error(payload?.message || `The host could not save the metadata draft (${response.status}).`);
-        }
-    });
+    }
 
     const save = codebookActions.promptSaveDDIXml?.bind(codebookActions);
     const saveAs = codebookActions.promptSaveAsDDIXml?.bind(codebookActions);

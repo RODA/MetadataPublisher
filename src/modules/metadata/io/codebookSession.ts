@@ -19,6 +19,7 @@ export const commitLoadedCodebookSession = async (opts: {
     setLoadedCodebookSavePath: (path: string | null) => void;
     setCodebookDirty: (dirty: boolean) => void;
     setDataDscrTouched: (touched: boolean) => void;
+    setVarXmlIndex: (index: null) => void;
     clearVarXmlOverrides: () => void;
     clearVarXmlFragments: () => void;
     clearVarFragmentStore: () => void;
@@ -29,14 +30,21 @@ export const commitLoadedCodebookSession = async (opts: {
     documentLanguages?: string[];
     setDocumentLanguageProfile?: (profile: DdiLanguageProfile | null) => void;
     languageProfile?: DdiLanguageProfile | null;
+    beforePublish?: () => void;
 }): Promise<{ ok: true; shadowPath: string; fragDir: string } | { ok: false; error: string }> => {
     const shadowPath = makeShadowPathForSource(opts.userDataDir, opts.effectiveLoadPath);
     const fragDir = `${shadowPath}.vars`;
+
+    const cleanAbandonedResources = async () => {
+        try { await fs.promises.rm(fragDir, { recursive: true, force: true }); } catch {}
+        try { await fs.promises.unlink(shadowPath); } catch {}
+    };
 
     try {
         await fs.promises.rm(fragDir, { recursive: true, force: true });
         await fs.promises.mkdir(fragDir, { recursive: true });
     } catch (error) {
+        await cleanAbandonedResources();
         return {
             ok: false,
             error: `fragment-store-setup-failed: ${error instanceof Error ? error.message : String(error)}`,
@@ -52,12 +60,17 @@ export const commitLoadedCodebookSession = async (opts: {
             await fs.promises.writeFile(shadowPath, xml, 'utf8');
         }
     } catch (error) {
+        await cleanAbandonedResources();
         return {
             ok: false,
             error: `shadow-setup-failed: ${error instanceof Error ? error.message : String(error)}`,
         };
     }
 
+    opts.beforePublish?.();
+    // An old index contains offsets into a different file. Remove it before
+    // publishing the new source, including during the delayed indexing window.
+    opts.setVarXmlIndex(null);
     opts.setLoadedCodebook(opts.codebook);
     opts.setLoadedCodebookSourcePath(opts.effectiveLoadPath);
     opts.setLoadedCodebookExportHintPath(opts.stableSourcePath);
@@ -80,7 +93,7 @@ export const commitLoadedCodebookSession = async (opts: {
     return { ok: true, shadowPath, fragDir };
 };
 
-export const commitNewCodebookSession = (opts: {
+type ResetCodebookSessionOptions = {
     setLoadedCodebook: (book: JsonValue | null) => void;
     setLoadedCodebookSourcePath: (path: string | null) => void;
     setLoadedCodebookExportHintPath: (path: string | null) => void;
@@ -95,8 +108,10 @@ export const commitNewCodebookSession = (opts: {
     setVarXmlIndex: (index: null) => void;
     setDocumentLanguages?: (languages: string[]) => void;
     setDocumentLanguageProfile?: (profile: DdiLanguageProfile | null) => void;
-}) => {
-    opts.setLoadedCodebook({ name: 'codeBook', children: [] } as JsonValue);
+};
+
+export const resetCodebookSession = (opts: ResetCodebookSessionOptions, book: JsonValue | null) => {
+    opts.setLoadedCodebook(book);
     opts.setLoadedCodebookSourcePath(null);
     opts.setLoadedCodebookExportHintPath(null);
     opts.setLoadedCodebookSavePath(null);
@@ -111,4 +126,8 @@ export const commitNewCodebookSession = (opts: {
     opts.setVarXmlIndex(null);
     if (opts.setDocumentLanguageProfile) opts.setDocumentLanguageProfile(null);
     else opts.setDocumentLanguages?.([]);
+};
+
+export const commitNewCodebookSession = (opts: ResetCodebookSessionOptions) => {
+    resetCodebookSession(opts, { name: 'codeBook', children: [] } as JsonValue);
 };

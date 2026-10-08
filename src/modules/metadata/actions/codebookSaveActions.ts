@@ -22,6 +22,7 @@ import * as hostDialogs from '../../../host/electron/codebookFileDialogs';
 import * as hostView from '../../../host/electron/codebookHostView';
 
 type CodebookSaveActionsDeps = {
+    ensureXmlIndexReady?: () => Promise<void>;
     getWindow: () => hostView.CodebookHostWindow | null;
     exportDdiXmlToPath: (backend: ReturnType<typeof getBackend>, outPath: string) => Promise<{ ok: boolean; error?: string }>;
     flushActiveRendererEdit?: typeof hostView.flushActiveRendererEdit;
@@ -53,6 +54,7 @@ export const createCodebookSaveActions = (deps: CodebookSaveActionsDeps) => {
             // store, but that store may still be filling in the background.
             // Complete it here before writing the final document.
             const res = await saveDdiXmlDocument({
+                ensureXmlIndexReady: deps.ensureXmlIndexReady,
                 filePath,
                 getLoadedCodebook,
                 getSourcePath: getLoadedCodebookSourcePath,

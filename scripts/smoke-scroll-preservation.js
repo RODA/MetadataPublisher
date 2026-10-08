@@ -131,6 +131,7 @@ const main = async () => {
     
     const actions = cdbact.createCodebookActions({
         getMainWindow: () => win,
+        confirmDiscardUnsavedChanges: async () => true,
         dropTempDir,
     });
     const loadResult = await actions.loadCodebookFile(droppedTestFile);

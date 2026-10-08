@@ -3,7 +3,6 @@
 import { BrowserWindow } from 'electron';
 import type { Dialog, MenuItemConstructorOptions } from 'electron';
 import { IpcEvent } from '../../transport/ipcRoutes';
-import * as cdb from '../../modules/metadata/codebook';
 import type { AuxiliaryWindowManager } from './mainProcessAuxiliaryWindows';
 import { createLogger } from '../../library/logger';
 import { closeFocusedAuxiliaryWindow } from './focusedWindowClose';
@@ -21,6 +20,7 @@ type BackendBootGate = {
 
 type CodebookActions = {
     newCodebook?: () => Promise<boolean> | boolean;
+    closeCodebook: () => Promise<boolean> | boolean;
     promptLoadCodebook: () => Promise<unknown> | unknown;
     promptSaveDDIXml?: () => Promise<unknown> | unknown;
     promptSaveAsDDIXml?: () => Promise<unknown> | unknown;
@@ -39,7 +39,6 @@ type BuildMainMenuTemplateOptions = {
     setLocale: (lang: string) => void;
     settings: SettingsStore;
     t: (key: string) => string;
-    confirmDiscardUnsavedChanges: () => Promise<boolean>;
 };
 
 const broadcastNewDocument = (): void => {
@@ -83,7 +82,6 @@ export const buildMainMenuTemplate = (options: BuildMainMenuTemplateOptions): Me
         setLocale,
         settings,
         t,
-        confirmDiscardUnsavedChanges,
     } = options;
 
     const reportMenuError = (action: string, error: unknown): void => {
@@ -116,19 +114,7 @@ export const buildMainMenuTemplate = (options: BuildMainMenuTemplateOptions): Me
                     const focusedWindow = BrowserWindow.getFocusedWindow();
                     const mainWindow = getMainWindow();
                     if (closeFocusedAuxiliaryWindow(focusedWindow, mainWindow)) return;
-                    if (!await confirmDiscardUnsavedChanges()) return;
-
-                    cdb.setLoadedCodebook(null);
-                    cdb.setLoadedCodebookSourcePath(null);
-                    cdb.setLoadedCodebookExportHintPath(null);
-                    cdb.setLoadedCodebookSavePath(null);
-                    cdb.setLoadedCodebookImportSource('unknown');
-                    cdb.setVarXmlIndex(null);
-                    cdb.setShadowXmlPath(null);
-                    cdb.clearVarXmlOverrides();
-                    cdb.clearVarXmlFragments();
-                    cdb.setCodebookDirty(false);
-                    cdb.setDocumentLanguages([]);
+                    if (!await codebookActions.closeCodebook()) return;
 
                     broadcastNewDocument();
                 } catch (error) {

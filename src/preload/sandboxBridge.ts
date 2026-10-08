@@ -5,6 +5,7 @@
 
 import { contextBridge, ipcRenderer } from 'electron';
 import { IpcSend } from '../transport/ipcRoutes';
+import { interpolateTranslation } from '../i18n/translator';
 import type { IpcEventRoute, IpcInvokeRoute, IpcSendRoute } from '../transport/ipcRoutes';
 import type { IpcInvokeArgs, IpcInvokeResult, TypedIpcInvokeRoute } from '../transport/ipcContracts';
 
@@ -50,13 +51,7 @@ const exposeAppClientBridge = () => {
 const exposeLocaleBridge = () => {
     expose('i18n', {
         t: (key: string, vars?: Record<string, string>) => {
-            let phrase = key;
-            if (vars) {
-                for (const [name, value] of Object.entries(vars)) {
-                    phrase = phrase.replace(new RegExp(`\\{${name}\\}`, 'g'), value);
-                }
-            }
-            return phrase;
+            return interpolateTranslation(key, vars);
         },
         getLocale: () => currentLocale,
         setLocale: (lang: string) => {

@@ -18,6 +18,7 @@ type BackgroundVarIndexDeps = {
     readFragment: (filePath: string, start: number, end: number) => Promise<string>;
     setVarXmlFragment: (name: string, xml: string, prefix?: string) => void;
     persistVarFragmentAndOrder: (name: string, xml: string) => Promise<void>;
+    getVarXmlOverride?: (name: string) => { xml: string } | null | undefined;
     primeLanguageProjections?: (name: string, xml: string) => void;
     isUserActive: (idleMs: number) => boolean;
     onResult?: (result: BackgroundVarIndexResult) => void;
@@ -58,6 +59,38 @@ export const createBackgroundVarIndexController = (deps: BackgroundVarIndexDeps)
     let scheduledPromise: Promise<BackgroundVarIndexResult> | null = null;
     let runInFlight: Promise<BackgroundVarIndexResult> | null = null;
     let lastResult: BackgroundVarIndexResult | null = null;
+    let pauseCount = 0;
+    const resumeWaiters = new Set<() => void>();
+    const activeSteps = new Set<Promise<void>>();
+    const wakePausedJobs = () => { for (const wake of resumeWaiters) wake(); resumeWaiters.clear(); };
+    const waitUntilResumed = async (token: { aborted: boolean }) => {
+        while (pauseCount && !token.aborted) {
+            await new Promise<void>(resolve => resumeWaiters.add(resolve));
+        }
+    };
+    const trackStep = async (step: () => Promise<void>) => {
+        const promise = step();
+        activeSteps.add(promise);
+        try { await promise; } finally { activeSteps.delete(promise); }
+    };
+    const pause = async (): Promise<() => void> => {
+        pauseCount++;
+        let released = false;
+        const resume = () => {
+            if (released) return;
+            released = true;
+            pauseCount--;
+            wakePausedJobs();
+        };
+        try {
+            await Promise.all([...activeSteps]);
+            return resume;
+        } catch (error) {
+            resume();
+            throw error;
+        }
+    };
+
 
     const publish = (result: BackgroundVarIndexResult): BackgroundVarIndexResult => {
         lastResult = result;
@@ -66,6 +99,7 @@ export const createBackgroundVarIndexController = (deps: BackgroundVarIndexDeps)
     };
 
     const abort = () => {
+        wakePausedJobs();
         if (bgIndexStartTimer) {
             clearTimeout(bgIndexStartTimer);
             bgIndexStartTimer = null;
@@ -141,13 +175,20 @@ export const createBackgroundVarIndexController = (deps: BackgroundVarIndexDeps)
                         return;
                     }
                 }
-                const items = batch.splice(0, batch.length);
+                const items = batch.splice(0, batch.length).map(item => {
+                    const edited = deps.getVarXmlOverride?.(item.name);
+                    const signal = edited?.xml ? deriveVarSignalsFromVarXmlJs(edited.xml) : null;
+                    return signal ? { ...item, signal } : item;
+                });
                 lastFlushAt = now;
                 await updateDatasetVarSignalsBatchVoid(backend, items);
             };
 
             let cursor = 0;
             while (!token.aborted) {
+                await waitUntilResumed(token);
+                if (token.aborted) break;
+                if (pauseCount) continue;
                 const current = Array.from(index.vars.keys());
                 if (current.length > names.length) {
                     names.push(...current.slice(names.length));
@@ -168,35 +209,45 @@ export const createBackgroundVarIndexController = (deps: BackgroundVarIndexDeps)
                 const entry = index.vars.get(varName);
                 if (!entry) continue;
 
-                try {
-                    const xml = await deps.readFragment(index.filePath, entry.start, entry.end);
-                    try { deps.setVarXmlFragment(varName, xml, entry.prefix || ''); } catch (error) {
-                        failures += 1;
-                        log.warn('failed to cache background-indexed variable fragment', { name: varName, error });
-                    }
-                    try { await deps.persistVarFragmentAndOrder(varName, xml); } catch (error) {
-                        failures += 1;
-                        log.warn('failed to persist background-indexed variable fragment', { name: varName, error });
-                    }
-                    if (!deps.isUserActive(1200)) {
-                        try { deps.primeLanguageProjections?.(varName, xml); } catch (error) {
+                await trackStep(async () => {
+                    try {
+                        const sourceXml = await deps.readFragment(index.filePath, entry.start, entry.end);
+                        const xml = deps.getVarXmlOverride?.(varName)?.xml || sourceXml;
+                        if (token.aborted) return;
+                        try { deps.setVarXmlFragment(varName, xml, entry.prefix || ''); } catch (error) {
                             failures += 1;
-                            log.debug('failed to prime variable language projections', { name: varName, error });
+                            log.warn('failed to cache background-indexed variable fragment', { name: varName, error });
                         }
+                        try { await deps.persistVarFragmentAndOrder(varName, xml); } catch (error) {
+                            failures += 1;
+                            log.warn('failed to persist background-indexed variable fragment', { name: varName, error });
+                        }
+                        if (token.aborted) return;
+                        if (!deps.isUserActive(1200)) {
+                            try { deps.primeLanguageProjections?.(varName, xml); } catch (error) {
+                                failures += 1;
+                                log.debug('failed to prime variable language projections', { name: varName, error });
+                            }
+                        }
+                        const signal = deriveVarSignalsFromVarXmlJs(xml);
+                        if (!signal) return;
+                        batch.push({ name: varName, signal });
+                        eagerProcessed += 1;
+                        processed += 1;
+                        await flush(false);
+                    } catch (error) {
+                        failures += 1;
+                        log.debug('failed to process background-indexed variable fragment', { name: varName, error });
                     }
-                    const signal = deriveVarSignalsFromVarXmlJs(xml);
-                    if (!signal) continue;
-                    batch.push({ name: varName, signal });
-                    eagerProcessed += 1;
-                    processed += 1;
-                    await flush(false);
-                } catch (error) {
-                    failures += 1;
-                    log.debug('failed to process background-indexed variable fragment', { name: varName, error });
-                }
+                });
             }
 
-            if (!token.aborted) await flush(true);
+            while (!token.aborted) {
+                await waitUntilResumed(token);
+                if (pauseCount) continue;
+                if (!token.aborted) await trackStep(() => flush(true));
+                break;
+            }
             if (token.aborted) return { ok: true, status: 'aborted', processed, failures };
             if (index.error) {
                 return {
@@ -256,6 +307,7 @@ export const createBackgroundVarIndexController = (deps: BackgroundVarIndexDeps)
 
     return {
         abort,
+        pause,
         getLastResult: () => lastResult,
         schedule,
         waitForIdle: () => scheduledPromise ?? runInFlight ?? Promise.resolve(lastResult ?? {

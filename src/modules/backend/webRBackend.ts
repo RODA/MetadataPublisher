@@ -13,7 +13,7 @@ import type {
     BackendRunOptions,
     BackendRunResult,
 } from './types';
-import { parseRunResult } from './rUtils';
+import { buildMetadataCommandCall, buildRunCommandCall, parseRunResult } from './rUtils';
 
 const logger = createLogger('backend:webr');
 const packageLibraryMountpoint = '/.dialogr-library';
@@ -72,11 +72,8 @@ class WebRBackend implements Backend {
             return { ok: false, error: 'WebR backend is not ready' };
         }
 
-        const returnFlag = opts?.returnValue === false ? 'FALSE' : 'TRUE';
         try {
-            const raw = await this.webR.evalRString(
-                `run_cmd(${JSON.stringify(cmd)}, return = ${returnFlag})`
-            );
+            const raw = await this.webR.evalRString(buildRunCommandCall(cmd, opts));
             return parseRunResult(raw);
         } catch (error) {
             return {
@@ -108,13 +105,10 @@ class WebRBackend implements Backend {
             return { ok: false, error: 'WebR backend is not ready' };
         }
 
-        const returnFlag = opts?.returnValue === false ? 'FALSE' : 'TRUE';
         try {
             await this.syncRequestFileToWebR(request);
             if (generation !== this.generation || !this.webR) throw new Error('R session changed');
-            const raw = await this.webR.evalRString(
-                `run_metadata_command(${JSON.stringify(JSON.stringify(request))}, return = ${returnFlag})`
-            );
+            const raw = await this.webR.evalRString(buildMetadataCommandCall(request, opts));
             return parseRunResult(raw);
         } catch (error) {
             return {
@@ -171,6 +165,11 @@ class WebRBackend implements Backend {
                     ok: false,
                     error: result.error || 'Dataset export failed',
                 };
+            }
+            if ((result.result as { written?: boolean } | undefined)?.written === false) {
+                return { ok: true, stream: new ReadableStream<Uint8Array>({
+                    start(controller) { controller.close(); },
+                }) };
             }
 
             const data = await this.webR.FS.readFile(tempFilePath);
@@ -267,7 +266,7 @@ class WebRBackend implements Backend {
         if (!this.webR) return;
         try {
             await this.webR.FS.mkdir(path);
-        } catch (error) {
+        } catch {
             // Ignore if directory already exists
         }
     }

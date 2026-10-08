@@ -1,6 +1,7 @@
 /** Verifies reusable and invalidation-safe multilingual variable projections. */
 
 const assert = require('node:assert/strict');
+const cdb = require('../dist/modules/metadata/codebook');
 const test = require('node:test');
 
 const {
@@ -19,6 +20,17 @@ const bilingualVariable = (romanian, english) => [
     '<catgry><catValu>1</catValu><labl xml:lang="ro">Da</labl><labl xml:lang="en">Yes</labl></catgry>',
     '</var>',
 ].join('');
+
+test('replacing an XML index invalidates projections of the previous file', t => {
+    t.after(() => cdb.setVarXmlIndex(null));
+    const index = filePath => ({ filePath, vars: new Map(), stop() {}, ready: true, xmlns: '' });
+    cdb.setVarXmlIndex(index('/first.xml'));
+    projectVariableLanguage('v1', bilingualVariable('Vechi', 'Old'), 'ro');
+    assert.equal(getCachedVariableLanguageProjection('v1', 'ro').label, 'Vechi');
+    cdb.setVarXmlIndex(index('/second.xml'));
+    assert.equal(getCachedVariableLanguageProjection('v1', 'ro'), undefined);
+    assert.equal(projectVariableLanguage('v1', bilingualVariable('Nou', 'New'), 'ro').label, 'Nou');
+});
 
 test('language projections are primed once per fragment and language', () => {
     clearVariableLanguageProjections();

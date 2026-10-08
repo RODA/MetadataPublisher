@@ -21,7 +21,7 @@ import type {
     BackendRunOptions,
     BackendRunResult,
 } from './types';
-import { parseRunResult } from './rUtils';
+import { buildMetadataCommandCall, buildRunCommandCall, parseRunResult } from './rUtils';
 import { createPriorityTaskQueue, type TaskPriority } from './priorityTaskQueue';
 
 const logger = createLogger('backend:r');
@@ -525,18 +525,14 @@ const isMetadataCommandBarrier = (request: unknown): boolean => {
     ]).has(kind);
 };
 const runCmd = (cmd: string, opts?: BackendRunOptions): Promise<BackendRunResult> => {
-    const returnFlag = opts?.returnValue === false ? 'FALSE' : 'TRUE';
     return nativeRWorker
-        // Use JSON encoding to safely embed arbitrary text as an R string literal.
-        // This avoids quoting/escaping issues when `cmd` itself contains quotes/backslashes.
-        .evalRString(`run_cmd(${JSON.stringify(cmd)}, return = ${returnFlag})`)
+        .evalRString(buildRunCommandCall(cmd, opts))
         .then((raw) => parseRunResult(raw));
 };
 
 const runMetadataCommand = (request: unknown, opts?: BackendRunOptions): Promise<BackendRunResult> => {
-    const returnFlag = opts?.returnValue === false ? 'FALSE' : 'TRUE';
     return nativeRWorker
-        .evalRString(`run_metadata_command(${JSON.stringify(JSON.stringify(request))}, return = ${returnFlag})`)
+        .evalRString(buildMetadataCommandCall(request, opts))
         .then((raw) => parseRunResult(raw));
 };
 
