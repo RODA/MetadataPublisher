@@ -7,11 +7,11 @@ const child = spawn(process.execPath,[process.env.npm_execpath,'run',task],{stdi
 let tail='';
 const output = destination => chunk => {
     destination.write(chunk);
-    tail=(tail+String(chunk)).slice(-8192);
+    tail=(tail+String(chunk)).slice(-3000);
 };
 child.stdout.on('data',output(process.stdout));child.stderr.on('data',output(process.stderr));
 child.on('error',error=>{process.stderr.write(error.message+'\n');process.exitCode=1;});
-child.on('exit',(code,signal)=>{
+child.on('close',(code,signal)=>{
     process.exitCode=code ?? 1;
     if(code===0)return;
     const message=(tail||`Check stopped with ${signal||code}`).replace(/\x1b\[[0-9;]*m/g,'')
