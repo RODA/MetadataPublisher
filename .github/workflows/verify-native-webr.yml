@@ -1,6 +1,8 @@
 name: Verify native and WebR consumers
 
 on:
+  push:
+    branches: [main]
   pull_request:
   workflow_dispatch:
 
