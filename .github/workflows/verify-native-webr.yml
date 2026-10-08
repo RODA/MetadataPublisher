@@ -27,6 +27,7 @@ jobs:
     env:
       CSC_IDENTITY_AUTO_DISCOVERY: false
       MP_R_PORTABLE_BASE_URL: https://github.com/dusadrian/binaries/releases/download/R_Portable
+      MP_GITHUB_TOKEN: ${{ github.token }}
     steps:
       - uses: actions/checkout@v5
       - uses: actions/setup-node@v5
@@ -35,14 +36,15 @@ jobs:
       - name: Install dependencies
         run: npm install
       - name: Prepare and verify published runtime
-        run: npm run prepare:r-portable
+        run: npm run ci:check -- prepare:r-portable
       - name: Run common regressions and bundled R checks
-        run: npm run verify:regressions
+        run: npm run ci:check -- verify:regressions
       - name: Build browser consumer
         if: runner.os == 'Linux'
-        run: |
-          npm run build:web
-          npx playwright install --with-deps chromium
+        run: npm run ci:check -- build:web
+      - name: Install smoke browser
+        if: runner.os == 'Linux'
+        run: npm run ci:check -- ci:browser
       - name: Verify native and WebR, scale and interruption recovery
         if: runner.os == 'Linux'
         run: xvfb-run -a npm run smoke:runtime-parity
