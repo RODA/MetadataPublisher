@@ -1,0 +1,55 @@
+<?xml version="1.0" encoding="UTF-8"?><codeBook><stdyDscr><citation><titlStmt><titl>Runtime parity study</titl></titlStmt></citation></stdyDscr><fileDscr><fileTxt><dimensns><caseQnty>4</caseQnty><varQnty>5</varQnty></dimensns></fileTxt><notes ID="rawdata" subject="R dataset, serialized gzip">eJyVlMuO0zAUhk8cp0krWiL1Bbpix6xZIOgCISGxQoxUVpHbuDMRiQN20nZHn2WeBIn3QbNgiSbIt1w8KYgs4ub4d/35/MdnMwMAH/DEAz8AAAiuP759/gLAX8oPADQHAAwAHgAgJVbfGKkYhqnU5WRLcwCIe8HovQyustQRo3dvHOVsn52qmtPkkTY4Zml1CwBzQ+A5giilu6wguehp5PMAgGJNela6D2Xx445lxKwDM8Zf67Ki6erZ6uWB5DV9ZeI4J6LSe3mNi6sPVtGTUSBX8cQeqNP4jSU86+0RAHZiinohJ1//0oE11uO3e/kO79ZLMM8o2VyTmZxcgHtq4Qayjq/zF/djSPP5A76Wa7PWvJvvPb7Oxl1OhDAc2ASXt+RAWaJKJ6dpIr4IYaYWwymb98Ou4iKRbxOZpGW9zamz20StEyaXqM3lBTZGCmrZkAn6n6hlCa/ZZ1YemT7+YOmUkURVjVwu9/Iu7BExknDCbqjRoS5f557+kZ8L7Webh3FDY2voUPefjt5rDuuoO46cKGMpPZkOgbruIHWh3OenibWFl9I95VxaXfGM3TjTeEsENTGLGGtEFXMSZxPtXnvrUtSMmzJtbGGMmxA2bi0UGWt/ktNIHeCUVJJ81pHI+cD9J9mscsLbgg5ZXVCe7f7ufrvoH+4PdQP3vRH3oTtIe+TAtujMImLVwQyubRjmNM71jIYA3S3h5fHKXjJVKzLdTdP8dtLU9teUVORqz0khk/rwB6GU4rQ=</notes></fileDscr><dataDscr>    <var ID="fixture_id" name="id" dcml="0">
+      <labl>Label id</labl>
+      <valrng>
+        <range UNITS="INT" min="1" max="4"/>
+      </valrng>
+      <sumStat type="vald" wgtd="not-wgtd">4</sumStat>
+      <sumStat type="invd" wgtd="not-wgtd">0</sumStat>
+      <varFormat type="numeric">F1.0</varFormat>
+    </var>
+    <var ID="fixture_text" name="text">
+      <labl>Label text</labl>
+      <sumStat type="vald" wgtd="not-wgtd">4</sumStat>
+      <sumStat type="invd" wgtd="not-wgtd">0</sumStat>
+      <varFormat type="character">A1</varFormat>
+    </var>
+    <var ID="fixture_decimal" name="decimal" dcml="2">
+      <labl>Label decimal</labl>
+      <valrng>
+        <range UNITS="REAL" min="1.25" max="4.75"/>
+      </valrng>
+      <sumStat type="vald" wgtd="not-wgtd">3</sumStat>
+      <sumStat type="invd" wgtd="not-wgtd">1</sumStat>
+      <varFormat type="numeric">F4.2</varFormat>
+    </var>
+    <var ID="fixture_labelled" name="labelled" dcml="2">
+      <labl>Label labelled</labl>
+      <invalrng>
+        <range UNITS="REAL" min="97" max="98"/>
+      </invalrng>
+      <sumStat type="vald" wgtd="not-wgtd">1</sumStat>
+      <sumStat type="invd" wgtd="not-wgtd">3</sumStat>
+      <catgry>
+        <catValu>1.25</catValu>
+        <labl>Yes</labl>
+        <catStat type="freq">1</catStat>
+      </catgry>
+      <catgry missing="Y">
+        <catValu>99</catValu>
+        <labl>Unknown</labl>
+        <catStat type="freq">1</catStat>
+      </catgry>
+      <varFormat type="numeric">F4.2</varFormat>
+    </var>
+<?xml version="1.0" encoding="UTF-8"?>
+<var ID="fixture_declared" name="declared" dcml="0">
+  <labl>Label declared</labl>
+  <invalrng>
+    <range UNITS="INT" min="97" max="98"/>
+    <item VALUE="99"/>
+  </invalrng>
+  <sumStat type="vald" wgtd="not-wgtd">1</sumStat>
+  <sumStat type="invd" wgtd="not-wgtd">3</sumStat>
+  <varFormat type="numeric">F1.0</varFormat>
+</var>
+</dataDscr></codeBook>

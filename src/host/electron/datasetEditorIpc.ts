@@ -40,6 +40,15 @@ export const registerDatasetEditorIpc = (options: DatasetEditorIpcOptions): void
             const backend = getBackend();
             const res = await cdbact.getDatasetContent(backend, rowStart, rowCount, colStart, colCount) as any;
             if (res && res.columnsData) {
+                // jsonlite auto_unbox emits scalar vectors for one-row windows.
+                // Normalize them before indexing, or a string cell becomes its
+                // first character and a true missing flag becomes false.
+                const values = (value: any): any[] => Array.isArray(value) ? value : value == null ? [] : [value];
+                res.rowNames = values(res.rowNames);
+                const columnsData = res.columnsData.map((column: any) => ({
+                    display: values(column.display), raw: values(column.raw),
+                    declaredMissing: values(column.declaredMissing),
+                }));
                 const rows: any[][] = [];
                 const actualRowCount = res.rowCount;
                 const actualColCount = res.colCount;
@@ -47,9 +56,9 @@ export const registerDatasetEditorIpc = (options: DatasetEditorIpcOptions): void
                     const rowCells: any[] = [];
                     for (let c = 0; c < actualColCount; c++) {
                         rowCells.push({
-                            display: res.columnsData[c]?.display?.[r] ?? '',
-                            raw: res.columnsData[c]?.raw?.[r] ?? '',
-                            declaredMissing: res.columnsData[c]?.declaredMissing?.[r] === true
+                            display: columnsData[c]?.display?.[r] ?? '',
+                            raw: columnsData[c]?.raw?.[r] ?? '',
+                            declaredMissing: columnsData[c]?.declaredMissing?.[r] === true
                         });
                     }
                     rows.push(rowCells);

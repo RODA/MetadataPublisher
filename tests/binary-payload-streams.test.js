@@ -103,8 +103,9 @@ test('stream codebook load decodes embedded base64 directly into backend binary 
             supportsBinaryPayloads: true,
         },
         ensureReady: async () => 'ready',
-        run: async () => ({ ok: true }),
-        runMetadataCommand: async () => ({ ok: true }),
+        run: async () => ({ ok: true, result: 'xml' }),
+        runMetadataCommand: async request => ({ ok: true, ...(request.kind === 'get-dataset-origin' ? {result:'xml'} : {}) }),
+        getEmbeddedDataset: async () => ({ok:true,stream:new Blob([]).stream()}),
         loadEmbeddedDataset: async (stream) => {
             loadedBytes = await readBytes(stream);
             return { ok: true };
@@ -160,11 +161,12 @@ test('stream codebook load result reports embedded dataset load failures', async
                 supportsBinaryPayloads: true,
             },
             ensureReady: async () => 'ready',
-            run: async () => ({ ok: true }),
-            runMetadataCommand: async () => ({ ok: true }),
+            run: async () => ({ ok: true, result: 'xml' }),
+            runMetadataCommand: async request => ({ ok: true, ...(request.kind === 'get-dataset-origin' ? {result:'xml'} : {}) }),
+        getEmbeddedDataset: async () => ({ok:true,stream:new Blob([]).stream()}),
             loadEmbeddedDataset: async (stream) => {
-                await readBytes(stream);
-                return { ok: false, error: 'synthetic embedded load failure' };
+                const bytes = await readBytes(stream);
+                return bytes.length ? { ok: false, error: 'synthetic embedded load failure' } : {ok:true};
             },
         },
         new Blob([xml]).stream(),
@@ -176,4 +178,50 @@ test('stream codebook load result reports embedded dataset load failures', async
         reason: 'xml-load-failed',
         error: 'synthetic embedded load failure',
     });
+});
+
+// The actual stream loader is also the storage loader, so a failure after data
+// transfer must restore edited bytes and origin before another request runs.
+test('failed stream loads restore exact previous bytes and origin, including malformed trailing XML', async () => {
+    let bytes = Uint8Array.from([9, 8, 7]);
+    let origin = 'foreign';
+    let loads = 0;
+    const backend = {
+        mode:'web', capabilities:{supportsBinaryPayloads:true}, ensureReady:async()=> 'ready',
+        run: async()=>({ok:true,result:origin}),
+        runMetadataCommand:async request=> { if(request.kind==='get-dataset-origin')return {ok:true,result:origin};if (request.kind === 'set-dataset-origin') origin = request.origin; return {ok:true}; },
+        getEmbeddedDataset:async()=>({ok:true,stream:new Blob([bytes]).stream()}),
+        loadEmbeddedDataset:async stream=> {
+            const incoming = await readBytes(stream);
+            loads++;
+            bytes = incoming;
+            if (incoming[0] === 65) return {ok:false,error:'invalid serialization'};
+            return {ok:true};
+        },
+    };
+    for (const xml of [
+        '<codeBook><fileDscr><notes ID="rawdata" subject="R dataset, serialized gzip">QUJD</notes></fileDscr></codeBook>',
+        '<codeBook><fileDscr><notes ID="rawdata" subject="R dataset, serialized gzip">QUJD</notes></fileDscr></wrong>',
+        '<wrong/>',
+    ]) {
+        const result = await loadCodebookXmlStreamResultWithDeps(backend,new Blob([xml]).stream(),{appVersion:'test',getDdiElement:()=>null});
+        assert.equal(result.ok,false);
+        assert.deepEqual(bytes,Uint8Array.from([9,8,7]));
+        assert.equal(origin,'foreign');
+    }
+    assert.ok(loads >= 3);
+});
+
+test('origin update failures abort stream loading and restore the previous dataset contract',async()=>{
+    let failed=false,loads=0;
+    const backend={mode:'web',capabilities:{supportsBinaryPayloads:true},ensureReady:async()=> 'ready',
+        runMetadataCommand:async request=>{
+            if(request.kind==='get-dataset-origin')return {ok:true,result:'foreign'};
+            if(request.kind==='set-dataset-origin'&&!failed){failed=true;return {ok:false,error:'origin write failed'};}
+            return {ok:true};
+        },getEmbeddedDataset:async()=>({ok:true,stream:new Blob([Uint8Array.of(9,8)]).stream()}),
+        loadEmbeddedDataset:async stream=>{assert.deepEqual(await readBytes(stream),Uint8Array.of(9,8));loads++;return {ok:true};}
+    };
+    const result=await loadCodebookXmlStreamResultWithDeps(backend,new Blob(['<codeBook/>']).stream(),{appVersion:'test',getDdiElement:()=>null});
+    assert.equal(result.ok,false);assert.match(result.error,/origin write failed/);assert.equal(loads,1);
 });

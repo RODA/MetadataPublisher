@@ -59,7 +59,7 @@ jobs:
       - name: Setup Node
         uses: actions/setup-node@v5
         with:
-          node-version: 20
+          node-version: 24
 
       - name: Install dependencies
         run: npm install
@@ -67,8 +67,16 @@ jobs:
       - name: Prepare bundled R runtime
         run: npm run prepare:r-portable
 
-      - name: Build TypeScript output
-        run: npm run build
+      - name: Run shared regressions and bundled R checks
+        run: npm run verify:regressions
+
+      - name: Build WebR consumer and install smoke browser
+        run: |
+          npm run build:web
+          npx playwright install --with-deps chromium
+
+      - name: Verify native and WebR application parity
+        run: xvfb-run -a npm run smoke:runtime-parity
 
       - name: Build Electron app (Linux Intel)
         run: npx electron-builder --linux AppImage deb --x64 --publish never
@@ -80,6 +88,11 @@ jobs:
 
       - name: Smoke packaged app security
         run: xvfb-run -a npm run smoke:packaged-security
+
+      - name: Verify packaged application workflows
+        env:
+          MP_PARITY_ELECTRON_PATH: ${{ github.workspace }}/build/output/linux-unpacked/metadata-publisher
+        run: xvfb-run -a npm run smoke:runtime-parity -- --native-only
 
       - name: Rename Linux artifacts
         run: npm run rename:linux
@@ -124,7 +137,7 @@ jobs:
       - name: Setup Node
         uses: actions/setup-node@v5
         with:
-          node-version: 20
+          node-version: 24
 
       - name: Install dependencies
         run: npm install
@@ -132,14 +145,22 @@ jobs:
       - name: Prepare bundled R runtime
         run: npm run prepare:r-portable
 
-      - name: Build TypeScript output
-        run: npm run build
+      - name: Run shared regressions and bundled R checks
+        run: npm run verify:regressions
+
+      - name: Verify native application workflows
+        run: npm run smoke:runtime-parity -- --native-only
 
       - name: Build Electron app (Windows Intel)
         run: npx electron-builder --win nsis portable --x64 --publish never
 
       - name: Smoke packaged app security
         run: npm run smoke:packaged-security
+
+      - name: Verify packaged application workflows
+        env:
+          MP_PARITY_ELECTRON_PATH: ${{ github.workspace }}/build/output/win-unpacked/MetadataPublisher.exe
+        run: npm run smoke:runtime-parity -- --native-only
 
       - name: Rename Windows artifacts
         run: npm run rename:win
@@ -206,7 +227,7 @@ jobs:
       - name: Setup Node
         uses: actions/setup-node@v5
         with:
-          node-version: 20
+          node-version: 24
 
       - name: Verify macOS signing secrets
         shell: bash
@@ -223,8 +244,11 @@ jobs:
       - name: Prepare bundled R runtime
         run: npm run prepare:r-portable
 
-      - name: Build TypeScript output
-        run: npm run build
+      - name: Run shared regressions and bundled R checks
+        run: npm run verify:regressions
+
+      - name: Verify native application workflows
+        run: npm run smoke:runtime-parity -- --native-only
 
       - name: Build Electron app (macOS Intel, signed)
         run: npx electron-builder --mac dmg zip --x64 --publish never -c.mac.forceCodeSigning=true
@@ -247,6 +271,11 @@ jobs:
 
       - name: Smoke packaged app security
         run: npm run smoke:packaged-security
+
+      - name: Verify packaged application workflows
+        env:
+          MP_PARITY_ELECTRON_PATH: ${{ github.workspace }}/build/output/mac/MetadataPublisher.app/Contents/MacOS/MetadataPublisher
+        run: npm run smoke:runtime-parity -- --native-only
 
       - name: Rename macOS artifacts
         run: npm run rename:mac

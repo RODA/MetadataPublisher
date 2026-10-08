@@ -4,6 +4,7 @@
  */
 
 import * as fs from 'fs';
+import { writeStreamToPathAtomic } from '../storage/atomicStreamFile';
 import * as os from 'os';
 import * as path from 'path';
 import { spawn, spawnSync } from 'child_process';
@@ -543,28 +544,6 @@ const binaryTempPath = (label: string): string => {
     );
 };
 
-const writeBinaryStreamToFile = async (
-    stream: ReadableStream<Uint8Array>,
-    filePath: string
-): Promise<void> => {
-    const reader = stream.getReader();
-    const writer = fs.createWriteStream(filePath);
-    try {
-        while (true) {
-            const next = await reader.read();
-            if (next.done) break;
-            await new Promise<void>((resolve, reject) => {
-                writer.write(next.value, (error) => error ? reject(error) : resolve());
-            });
-        }
-    } finally {
-        reader.releaseLock();
-        await new Promise<void>((resolve, reject) => {
-            writer.end((error?: Error | null) => error ? reject(error) : resolve());
-        });
-    }
-};
-
 const readableBinaryFile = (filePath: string): ReadableStream<Uint8Array> => {
     const nodeStream = fs.createReadStream(filePath);
     const removeFile = () => {
@@ -584,7 +563,7 @@ const loadEmbeddedDataset = async (
         if (init !== 'ready') return { ok: false, error: 'Backend not ready' };
         const filePath = binaryTempPath('dataset-load');
         try {
-            await writeBinaryStreamToFile(stream, filePath);
+            await writeStreamToPathAtomic(stream, filePath, fs);
             return await runMetadataCommand({
                 kind: 'load-embedded-dataset-binary-file',
                 filePath,
@@ -839,6 +818,33 @@ const restart = async (): Promise<BackendInitStatus> => enqueueBackendRun(async 
 }, 'control', true);
 
 export const nativeBackend: Backend = {
+    checkpointStorage: {
+        async discard(id) {
+            if (!/^mp-checkpoint-[a-zA-Z0-9]+$/.test(id)) throw new Error('Invalid native checkpoint identity.');
+            await fs.promises.rm(path.join(os.tmpdir(), id), { recursive: true, force: true });
+        },
+        async capture(stream) {
+            let directory: string;
+            try { directory = await fs.promises.mkdtemp(path.join(os.tmpdir(), 'mp-checkpoint-')); }
+            catch (error) { try { await stream.cancel(); } catch {} throw error; }
+            const file = path.join(directory, 'dataset.bin');
+            try { await writeStreamToPathAtomic(stream, file, fs); }
+            catch (error) { await fs.promises.rm(directory, { recursive: true, force: true }); throw error; }
+            let disposed = false;
+            return {
+                id: path.basename(directory),
+                async open() {
+                    if (disposed) throw new Error('Dataset checkpoint has been released.');
+                    return Readable.toWeb(fs.createReadStream(file)) as ReadableStream<Uint8Array>;
+                },
+                async dispose() {
+                    if (disposed) return;
+                    await fs.promises.rm(directory, { recursive: true, force: true });
+                    disposed = true;
+                },
+            };
+        },
+    },
     mode: 'nativer',
     capabilities: {
         supportsHostMounts: false,

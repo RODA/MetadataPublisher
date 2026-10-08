@@ -15,6 +15,7 @@ import {
     setLoadedCodebookImportSource,
     setLoadedCodebookSavePath,
     setLoadedCodebookSourcePath,
+    setLoadedCodebookRecoveryPath,
     setShadowXmlPath,
     setVarXmlIndex,
     setDocumentLanguages,
@@ -22,8 +23,9 @@ import {
     getDocumentLanguageState,
 } from '../codebook';
 import { dumpCodebookJson } from '../core/codebookDiagnostics';
-import { resetCodebookSession } from '../io/codebookSession';
+import { prepareCodebookSessionReset } from '../io/codebookSession';
 import * as hostView from '../../../host/electron/codebookHostView';
+import { pauseRendererRequests } from '../runtime/documentOperations';
 
 const logger = createLogger('metadata:session');
 
@@ -31,9 +33,12 @@ type CodebookSessionActionsDeps = {
     getWindow: () => hostView.CodebookHostWindow | null;
     dropTempDir: string;
     abortBackgroundIndex: () => void | Promise<void>;
+    pauseBackgroundIndex?: () => Promise<() => void>;
     confirmDiscardUnsavedChanges: () => Promise<boolean>;
     flushActiveRendererEdit?: typeof hostView.flushActiveRendererEdit;
     clearBackendDataset: () => Promise<void>;
+    withBackendRollback?: (operation: () => Promise<void>) => Promise<void>;
+    prepareCheckpoint?: () => Promise<void>;
 };
 
 export const createCodebookSessionActions = (deps: CodebookSessionActionsDeps) => {
@@ -78,36 +83,47 @@ export const createCodebookSessionActions = (deps: CodebookSessionActionsDeps) =
             hostView.sendCover(win, i18n.t(createNew ? 'menu.file.new' : 'menu.file.close'));
         }
 
+        const resumeRenderer = await pauseRendererRequests();
+        let resumeIndex: (() => void) | undefined;
         try {
+            await deps.prepareCheckpoint?.();
+            resumeIndex = await deps.pauseBackgroundIndex?.();
             // Clear R before publishing a reset; a failed clear leaves the
             // document and its index available. Then stop and drain work tied
             // to the old fragments before replacing the session.
-            await deps.clearBackendDataset();
-            await deps.abortBackgroundIndex();
-            resetCodebookSession({
-                setLoadedCodebook,
-                setLoadedCodebookSourcePath,
-                setLoadedCodebookExportHintPath,
-                setLoadedCodebookSavePath,
-                setLoadedCodebookImportSource,
-                setCodebookDirty,
-                setDataDscrTouched,
-                clearVarXmlOverrides,
-                clearVarXmlFragments,
-                clearVarFragmentStore,
-                setShadowXmlPath,
-                setVarXmlIndex,
-                setDocumentLanguages,
-                setDocumentLanguageProfile,
-            }, createNew ? { name: 'codeBook', children: [] } : null);
+            await (deps.withBackendRollback ?? (operation => operation()))(async () => {
+                const publish = prepareCodebookSessionReset({
+                    setLoadedCodebook,
+                    setLoadedCodebookSourcePath,
+                    setLoadedCodebookRecoveryPath,
+                    setLoadedCodebookExportHintPath,
+                    setLoadedCodebookSavePath,
+                    setLoadedCodebookImportSource,
+                    setCodebookDirty,
+                    setDataDscrTouched,
+                    clearVarXmlOverrides,
+                    clearVarXmlFragments,
+                    clearVarFragmentStore,
+                    setShadowXmlPath,
+                    setVarXmlIndex,
+                    setDocumentLanguages,
+                    setDocumentLanguageProfile,
+                }, createNew ? { name: 'codeBook', children: [] } : null);
+                await deps.clearBackendDataset();
+                await deps.abortBackgroundIndex();
+                publish();
+            });
 
             // Publish only after every session field has been reset, so both
             // renderer broadcasts describe the same clean codebook state.
+            resumeRenderer();
             broadcastMonolang();
             broadcastDocumentLanguageState();
             hostView.broadcastLoadedCodebook(getLoadedCodebook());
             return true;
         } finally {
+            resumeIndex?.();
+            resumeRenderer();
             hostView.removeCover(win);
         }
     };

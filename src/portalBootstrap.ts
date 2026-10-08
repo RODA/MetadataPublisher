@@ -19,6 +19,7 @@ import { installPortalMenu } from './renderer/main/portalMenu';
 import { createPortalAuxiliaryWindows } from './renderer/main/portalAuxiliaryWindows';
 import * as cdb from './modules/metadata/codebook';
 import { writeFileSync } from './modules/storage/fsMock';
+import { createBrowserDocumentRecoveryStorage, acquireBrowserDocumentRecoveryStorage } from './modules/storage/browserDocumentRecoveryStorage';
 import {
     loadPortalHostConfig,
     type PortalHostConfig,
@@ -130,11 +131,16 @@ const confirmDiscardUnsavedChanges = async (): Promise<boolean> => {
     return confirm('Discard unsaved changes?');
 };
 
+const dropTempDir = '/virtual/drops';
+let documentRecoveryStorage: ReturnType<typeof createBrowserDocumentRecoveryStorage> = null;
 const codebookActions = createCodebookActions({
+    getDocumentRecoveryStorage: () => documentRecoveryStorage,
     getMainWindow: () => mockMainWindow as any,
-    dropTempDir: '/tmp',
+    dropTempDir,
     confirmDiscardUnsavedChanges,
     flushActiveRendererEdit: () => flushActiveDocumentEdit(),
+    resolveExportPath: () => '/virtual/export.xml',
+    completeExport: waitForPortalExportWrite,
 });
 
 const sha256Hex = async (bytes: Uint8Array): Promise<string> => {
@@ -241,7 +247,7 @@ registerMainProcessIpc({
     backendBoot: mockBackendBoot as any,
     codebookActions,
     dialog: mockDialog as any,
-    dropTempDir: '/tmp',
+    dropTempDir,
     getBackend,
     getMainWindow: () => mockMainWindow as any,
     hostDirname: '',
@@ -294,22 +300,6 @@ const configureHostPersistence = (config: PortalHostConfig): void => {
         });
     }
 
-    const save = codebookActions.promptSaveDDIXml?.bind(codebookActions);
-    const saveAs = codebookActions.promptSaveAsDDIXml?.bind(codebookActions);
-    const persist = async (operation: (() => Promise<boolean>) | undefined): Promise<boolean> => {
-        if (!operation) return false;
-        const exported = await operation();
-        if (!exported) return false;
-        try {
-            await waitForPortalExportWrite();
-            return true;
-        } catch (error) {
-            cdb.setCodebookDirty(true);
-            throw error;
-        }
-    };
-    codebookActions.promptSaveDDIXml = () => persist(save);
-    codebookActions.promptSaveAsDDIXml = () => persist(saveAs);
 };
 
 // 4. Load host configuration, initialize the runtime, and start the UI.
@@ -317,6 +307,11 @@ const configureHostPersistence = (config: PortalHostConfig): void => {
     try {
         await durableAssetCacheReady;
         const hostConfig = await loadPortalHostConfig();
+        // Embedded/remote workspaces own their document identity and recovery.
+        // Standalone WebR recovery stays in this browser origin's private files.
+        if (window.parent === window && hostConfig.runtime.kind === 'webr' && !hostConfig.initialDocument) {
+            documentRecoveryStorage = await acquireBrowserDocumentRecoveryStorage();
+        }
         configureHostPersistence(hostConfig);
         registerBackend(createConfiguredBackend(hostConfig));
         cover.addCover(hostConfig.runtime.kind === 'remote'
@@ -325,6 +320,7 @@ const configureHostPersistence = (config: PortalHostConfig): void => {
         const initStatus = await getBackend().ensureReady();
         if (initStatus === 'ready') {
             await ensureDdiBundle();
+            await codebookActions.recoverInterruptedDocument();
             cover.removeCover();
             // Start the main editor Preact application
             await import('./renderer/main/mainApp');

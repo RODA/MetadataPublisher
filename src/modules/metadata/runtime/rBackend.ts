@@ -145,7 +145,7 @@ export const reconnectBackend = async (backend: Backend): Promise<boolean> => {
     }
 };
 
-const isRecoverableBackendError = function(error: unknown): boolean {
+export const isRecoverableBackendError = function(error: unknown): boolean {
     if (error instanceof DatasetRecoveryError) return false;
     const message = String(error instanceof Error ? error.message : error).toLowerCase();
 

@@ -50,3 +50,47 @@ test('DDI save aborts when the renderer edit flush fails', async () => {
     assert.equal(shown.length, 1);
     assert.equal(shown[0][1], 'synthetic renderer flush failure');
 });
+
+for (const fail of [false,true]) {
+    test(`Save keeps edits blocked until destination acknowledgment (${fail ? 'failure':'success'})`, async () => {
+        const cdb = require('../dist/modules/metadata/codebook');
+        const {runRendererRequest} = require('../dist/modules/metadata/runtime/documentOperations');
+        cdb.codebookStore.reset(); cdb.setLoadedCodebook({name:'codeBook',children:[]}); cdb.setCodebookDirty(true);
+        let acknowledge; let started; const exported = new Promise(resolve=> {started=resolve;});
+        const acknowledgment = new Promise(resolve=> {acknowledge=resolve;});
+        const shown = [];
+        const actions = createCodebookSaveActions({
+            getWindow:()=>({isDestroyed:()=>false,webContents:{send(){}}}),
+            flushActiveRendererEdit:async()=>true,
+            exportDdiXmlToPath:async()=>({ok:true}),
+            completeExport:async()=>{started();await acknowledgment;if(fail)throw new Error('write denied');},
+            showErrorBox:(_title,message)=>shown.push(message),
+        });
+        const saving=actions.saveDdiXmlToPath('/tmp/save.xml');await exported;
+        assert.equal(cdb.isCodebookDirty(),true);
+        await assert.rejects(runRendererRequest(()=>true),/being prepared/);
+        acknowledge();assert.equal(await saving,!fail);
+        assert.equal(cdb.isCodebookDirty(),fail);
+        assert.equal(cdb.getLoadedCodebookSavePath(),fail?null:'/tmp/save.xml');
+        assert.equal(await runRendererRequest(()=>true),true);
+        assert.deepEqual(shown,fail?['write denied']:[]);
+        cdb.codebookStore.reset();
+    });
+}
+
+test('a failed recovery snapshot keeps dirty state and the previous Save destination',async()=>{
+    const cdb=require('../dist/modules/metadata/codebook');
+    cdb.codebookStore.reset();cdb.setLoadedCodebook({name:'codeBook',children:[]});cdb.setCodebookDirty(true);
+    cdb.setLoadedCodebookSavePath('/old.xml');cdb.setLoadedCodebookRecoveryPath('/old-snapshot.xml');
+    const messages=[];const calls=[];
+    try{
+        const actions=createCodebookSaveActions({getWindow:()=>({isDestroyed:()=>false,webContents:{send(){}}}),
+            flushActiveRendererEdit:async()=>{},exportDdiXmlToPath:async()=>{calls.push('export');return {ok:true};},
+            completeExport:async()=>calls.push('ack'),recordExport:async()=>{calls.push('snapshot');throw new Error('snapshot denied');},
+            showErrorBox:(_title,message)=>messages.push(message)});
+        assert.equal(await actions.saveDdiXmlToPath('/new.xml'),false);
+        assert.deepEqual(calls,['export','ack','snapshot']);assert.equal(cdb.isCodebookDirty(),true);
+        assert.equal(cdb.getLoadedCodebookSavePath(),'/old.xml');assert.equal(cdb.getLoadedCodebookRecoveryPath(),'/old-snapshot.xml');
+        assert.deepEqual(messages,['snapshot denied']);
+    }finally{cdb.codebookStore.reset();}
+});

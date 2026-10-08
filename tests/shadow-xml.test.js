@@ -300,3 +300,9 @@ test('failed shadow rebuilds remove incomplete temporary files', async () => {
         await fs.promises.rm(tmp, { recursive: true, force: true });
     }
 });
+
+test('namespace prefixing preserves literal tags inside CDATA, comments and attributes',()=>{
+    const {prefixXmlFragment}=require('../dist/modules/metadata/fragments/shadowXml');
+    assert.equal(prefixXmlFragment('<var name="v" marker="a > b"><labl><![CDATA[<var>literal</var>]]><!-- <var/> --></labl><?test <var/>?></var>','ddi:'),
+        '<ddi:var name="v" marker="a > b"><ddi:labl><![CDATA[<var>literal</var>]]><!-- <var/> --></ddi:labl><?test <var/>?></ddi:var>');
+});

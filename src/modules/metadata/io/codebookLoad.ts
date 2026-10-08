@@ -25,6 +25,7 @@ import type { ParsedCodebookXml, ParseCodebookXmlOptions } from './xmlLoad';
 import { discoverDocumentLanguagesFromTree } from '../language/multilingualLabels';
 import { classifyDdiLanguageProfileFromTree } from '../language/ddiLanguageEvidenceFromTree';
 import { createBase64DecodeStream } from './base64Streams';
+import { preserveDataset } from '../runtime/datasetCheckpoint';
 import {
     createMinimalCodebookRoot,
     ensureForeignDescriptorsInCodebookTree,
@@ -34,6 +35,28 @@ import {
 type TimingLogger = (label: string, details?: Record<string, unknown>) => void;
 
 const log = createLogger('metadata:load');
+class InvalidCodebookError extends Error {}
+const activeLoads = new WeakSet<Backend>();
+
+// File, stream and storage consumers use the same rollback boundary. The menu
+// action keeps its checkpoint through shadow/session publication instead.
+const preservingDataset = async (
+    backend: Backend,
+    operation: () => Promise<Types.LoadCodebookResult>,
+    opts?: Parameters<Types.LoadCodebook>[2]
+): Promise<Types.LoadCodebookResult> => {
+    if (opts?.preserveCurrentDataset === false) return operation();
+    if (activeLoads.has(backend)) return loadFailure('load-failed', 'Another dataset load is in progress.');
+    activeLoads.add(backend);
+    try {
+        if (!await metadataRBackend.ensureBackendReadyNoUi(backend)) {
+            return loadFailure('backend-not-ready', 'Backend is not ready.');
+        }
+        return await preserveDataset(backend, operation, result => !result.ok);
+    } catch (error) {
+        return loadFailure('load-failed', error);
+    } finally { activeLoads.delete(backend); }
+};
 
 type CodebookLoadDeps = {
     appVersion: string;
@@ -146,6 +169,7 @@ const parseAndLoadEmbeddedDataset = async (
 ): Promise<ParsedCodebookXml> => {
     if (!backend.capabilities?.supportsBinaryPayloads || !backend.loadEmbeddedDataset) {
         const parsed = await parse({});
+        if (!parsed.tree) throw new InvalidCodebookError('The XML did not contain a valid codeBook root.');
         await sendEmbeddedDatasetB64ToR(backend, parsed.embeddedB64 || '', timingLog);
         return parsed;
     }
@@ -157,6 +181,7 @@ const parseAndLoadEmbeddedDataset = async (
         const parsed = await parse({
             onEmbeddedBase64Chunk: (chunk) => writer.write(chunk),
         });
+        if (!parsed.tree) throw new InvalidCodebookError('The XML did not contain a valid codeBook root.');
         await writer.close();
         const loaded = await loadPromise;
         if (!loaded.ok) {
@@ -172,7 +197,7 @@ const parseAndLoadEmbeddedDataset = async (
     }
 };
 
-export const loadCodebookResultWithDeps = async (
+const loadCodebookFileAttempt = async (
     backend: Backend,
     hostFilePath: string,
     deps: CodebookLoadDeps,
@@ -213,19 +238,12 @@ export const loadCodebookResultWithDeps = async (
         let parsedFromJs: JsonValue | null = null;
         let documentLanguages: string[] = [];
         let languageProfile: import('../language/ddiLanguageProfile').DdiLanguageProfile | undefined;
-        try {
-            await metadataRBackend.runMetadataCommandOrThrowNoUi(
-                backend,
-                setDatasetOriginRequest(isXmlInput ? 'xml' : 'foreign'),
-                setDatasetOriginCommand(isXmlInput ? 'xml' : 'foreign'),
-                { returnValue: false }
-            );
-        } catch (error) {
-            log.warn('failed to set dataset origin in backend', {
-                origin: isXmlInput ? 'xml' : 'foreign',
-                error,
-            });
-        }
+        await metadataRBackend.runMetadataCommandOrThrowNoUi(
+            backend,
+            setDatasetOriginRequest(isXmlInput ? 'xml' : 'foreign'),
+            setDatasetOriginCommand(isXmlInput ? 'xml' : 'foreign'),
+            { returnValue: false }
+        );
 
         if (isXmlInput) {
             const jsParseStart = tnow();
@@ -238,7 +256,7 @@ export const loadCodebookResultWithDeps = async (
                     deps.timingLog
                 );
             } catch (error) {
-                return loadFailure('xml-load-failed', error);
+                return loadFailure(error instanceof InvalidCodebookError ? 'invalid-codebook' : 'xml-load-failed', error);
             }
             parsedFromJs = parsed.tree;
             documentLanguages = parsed.languages;
@@ -324,6 +342,13 @@ export const loadCodebookResultWithDeps = async (
     }
 };
 
+export const loadCodebookResultWithDeps = (
+    backend: Backend, hostFilePath: string, deps: CodebookLoadDeps,
+    opts?: Parameters<Types.LoadCodebook>[2]
+): Promise<Types.LoadCodebookResult> => preservingDataset(
+    backend, () => loadCodebookFileAttempt(backend, hostFilePath, deps, opts), opts
+);
+
 export const loadCodebookWithDeps = async (
     backend: Backend,
     hostFilePath: string,
@@ -334,7 +359,7 @@ export const loadCodebookWithDeps = async (
     return result.ok ? result.codebook : null;
 };
 
-export const loadCodebookXmlStreamResultWithDeps = async (
+const loadCodebookStreamAttempt = async (
     backend: Backend,
     xmlStream: ReadableStream<Uint8Array | string>,
     deps: CodebookLoadDeps,
@@ -352,19 +377,12 @@ export const loadCodebookXmlStreamResultWithDeps = async (
 
     try {
         opts?.onStage?.('loading-file');
-        try {
-            await metadataRBackend.runMetadataCommandOrThrowNoUi(
-                backend,
-                setDatasetOriginRequest('xml'),
-                setDatasetOriginCommand('xml'),
-                { returnValue: false }
-            );
-        } catch (error) {
-            log.warn('failed to set dataset origin in backend', {
-                origin: 'xml',
-                error,
-            });
-        }
+        await metadataRBackend.runMetadataCommandOrThrowNoUi(
+            backend,
+            setDatasetOriginRequest('xml'),
+            setDatasetOriginCommand('xml'),
+            { returnValue: false }
+        );
 
         const jsParseStart = tnow();
         let parsed: ParsedCodebookXml;
@@ -375,7 +393,7 @@ export const loadCodebookXmlStreamResultWithDeps = async (
                 deps.timingLog
             );
         } catch (error) {
-            return loadFailure('xml-load-failed', error);
+            return loadFailure(error instanceof InvalidCodebookError ? 'invalid-codebook' : 'xml-load-failed', error);
         }
         const parsedFromJs = parsed.tree;
         const documentLanguages = parsed.languages;
@@ -409,6 +427,13 @@ export const loadCodebookXmlStreamResultWithDeps = async (
         return loadFailure('load-failed', err);
     }
 };
+
+export const loadCodebookXmlStreamResultWithDeps = (
+    backend: Backend, xmlStream: ReadableStream<Uint8Array | string>, deps: CodebookLoadDeps,
+    opts?: Parameters<Types.LoadCodebook>[2]
+): Promise<Types.LoadCodebookResult> => preservingDataset(
+    backend, () => loadCodebookStreamAttempt(backend, xmlStream, deps, opts), opts
+);
 
 export const loadCodebookXmlStreamWithDeps = async (
     backend: Backend,

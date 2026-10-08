@@ -1,4 +1,4 @@
-import { EventEmitter } from 'events';
+import { EventEmitter } from '../../renderer/main/browserEvents';
 
 const files = new Map<string, string | Uint8Array>();
 const directories = new Set<string>(['/', '/tmp', '/virtual', '/home']);
@@ -18,7 +18,8 @@ export const registerWriteHook = (hook: WriteHook): void => {
 };
 
 export const existsSync = (p: string): boolean => {
-    return files.has(p) || directories.has(normalizePath(p));
+    const normalized = normalizePath(p);
+    return files.has(normalized) || directories.has(normalized);
 };
 
 const normalizePath = (p: string): string => {
@@ -64,14 +65,15 @@ export const readFileSync = (p: string, options?: any): string | Uint8Array => {
     if (encoding === 'utf8') {
         return typeof data === 'string' ? data : new TextDecoder().decode(data);
     }
-    return typeof data === 'string' ? new TextEncoder().encode(data) : data;
+    return typeof data === 'string' ? new TextEncoder().encode(data) : new Uint8Array(data);
 };
 
 export const writeFileSync = (p: string, data: any): void => {
     const normalized = normalizePath(p);
     ensureParentDirectories(normalized);
-    files.set(normalized, data);
-    notifyWrite(normalized, data);
+    const owned = typeof data === 'string' ? data : new Uint8Array(data);
+    files.set(normalized, owned);
+    notifyWrite(normalized, owned);
 };
 
 export const mkdirSync = (p: string, options?: any): void => {
@@ -108,7 +110,7 @@ export const unlinkSync = (p: string): void => {
     files.delete(normalized);
 };
 
-export const statSync = (p: string): { isDirectory(): boolean } => {
+export const statSync = (p: string): { size: number; isFile(): boolean; isDirectory(): boolean } => {
     const normalized = normalizePath(p);
     if (!files.has(normalized) && !directories.has(normalized)) {
         const err = new Error(`ENOENT: no such file or directory, stat '${p}'`);
@@ -116,6 +118,12 @@ export const statSync = (p: string): { isDirectory(): boolean } => {
         throw err;
     }
     return {
+        size: files.has(normalized) ? (typeof files.get(normalized) === 'string'
+            ? new TextEncoder().encode(files.get(normalized) as string).byteLength
+            : (files.get(normalized) as Uint8Array).byteLength) : 0,
+        isFile() {
+            return files.has(normalized);
+        },
         isDirectory() {
             return directories.has(normalized);
         },
@@ -130,27 +138,45 @@ export const constants = {
 };
 
 export const createReadStream = (p: string, options?: any) => {
-    void options;
     const emitter = new EventEmitter();
-
-    // XML loading consumes Node streams through async iteration. Keep the
-    // event-emitter surface for legacy callers and expose the same bytes to
-    // `for await` consumers used by the incremental parser.
-    (emitter as any)[Symbol.asyncIterator] = async function* () {
-        yield readFileSync(p);
-    };
-
-    // Defer emitting data events until next tick so listeners can register
-    setTimeout(() => {
-        try {
-            const data = readFileSync(p);
-            emitter.emit('data', data);
-            emitter.emit('end');
-        } catch (err) {
-            emitter.emit('error', err);
+    const stream = emitter as any;
+    stream.destroyed = false;
+    stream.closed = false;
+    stream.destroy = stream.close = () => {
+        if (!stream.closed) {
+            stream.destroyed = stream.closed = true;
+            emitter.emit('close');
         }
+        return stream;
+    };
+    const chunks = function* () {
+        const raw = readFileSync(p);
+        const bytes = typeof raw === 'string' ? new TextEncoder().encode(raw) : raw;
+        const size = Math.max(1, Number(options?.highWaterMark) || 64 * 1024);
+        for (let start = 0; start < bytes.length && !stream.destroyed; start += size) {
+            yield bytes.slice(start, start + size);
+        }
+    };
+    stream[Symbol.asyncIterator] = async function* () {
+        try { yield* chunks(); } finally { stream.destroy(); }
+    };
+    // Event consumers (the shared variable index) and async consumers (XML
+    // loading/export) use the same byte chunks. Start after listeners attach.
+    setTimeout(() => {
+        if (!emitter.listenerCount('data') || stream.destroyed) return;
+        try {
+            const iterator = chunks();
+            const pump = () => {
+                if (stream.destroyed) return;
+                try {
+                    const next = iterator.next();
+                    if (next.done) { emitter.emit('end'); stream.destroy(); }
+                    else { emitter.emit('data', next.value); setTimeout(pump, 0); }
+                } catch (error) { emitter.emit('error', error); stream.destroy(); }
+            };
+            pump();
+        } catch (error) { emitter.emit('error', error); stream.destroy(); }
     }, 0);
-
     return emitter;
 };
 
@@ -221,6 +247,9 @@ export const createWriteStream = (p: string, options?: any) => {
 
 // Promises implementation
 export const promises = {
+    async stat(p: string) {
+        return statSync(p);
+    },
     async writeFile(p: string, data: any): Promise<void> {
         writeFileSync(p, data);
     },
@@ -271,16 +300,19 @@ export const promises = {
         }
     },
     async open(p: string, flags: string) {
-        void flags;
+        if (flags !== 'r') throw new Error(`Unsupported virtual open flags: ${flags}`);
+        // Open must fail immediately, before a writer starts a replacement.
+        const raw = readFileSync(p);
+        const data = typeof raw === 'string' ? new TextEncoder().encode(raw) : raw;
+        let closed = false;
         return {
             async read(buffer: Uint8Array, offset: number, length: number, position: number) {
-                const raw = readFileSync(p);
-                const data = typeof raw === 'string' ? new TextEncoder().encode(raw) : raw;
+                if (closed) throw new Error('File handle is closed');
                 const chunk = data.subarray(position, position + length);
                 buffer.set(chunk, offset);
                 return { bytesRead: chunk.length, buffer };
             },
-            async close() {},
+            async close() { closed = true; },
         };
     },
 };

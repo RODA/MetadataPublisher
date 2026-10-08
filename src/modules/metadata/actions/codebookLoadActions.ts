@@ -19,6 +19,7 @@ import {
     setLoadedCodebookImportSource,
     setLoadedCodebookSavePath,
     setLoadedCodebookSourcePath,
+    setLoadedCodebookRecoveryPath,
     setShadowXmlPath,
     setVarXmlIndex,
     setVarFragmentOrder,
@@ -37,11 +38,14 @@ import * as hostView from '../../../host/electron/codebookHostView';
 import { createStableImportSource } from '../io/codebookPaths';
 import { captureDatasetCheckpoint, recoverPendingDataset, retainDatasetRecovery, DatasetRecoveryError, type DatasetCheckpoint } from '../runtime/datasetCheckpoint';
 import type { MetadataRCommand } from '../runtime/rCommands';
+import { isRecoverableBackendError } from '../runtime/rBackend';
+import { pauseRendererRequests } from '../runtime/documentOperations';
 
 type CodebookLoadActionsDeps = {
     getWindow: () => hostView.CodebookHostWindow | null;
     getBackend?: typeof getBackend;
     captureDatasetCheckpoint?: typeof captureDatasetCheckpoint;
+    prepareCheckpoint?: () => Promise<void>;
     pauseBackgroundIndex: () => Promise<() => void>;
     showErrorBox?: typeof hostDialogs.showErrorBox;
     dropTempDir: string;
@@ -92,9 +96,7 @@ const shouldRetryLoadResult = (
     // input and other deterministic failures should be reported immediately.
     if (!result) return true;
     if (result.ok) return false;
-    return result.reason === 'backend-not-ready' ||
-        result.reason === 'foreign-convert-failed' ||
-        result.reason === 'xml-load-failed';
+    return result.reason === 'backend-not-ready' || isRecoverableBackendError(result.error);
 };
 
 export const createCodebookLoadActions = (deps: CodebookLoadActionsDeps) => {
@@ -137,6 +139,7 @@ export const createCodebookLoadActions = (deps: CodebookLoadActionsDeps) => {
         let checkpoint: DatasetCheckpoint | undefined;
         let attempted = false;
         let published = false;
+        let resumeRenderer: (() => void) | undefined;
         try {
             // If the caller might delete the file (ex. drop temp dir), create a durable copy and treat it as source.
             let stableSourcePath = hostFilePath;
@@ -161,6 +164,8 @@ export const createCodebookLoadActions = (deps: CodebookLoadActionsDeps) => {
                 return { ok: false, reason: 'stable-import-copy-failed', error: message };
             }
 
+            resumeRenderer = await pauseRendererRequests();
+            await deps.prepareCheckpoint?.();
             resumeIndex = await deps.pauseBackgroundIndex();
             try {
                 checkpoint = await (deps.captureDatasetCheckpoint ?? captureDatasetCheckpoint)(backend);
@@ -177,6 +182,7 @@ export const createCodebookLoadActions = (deps: CodebookLoadActionsDeps) => {
                 // turns their nullable result into the same contract.
                 if (deps.loadCodebookResult) {
                     return deps.loadCodebookResult(backend, effectiveLoadPath, {
+                        preserveCurrentDataset: false,
                         onStage: () => {
                             if (!win || win.isDestroyed()) return;
                             try {
@@ -187,6 +193,7 @@ export const createCodebookLoadActions = (deps: CodebookLoadActionsDeps) => {
                 }
 
                 const codebook = await deps.loadCodebook(backend, effectiveLoadPath, {
+                    preserveCurrentDataset: false,
                     onStage: () => {
                         if (!win || win.isDestroyed()) return;
                         try {
@@ -237,6 +244,7 @@ export const createCodebookLoadActions = (deps: CodebookLoadActionsDeps) => {
                 userDataDir: (deps.getUserDataDir ?? appEnvironment.getHostUserDataDir)(),
                 setLoadedCodebook,
                 setLoadedCodebookSourcePath,
+                setLoadedCodebookRecoveryPath,
                 setLoadedCodebookExportHintPath,
                 setLoadedCodebookSavePath,
                 setCodebookDirty,
@@ -262,9 +270,11 @@ export const createCodebookLoadActions = (deps: CodebookLoadActionsDeps) => {
             published = true;
             failedStableCopyPath = null;
             setLoadedCodebookImportSource(importSource);
+            resumeRenderer?.();
+            resumeRenderer = undefined;
             deps.timingLog('loadCodebookFile:shadow-copy', { ms: deps.now() - shadowStart });
             schedulePostLoadMetadataWork({
-                effectiveLoadPath,
+                effectiveLoadPath: committed.sourcePath,
                 isXmlInput,
                 scheduleXmlIndex: deps.scheduleXmlIndex,
             });
@@ -285,11 +295,17 @@ export const createCodebookLoadActions = (deps: CodebookLoadActionsDeps) => {
                     const resume = resumeIndex;
                     resumeIndex = undefined;
                     // Keep both the bytes and the pause if R cannot recover yet.
-                    retainDatasetRecovery(backend, async () => { await restore(); resume?.(); });
+                    const recoveryCheckpoint = checkpoint;
+                    retainDatasetRecovery(backend, async () => {
+                        await restore();
+                        try { await recoveryCheckpoint.dispose(); } catch {}
+                        resume?.();
+                    });
                     await recoverPendingDataset(backend);
-                }
+                } else if (checkpoint) { try { await checkpoint.dispose(); } catch {} }
             } finally {
                 resumeIndex?.();
+                resumeRenderer?.();
                 hostView.removeCover(win);
             }
         }
