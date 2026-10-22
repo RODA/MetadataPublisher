@@ -40,13 +40,12 @@ function run(cmd, args, opts = {}) {
 })();
 
 (async () => {
-  // Local packaging obeys the same regression contract as release workflows.
-  await run.npm('verify:regressions');
+  // Packaging builds fresh application assets. Run verification explicitly or in CI.
+  await run.npm('build');
 
   if (isLinux) {
     // Use the Linux-specific builder to avoid mac config, then rename
     await run(process.execPath, ['scripts/build-linux.js']);
-    await run.npm('smoke:packaged-import');
     await run.npm('rename:linux');
     return;
   }
@@ -99,11 +98,9 @@ function run(cmd, args, opts = {}) {
     }
   }
   await run(process.execPath, [builderCli, ...builderArgs]);
-  await run.npm('smoke:packaged-import');
 
   if (isMac) {
     await run.npm('rename:mac');
-    await run.npm('verify:mac-artifacts');
     return;
   }
 

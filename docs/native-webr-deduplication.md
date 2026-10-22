@@ -1428,3 +1428,17 @@ workflow installs the existing artifact and does not rebuild or publish releases
 - Deferred: none.
 - Next: equivalent Windows native-dialog/menu checks in a disposable hosted
   desktop, followed by the remaining macOS permission and recovery/scale cases.
+
+## Local packaging command boundary
+
+User-directed correction after slice 14: `npm run dist:sign` compiles the current
+application, packages/signs it and applies the platform artifact names. `npm run
+dist` uses the same build path with its existing unsigned configuration. Neither
+command runs `verify:regressions`, packaged import smokes or artifact verification.
+The electron-builder hook only reads the bundled dependency versions; it no longer
+launches R. Runtime staging still validates its output, and explicit verification
+commands and the existing CI release gates remain available and unchanged.
+
+This corrects the command scope; it does not advance the reliability backlog.
+Original items 1–3 remain done and item 4 remains partial, with the same open
+Windows/macOS interactive checks, other Linux desktops, recovery and scale cases.

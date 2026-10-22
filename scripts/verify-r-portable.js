@@ -90,14 +90,12 @@ const verifyRuntime = (runtimeDirectory, options = {}) => {
   return versions;
 };
 
-// electron-builder calls this for every local and CI packaging lane.
+// Packaging only checks dependency metadata. Runtime execution belongs to the
+// explicit verify:r-portable command, runtime staging, and CI verification.
 const beforePack = async (context) => {
   const runtime = path.join(context.packager.projectDir, 'R-runtime');
-  const targetArch = { 0: 'ia32', 1: 'x64', 2: 'armv7l', 3: 'arm64', 4: 'universal' }[context.arch];
-  const versions = context.electronPlatformName === process.platform && targetArch === process.arch
-    ? verifyRuntime(runtime)
-    : validateRuntimeMetadata(runtime);
-  console.log(`[verify-r-portable] Packaging DDIwR ${versions.DDIwR}.`);
+  const versions = validateRuntimeMetadata(runtime);
+  console.log(`[packaging] Bundling DDIwR ${versions.DDIwR}.`);
 };
 
 if (require.main === module) {
