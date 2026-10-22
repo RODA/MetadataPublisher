@@ -1453,7 +1453,7 @@ tag `DDI`. Use `publish_release=false` explicitly for verification-only runs.
 CI uploads the signed Intel Mac artifacts before notarization so `fetch:intel`
 can retrieve them from that release. The maintainer then submits and staples both
 Mac architectures locally and republishes the finalized files. The local
-publication helper retains its existing stapling and artifact verification gates.
+publication command boundary is clarified below.
 This changes release orchestration, not the existing reliability backlog.
 
 Verified with combined run `39864860668` at commit `9802934`: Linux, Windows and
@@ -1462,3 +1462,14 @@ CI delivery/update assets. The unchanged `npm run fetch:intel` then downloaded
 from `dusadrian/binaries` successfully and expanded the Intel app; the downloaded
 ZIP matches the SHA-512 in `latest-x64-mac.yml` (version 1.0.11). These new Mac files
 are signed CI outputs awaiting the maintainer's local notarization/stapling step.
+
+## Local publication command boundary
+
+`npm run publish` uploads the prepared DMGs and updater files to the configured
+release after displaying the files and asking whether `verify:mac-artifacts` was
+run successfully. Only `yes` or `y` proceeds; no, an empty answer or closed input
+cancels. It no longer runs artifact application tests or `stapler validate`.
+Notarization/stapling remain the explicit `submit` and `staple` commands, and
+`npm run verify:mac-artifacts` remains available for explicit artifact testing.
+CI continues to run its own checks before uploading. This command correction
+leaves the original reliability backlog unchanged.

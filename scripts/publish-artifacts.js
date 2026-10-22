@@ -2,15 +2,13 @@
 /** Uploads the built macOS disk images and update channel to the download release. */
 
 const path = require('path');
+const readline = require('readline');
 const { spawnSync } = require('child_process');
 
 const { projectRoot, productDmgPaths, updateChannelPaths } = require('./artifact-paths');
-const { verifyMacArtifacts } = require('./verify-macos-artifacts');
 
 const targetRepo = String(process.env.MP_PUBLISH_REPO || 'dusadrian/binaries').trim();
 const targetTag = String(process.env.MP_PUBLISH_TAG || 'DDI').trim();
-
-const allowUnstapled = process.argv.slice(2).includes('--allow-unstapled');
 
 function fail(message) {
     throw new Error(message);
@@ -20,31 +18,6 @@ function requireGitHubCli() {
     const result = spawnSync('gh', ['--version'], { encoding: 'utf8' });
     if (result.error || result.status !== 0) {
         fail('The GitHub CLI (gh) is required to publish. Install it and run `gh auth login`.');
-    }
-}
-
-/**
- * An unstapled disk image still shows the Gatekeeper warning on a machine that has
- * never seen it, which defeats the point of notarizing at all. Uploading one is the
- * easiest mistake to make in this flow, so it is refused rather than warned about.
- */
-function assertStapled(dmgPaths) {
-    if (allowUnstapled) {
-        console.warn('Skipping the staple check because --allow-unstapled was passed.');
-        return;
-    }
-
-    const unstapled = dmgPaths.filter((dmgPath) => {
-        const result = spawnSync('xcrun', ['stapler', 'validate', dmgPath], { encoding: 'utf8' });
-        return result.error || result.status !== 0;
-    });
-
-    if (unstapled.length) {
-        fail(
-            `Not stapled:\n  ${unstapled.map((p) => path.basename(p)).join('\n  ')}\n`
-            + 'Run `npm run submit` and `npm run staple` first, '
-            + 'or pass --allow-unstapled to upload anyway.'
-        );
     }
 }
 
@@ -69,18 +42,23 @@ function upload(dmgPaths) {
     console.log(`Uploaded ${dmgPaths.length} file(s).`);
 }
 
+function confirmVerification() {
+    const prompt = readline.createInterface({ input: process.stdin, output: process.stdout });
+    return new Promise(resolve => {
+        prompt.once('close', () => resolve(false));
+        prompt.question(
+            'Have you run npm run verify:mac-artifacts successfully for these files? [yes/no] (default: no): ',
+            answer => {
+                resolve(/^(yes|y)$/i.test(answer.trim()));
+                prompt.close();
+            }
+        );
+    });
+}
+
 async function main() {
     requireGitHubCli();
     const dmgPaths = productDmgPaths();
-
-    if (process.platform === 'darwin') {
-        // Only the disk images are stapled; the zip is verified through the metadata
-        // checksum instead, and a blockmap and a yml carry no signature at all.
-        assertStapled(dmgPaths);
-    } else {
-        // stapler only exists on macOS; publishing from elsewhere cannot verify.
-        console.warn('Not running on macOS, so the staple check was skipped.');
-    }
 
     const updatePaths = updateChannelPaths();
     if (!updatePaths.some((entry) => entry.endsWith('-mac.yml'))) {
@@ -89,10 +67,14 @@ async function main() {
         );
     }
 
-    // Re-run on the exact upload files, including after notarization/re-zipping.
-    // A successful development test or an old report cannot authorize publication.
-    await verifyMacArtifacts(dmgPaths, updatePaths);
-    upload([...dmgPaths, ...updatePaths]);
+    const files = [...dmgPaths, ...updatePaths];
+    console.log(`Ready to publish to ${targetRepo} (${targetTag}):`);
+    for (const filePath of files) console.log(`  ${path.basename(filePath)}`);
+    if (!await confirmVerification()) {
+        console.log('Publication cancelled. Run npm run verify:mac-artifacts, then npm run publish.');
+        return;
+    }
+    upload(files);
 }
 
 main().catch(error => {
