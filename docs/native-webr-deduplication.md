@@ -1215,7 +1215,8 @@ its corresponding stapled app. Final Mac evidence is retained in ignored
 `build/release-verification/macos-artifacts.json`. Native delivery receipts are
 retained in `build/ci-diagnostics/linux-final/` and `windows-final/`.
 
-Unplanned but done: GitHub substituted workflow defaults for an empty release
+Historical policy (superseded by the release-upload correction below): GitHub
+substituted workflow defaults for an empty release
 input, causing the otherwise successful Linux/Intel Mac jobs to upload before
 the intended build-only review. Added an explicit typed publication switch,
 defaulting to false; an empty tag is no longer advertised as a reliable upload
@@ -1442,3 +1443,15 @@ commands and the existing CI release gates remain available and unchanged.
 This corrects the command scope; it does not advance the reliability backlog.
 Original items 1–3 remain done and item 4 remains partial, with the same open
 Windows/macOS interactive checks, other Linux desktops, recovery and scale cases.
+
+## Release upload correction
+
+The build-only default and CI Mac stapling gate above broke the maintainer's
+intended release flow. All four manual build workflows now default
+`publish_release` to true and upload verified outputs to `dusadrian/binaries`,
+tag `DDI`. Use `publish_release=false` explicitly for verification-only runs.
+CI uploads the signed Intel Mac artifacts before notarization so `fetch:intel`
+can retrieve them from that release. The maintainer then submits and staples both
+Mac architectures locally and republishes the finalized files. The local
+publication helper retains its existing stapling and artifact verification gates.
+This changes release orchestration, not the existing reliability backlog.

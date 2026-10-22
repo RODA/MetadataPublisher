@@ -4,9 +4,9 @@ on:
   workflow_dispatch:
     inputs:
       publish_release:
-        description: Publish verified outputs to the release. Build-only by default.
+        description: Upload verified builds to the release; disable for a build-only run.
         required: false
-        default: false
+        default: true
         type: boolean
       release_tag:
         description: Existing release tag for uploads; publish_release controls publication.
@@ -145,9 +145,8 @@ jobs:
             exit 1
           fi
           printf 'Uploading %s\n' "${files[@]}"
-          # CI may build signed files without a notary ticket. Those remain
-          # available as workflow artifacts; public downloads must be stapled.
-          for dmg in build/output/*.dmg; do xcrun stapler validate "$dmg"; done
+          # Upload the signed Intel build for fetch:intel. Notarization and
+          # stapling happen locally before the finalized Mac files are republished.
           cmd=(gh release upload "$RELEASE_TAG" --repo "$TARGET_REPO")
           if [ "$OVERWRITE_RELEASE_ASSETS" = "true" ]; then
             cmd+=(--clobber)

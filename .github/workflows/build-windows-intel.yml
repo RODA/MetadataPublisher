@@ -4,9 +4,9 @@ on:
   workflow_dispatch:
     inputs:
       publish_release:
-        description: Publish verified outputs to the release. Build-only by default.
+        description: Upload verified builds to the release; disable for a build-only run.
         required: false
-        default: false
+        default: true
         type: boolean
       release_tag:
         description: Existing release tag for uploads; publish_release controls publication.
