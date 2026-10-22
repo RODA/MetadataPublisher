@@ -58,7 +58,7 @@ async function main() {
     delete env.MP_PACKAGED_IMPORT_CONFIG;
     delete env.MP_PACKAGED_SECURITY_SMOKE_OUTPUT;
     const log = fs.openSync(path.join(evidence, 'desktop.log'), 'a');
-    const manager = spawn('xfwm4', ['--compositor=off'], { env, stdio: ['ignore', log, log] });
+    const manager = spawn('xfwm4', ['--compositor=off', '--sm-client-disable'], { env, stdio: ['ignore', log, log] });
     let finder;
     let mainWindow;
     const openTitle = 'Load a dataset or a metadata file';
@@ -87,7 +87,10 @@ async function main() {
             { ...env, R_HOME: runtime, R_LIBS_USER: path.join(runtime, 'library'), R_LIBS_SITE: path.join(runtime, 'library') });
     };
     try {
-        await delay(1000);
+        await waitFor(() => {
+            assert.equal(manager.exitCode, null, 'Window manager exited during startup');
+            return /window id #/.test(run('xprop', ['-root', '_NET_SUPPORTING_WM_CHECK'], true));
+        }, 'window manager readiness', 20000);
         finder = spawn('xfce4-appfinder', [], { env, stdio: ['ignore', log, log] });
         const finderWindow = await waitFor(() => windows('Application Finder')[0], 'Xfce application launcher');
         activate(finderWindow); type('MetadataPublisher'); await delay(700); screenshot('01-launcher'); key('Return');
