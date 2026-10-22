@@ -4,12 +4,12 @@ on:
   workflow_dispatch:
     inputs:
       publish_release:
-        description: Upload verified outputs to the release. Disable for build-only runs.
+        description: Publish verified outputs to the release. Build-only by default.
         required: false
-        default: true
+        default: false
         type: boolean
       release_tag:
-        description: Existing release tag to upload build outputs to. Leave empty to skip release upload.
+        description: Existing release tag for uploads; publish_release controls publication.
         required: false
         default: DDI
         type: string
@@ -336,6 +336,7 @@ jobs:
         run: npm run rename:mac
 
       - name: Verify exact DMG and updater ZIP import
+        id: verified_mac_delivery
         run: npm run verify:mac-artifacts
 
       - name: Upload macOS files to GitHub release
@@ -363,6 +364,9 @@ jobs:
             exit 1
           fi
           printf 'Uploading %s\n' "${files[@]}"
+          # CI may build signed files without a notary ticket. Those remain
+          # available as workflow artifacts; public downloads must be stapled.
+          for dmg in build/output/*.dmg; do xcrun stapler validate "$dmg"; done
           cmd=(gh release upload "$RELEASE_TAG" --repo "$TARGET_REPO")
           if [ "$OVERWRITE_RELEASE_ASSETS" = "true" ]; then
             cmd+=(--clobber)
@@ -379,6 +383,7 @@ jobs:
           path: build/release-verification/
           if-no-files-found: ignore
       - name: Retain verified delivery artifacts
+        if: ${{ always() && steps.verified_mac_delivery.outcome == 'success' }}
         uses: actions/upload-artifact@v4
         with:
           name: delivery-${{ runner.os }}-${{ runner.arch }}

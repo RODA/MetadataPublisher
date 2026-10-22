@@ -1183,3 +1183,52 @@ and bundled-R regressions. Done: integration and local checks. Still open:
 execute the merged source on all target platforms and validate final signed
 artifacts. Deferred: none. Next: push, run the native CI builds without public
 release upload, and rebuild the ARM artifact from the merged source.
+
+## Cross-platform release verification results (2026-10-22)
+
+The release is 1.0.11. The production application changes from the newer main
+were retained. Follow-up verification changes corrected Electron raw-ASAR reads,
+menu completion waits, progressive XML readiness, and Windows portable 8.3 path
+aliases. These corrections preserve exact content and runtime-identity checks;
+they do not substitute mock metadata or suppress failed assertions.
+
+| Target | Build / source | Verified delivery formats |
+| --- | --- | --- |
+| macOS ARM | Local signed build, `875accb` | Read-only mounted DMG and extracted updater ZIP; exact local ESS SAV also passed drop/edit/Save/fresh-process reopen. |
+| macOS Intel | Run `39843108091`, job `120049230574`, `875accb` | Signed DMG/ZIP passed CI; downloaded files matched CI hashes, then both notarized/stapled formats passed again locally through Rosetta. |
+| Linux Intel | Run `39844609259`, `af12d3c` | Extracted AppImage and Debian applications passed the packaged import, metadata, missingness, active-edit Save and fresh-process reopen checks. |
+| Windows Intel | Run `39845094525`, `5608728` | Azure-signed portable EXE and an application silently installed by the setup EXE passed the same checks. Native canonical paths prove the portable app uses its own R despite short TEMP aliases. |
+
+Every tested application actually loaded bundled DDIwR 0.22. The above source
+revisions differ in conditional verification code only; normal application
+workflows share the same production implementation. The latest consumer matrix
+for `5608728`, run `39845037403` attempt 2, passed Windows, Linux and macOS Intel.
+Its first Intel Mac attempt failed at GitHub API DNS resolution before any
+application check; only that failed job was rerun. Common checks include 392
+unit tests, lint, i18n, architecture, bundled R, native/WebR fixture parity,
+50,000-row workflows, checkpoint streaming, and interrupted-replacement recovery.
+
+Apple accepted ARM submission `bb39be67-5656-4a63-b993-621aa75c100f` and Intel
+submission `1e09c67f-9759-4662-907e-6c6e89137406`. Both application bundles and
+DMGs were stapled; each updater ZIP and checksum/blockmap were regenerated from
+its corresponding stapled app. Final Mac evidence is retained in ignored
+`build/release-verification/macos-artifacts.json`. Native delivery receipts are
+retained in `build/ci-diagnostics/linux-final/` and `windows-final/`.
+
+Unplanned but done: GitHub substituted workflow defaults for an empty release
+input, causing the otherwise successful Linux/Intel Mac jobs to upload before
+the intended build-only review. Added an explicit typed publication switch,
+defaulting to false; an empty tag is no longer advertised as a reliable upload
+switch. Mac public upload also requires a valid stapled DMG ticket, while
+functionally verified files remain downloadable as CI artifacts. Future
+build-only dispatches should set `publish_release=false` explicitly. Normal
+publications require `publish_release=true`; Mac notarization must precede it.
+The existing local publication helper independently enforces stapling and the
+exact DMG/ZIP functional gate.
+
+Done: all four supported native targets passed the bounded SPSS regression and
+release-format checks. Still open: the broader original item 4's real OS
+permission UI, additional arbitrary crash/autosave boundaries and general scale
+claims. Deferred: none. Next: final published-byte/updater verification, then
+return to those original item 4 limits. Items 1, 2 and 3 remain done; item 4
+remains partial. No application-wide or all-input stability claim is made.

@@ -4,12 +4,12 @@ on:
   workflow_dispatch:
     inputs:
       publish_release:
-        description: Upload verified outputs to the release. Disable for build-only runs.
+        description: Publish verified outputs to the release. Build-only by default.
         required: false
-        default: true
+        default: false
         type: boolean
       release_tag:
-        description: Existing release tag to upload build outputs to. Leave empty to skip release upload.
+        description: Existing release tag for uploads; publish_release controls publication.
         required: false
         default: DDI
         type: string
