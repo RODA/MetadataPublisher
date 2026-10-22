@@ -81,3 +81,17 @@ jobs:
         env:
           MP_PARITY_ELECTRON_PATH: ${{ github.workspace }}/${{ matrix.executable }}
         run: npm run ci:check -- smoke:runtime-parity --native-only
+
+      - name: Verify packaged import on Linux
+        if: runner.os == 'Linux'
+        run: xvfb-run -a npm run ci:check -- smoke:packaged-import
+      - name: Verify packaged import on macOS and Windows
+        if: runner.os != 'Linux'
+        run: npm run ci:check -- smoke:packaged-import
+      - name: Retain packaged import evidence
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: consumers-${{ runner.os }}-${{ runner.arch }}
+          path: build/release-verification/
+          if-no-files-found: ignore

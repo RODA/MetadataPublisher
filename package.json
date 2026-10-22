@@ -1,6 +1,6 @@
 {
   "name": "metadata-publisher",
-  "version": "1.0.9",
+  "version": "1.0.11",
   "description": "A metadata publishing tool",
   "main": "dist/main.js",
   "scripts": {
@@ -32,6 +32,9 @@
     "smoke:picker-lifecycle": "npm run build && electron scripts/smoke-picker-lifecycle.js /Users/dusadrian/_ESS9RO_v2.xml",
     "smoke:typst": "npm run build && electron scripts/smoke-typst.js",
     "smoke:packaged-security": "node scripts/smoke-packaged-security.js",
+    "smoke:packaged-import": "node scripts/smoke-packaged-import.js",
+    "verify:mac-artifacts": "node scripts/verify-macos-artifacts.js",
+    "verify:native-artifacts": "node scripts/verify-native-artifacts.js",
     "verify:mac-signing": "node scripts/verify-macos-signing.js",
     "predist": "cross-env NODE_ENV=production node scripts/check-env.js",
     "dist": "cross-env MP_SKIP_CODESIGN=true node scripts/dist-dispatch.js",
@@ -71,6 +74,10 @@
     "beforePack": "scripts/verify-r-portable.js",
     "appId": "MetadataPublisher.tool",
     "productName": "MetadataPublisher",
+    "files": [
+      "**/*",
+      "!build/**/*"
+    ],
     "directories": {
       "output": "build/output",
       "buildResources": "icons"

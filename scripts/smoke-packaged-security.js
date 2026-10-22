@@ -260,4 +260,4 @@ if (require.main === module) {
     });
 }
 
-module.exports = { normalizeAsarEntry, toAsarLookupPath };
+module.exports = { normalizeAsarEntry, toAsarLookupPath, resolveExecutable, resolveAsarPath, packageCandidates };

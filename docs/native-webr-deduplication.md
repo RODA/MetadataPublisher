@@ -998,3 +998,188 @@ installation, OS file-picker/permission UI, desktop integration or universal bou
   systems and extend the recorded recovery/scale envelope before a full-completion
   claim. Automated target-platform results are available on the PR; these remaining
   limits have not been silently deferred.
+
+## Packaged SPSS release gate (2026-10-22)
+
+The user redirected the paused backlog to the installed Apple Silicon import
+failure. The installed 1.0.9 application still contains DDIwR 0.21 and the older
+metadata helpers. The checkout contains DDIwR 0.22 and the columnar metadata
+implementation. A separate process using the installed R launcher and helpers
+crashed in the SPSS reader on `~/_ESS9RO.sav`; the checkout's actual bundled R
+imported 1,846 observations and 385 variables and returned the exact B8/B9 labels.
+This establishes a stale/broken delivered runtime, but does not establish the
+precise sequence behind the user's original blank UI.
+
+The old native SAV smoke runs development code. The packaged security smoke
+does not import data. Neither justified a functional release green light for
+the installed artifact. Replacing the portable-R producer archive did not
+replace that installed application.
+
+The original backlog remains:
+
+| Item | Status | Scope |
+| --- | --- | --- |
+| 1. Map shared logic and runtime-specific replacements | partial | Broader workflow tracing remains. |
+| 2. Consolidate common utilities and correct disagreements | done | Existing shared utility implementation retained. |
+| 3. Trace translation, settings, backend, and file-workflow duplication | partial | Existing completed slices retained; broader transport/filesystem/concurrency work remains. |
+| 4. Verify changed behavior through native and WebR paths, and record remaining gaps | partial | This slice adds packaged SPSS import/save/reopen gates; wider cross-platform and release parity remains open. |
+
+Implemented in this slice:
+
+- A checked-in synthetic SPSS fixture, expected labels/types, actual values,
+  declared missing values, category XML, and reproducible R generator. The ESS
+  file remains local; only its small expected-metadata manifest is checked in.
+- `smoke:packaged-import` executes the real packaged renderer and IPC using
+  isolated settings. It dispatches DOM drops through both byte and file-URI
+  paths; checks displayed labels/types, metadata/category XML and observations;
+  leaves a label edit focused during application Save; and reopens the result
+  in a fresh app process. The original observations and variable order must
+  survive. The process proves R and DDIwR resolve inside that artifact.
+- All existing native CI build lanes run the packaged import test before upload.
+  Local builds also require it. The macOS gate mounts the exact DMG read-only
+  and extracts the exact updater ZIP, runs the full test on each, verifies
+  architecture/version/code agreement and updater checksums, and rejects
+  unpaired artifacts. Local publication re-runs this gate after notarization,
+  including any ZIP regeneration. An old report cannot substitute for execution.
+- Version 1.0.10 distinguishes the replacement from installed 1.0.9.
+- Unplanned but done: exclude `build/**` from ASAR packaging and assert its
+  absence. The default packager otherwise included local test profiles/reports.
+
+Reports, process logs, screenshots and saved roundtrip documents are retained
+under ignored `build/release-verification/`. The first unsigned packaged pilot
+passed all three launches. Unit tests passed (342); focused lint, workflow YAML
+parsing and syntax checks passed. Final signed-artifact results are recorded
+below when available.
+
+Signed 1.0.10 verification:
+
+- The unpacked app, read-only mounted DMG app and extracted updater ZIP app all
+  passed the synthetic fixture, exact values/missingness, displayed metadata,
+  category XML, active-edit Save and fresh-process reopen checks. DMG and ZIP
+  application ASAR hashes agree; their ARM architecture and 1.0.10 versions
+  agree with the updater channel. See `build/release-verification/macos-artifacts.json`.
+- The exact local `~/_ESS9RO.sav` passed byte and URI drops, all 385 variable
+  names/order, 1,846 observations, exact B8/B9 displayed labels/types and category
+  XML, and preservation of the edited label and the first five observations of
+  the first three columns after a fresh-process reopen. No renderer console
+  errors were recorded. Evidence: `packaged-import-TdQHPq` below that directory.
+  This does not assert every observation or every ESS metadata field.
+- Packaged main/About/picker security checks passed. All 61 Mach-O binaries
+  passed the Developer ID, hardened-runtime and timestamp audit.
+- The old installed runtime was rejected by the runtime contract. Focused
+  negative tests reject an altered updater ZIP and missing/mismatched upload
+  pairs. A real packaged run with an intentionally wrong expected variable
+  label also failed at the rendered-metadata assertion, as required. No public
+  release was uploaded.
+
+Done: the bounded ARM packaged-import gate and verified signed replacement.
+Apple accepted notarization submission `aa9587c2-5651-4d1a-9313-70d1b9abb6d6`.
+The application and DMG were stapled and validated; Gatekeeper reports
+`Notarized Developer ID`. After stapling regenerated the updater ZIP, both final
+delivery artifacts passed the complete import gate again. Final hashes and
+report paths are in `build/release-verification/macos-artifacts.json`.
+
+The user subsequently confirmed saving/closing the old app and authorized
+replacement. Its remaining process was quit normally. Installed 1.0.10 from
+the verified notarized updater ZIP after checking the archive and ASAR hashes,
+signature and stapled ticket. The prior application is retained under ignored
+`build/application-backups/MetadataPublisher-1.0.9-20261022-113050.app`.
+The full ESS drop/edit/save/fresh-process reopen test then passed against
+`/Applications/MetadataPublisher.app`, with evidence in
+`build/release-verification/packaged-import-RRMXoo`. Gatekeeper accepted the
+installed app as `Notarized Developer ID`; installation provenance is recorded
+in `build/release-verification/installation.json`.
+
+Still open: other-platform execution and the broader original items 1, 3 and 4.
+Deferred: no new deferrals. Next: the cross-platform steps below. Source changes
+remain uncommitted; no GitHub release or web deployment was performed.
+
+### Cross-platform follow-up audit (2026-10-22)
+
+The ARM result must not be generalized to other platforms. Downloaded the
+currently published `R_Portable` assets and checked DDIwR DESCRIPTION/NAMESPACE;
+the computed hashes match the live GitHub asset digests. Evidence is retained
+in ignored `build/platform-runtime-audit/report.json`.
+
+| Platform | Published runtime | Application verification |
+| --- | --- | --- |
+| macOS ARM | DDIwR 0.22 | Notarized 1.0.10 DMG/ZIP verified; replacement installed and ESS checks passed from /Applications. |
+| macOS Intel | DDIwR 0.21; required metadata-sweep exports absent | Runtime refresh and rebuilt application verification required. |
+| Windows Intel | DDIwR 0.21; required metadata-sweep exports absent | Runtime refresh and rebuilt application verification required. |
+| Linux Intel | DDIwR 0.22; required metadata-sweep exports present | Current application artifact still needs end-to-end verification. |
+
+The shared packaged-import test is wired into all existing native CI lanes in
+the local changes, but has only executed on macOS ARM. Those workflow changes
+remain uncommitted and therefore are not active in remote builds. The earlier
+committed runtime minimum-version guard rejects the two stale runtime archives;
+rejection prevents a new bad build but does not repair previously published
+applications. The exact-container gate currently covers macOS DMG/ZIP; Linux
+and Windows CI run the unpacked app and still need delivery-container coverage.
+
+Original items 1 and 3 remain partial, item 2 done, item 4 partial. Done: live
+three-archive audit. Still open: refresh the Windows/Intel Mac producer runtimes,
+then rebuild and verify each platform's actual delivery artifact and activate
+the shared gates. Deferred: none newly deferred. Next: those cross-platform
+release-verification steps under item 4; no all-platform completion claim.
+
+## Published Linux runtime correction
+
+After the user identified the remaining Linux mismatch and authorized publishing
+the already committed DDIwR source, pushed local DDIwR `master` through
+`973e8733101d16bc1dd2a7e53dd5f3d0881894a7` (version 0.22). The development
+repository still provided 0.21 at build time, so the new Linux-only producer
+workflow installs DDIwR from that exact Git commit after installing dependencies.
+The producer workflow and focused runtime check were committed in R_Portable
+as `6d1cc33`; pre-existing workflow/documentation edits were preserved.
+
+[GitHub Actions run 37732534807](https://github.com/dusadrian/R_Portable/actions/runs/37732534807)
+built and verified R 4.6.1 / DDIwR 0.22. A fresh Ubuntu 24.04 container without
+host R passed the package identity/API check, reordered columnar projection,
+SPSS data/label/missing-value round-trip, Excel and XML operations. The downloaded
+artifact also passed the real SPSS import (1,846 rows, 385 variables), ESS
+projection (345 variables), and the three MetadataPublisher R regressions in
+a separate clean Linux container.
+
+Replaced only `linux-x86.tar.gz` on the `R_Portable` release on 2026-10-07.
+Downloaded the published archive again: it was byte-identical to the tested
+GitHub artifact, and its installed DESCRIPTION contains `Version: 0.22`.
+SHA-256:
+`18819b79cce14a292b158c9642758db6a58354b70c327ce3236d3fb51d2727ea`.
+The original 0.21 archive is retained under
+`build/portable-runtime-fix/linux/original/` for rollback.
+
+Apple Silicon retains its corrected archive. Windows and macOS Intel still
+retain the original 0.21 archives; release notes now state this explicitly.
+Existing application installers were not rebuilt. At completion, the existing
+MetadataPublisher packaging guards had separately been committed and pushed as
+`15f2c01`; this Linux correction did not change those consumer source files.
+The deduplication backlog remains paused.
+
+## Cross-platform release integration (2026-10-22)
+
+At the user's request, preserved the local release-gate work in Git stash,
+fast-forwarded main through `c2cbc9e`, and merged the gate with the newer shared
+workflow/recovery and CI changes. The canonical backlog at the top applies:
+items 1, 2 and 3 are done; item 4 remains partial. Historical slice statuses above
+record the state at their respective checkpoints.
+
+Fresh downloads confirm the refreshed published Intel archives contain DDIwR
+0.22: macOS SHA-256 `1c68d6f7533072fdd2df3dd7b136dea9a44a015b2a8973a0a70ca7b446285dcd`
+and Windows `038ba36b5df8807466f4dc873ac7fc32b6beb1356019e67898e2c5745a86cb9e`.
+The shared CI preparation now tests those actual published archives directly,
+without replacing their DDIwR with a separate source build. Explicit source
+installation support remains available for independent development checks.
+
+Version 1.0.11 identifies the merged release separately from the earlier local
+1.0.10. All native build lanes retain the newer parity/recovery tests and add
+packaged DOM-drop/metadata/save/reopen checks. macOS additionally checks the
+DMG and updater ZIP; Linux checks extracted AppImage and Debian applications;
+Windows checks a silent installation and the portable executable after signing.
+Each delivered application's ASAR hash must match its reference build. CI retains
+reports and delivery artifacts even when release publication is disabled.
+
+Local shared regression checks passed: 392 unit tests, lint, i18n, architecture
+and bundled-R regressions. Done: integration and local checks. Still open:
+execute the merged source on all target platforms and validate final signed
+artifacts. Deferred: none. Next: push, run the native CI builds without public
+release upload, and rebuild the ARM artifact from the merged source.

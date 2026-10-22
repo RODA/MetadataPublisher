@@ -1,0 +1,11 @@
+{
+  "rows": 4,
+  "columns": 3,
+  "sampleRows": [["1", "0", "North"], ["2", "5", "South"], ["3", "10", "East"], ["4", "99", "West"]],
+  "missingCells": [[3, 1]],
+  "variables": [
+    { "name": "respondent_id", "label": "Respondent identifier", "type": "Numeric" },
+    { "name": "trust", "label": "Încredere & răspuns", "type": "Numeric", "xmlIncludes": ["Full trust", "No answer", "missing=\"Y\""] },
+    { "name": "region", "label": "Region name", "type": "String" }
+  ]
+}

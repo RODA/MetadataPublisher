@@ -27,6 +27,7 @@ import { createMainProcessMainWindow } from './host/electron/mainProcessMainWind
 import { buildMainMenuTemplate, ensureDefaultTreeLabelMode } from './host/electron/mainProcessMenu';
 import { registerMainProcessIpc } from './host/electron/mainProcessIpc';
 import { runPackagedSecuritySmoke } from './host/electron/packagedSecuritySmoke';
+import { runPackagedImportSmoke } from './host/electron/packagedImportSmoke';
 import { createElectronUpdateService } from './host/electron/updater/electronUpdateService';
 import * as hostDialogs from './host/electron/codebookFileDialogs';
 import { createUnsavedChangesPrompt } from './host/electron/unsavedChangesPrompt';
@@ -37,6 +38,12 @@ app.setName('MetadataPublisher');
 
 const log = createLogger('main');
 const packagedSecuritySmokeOutput = process.env.MP_PACKAGED_SECURITY_SMOKE_OUTPUT || '';
+const packagedImportConfig = process.env.MP_PACKAGED_IMPORT_CONFIG || '';
+if (packagedImportConfig) {
+    // Separate settings/cache from an installed app the user may have open.
+    app.setPath('userData', path.join(path.dirname(packagedImportConfig), 'user-data'));
+    settings.set('language', 'en');
+}
 const reportStartupFailure = createStartupFailureReporter(dialog, {
     suppressDialog: isUnattendedRun(),
 });
@@ -267,6 +274,12 @@ app.whenReady().then(async () => {
         }).catch((error) => {
             reportStartupFailure('Packaged security smoke failed.', error);
         });
+    }
+    if (packagedImportConfig) {
+        void runPackagedImportSmoke({
+            mainWindow, codebookActions, configPath: packagedImportConfig,
+            outputPath: path.join(path.dirname(packagedImportConfig), 'report.json'),
+        }).catch(error => reportStartupFailure('Packaged import smoke failed.', error));
     }
 }).catch((error) => {
     reportStartupFailure('Application initialization failed.', error);

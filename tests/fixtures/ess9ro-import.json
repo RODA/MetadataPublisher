@@ -1,0 +1,8 @@
+{
+  "rows": 1846,
+  "columns": 385,
+  "variables": [
+    { "name": "B8_trstplc", "label": "Incredere in politie", "type": "Numeric", "xmlIncludes": ["Nu am deloc incredere", "Am deplina incredere", "missing=\"Y\""] },
+    { "name": "B9_trstplt", "label": "Incredere in politicieni", "type": "Numeric" }
+  ]
+}

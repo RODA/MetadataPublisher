@@ -5,6 +5,7 @@ const path = require('path');
 const { spawnSync } = require('child_process');
 
 const { projectRoot, productDmgPaths, updateChannelPaths } = require('./artifact-paths');
+const { verifyMacArtifacts } = require('./verify-macos-artifacts');
 
 const targetRepo = String(process.env.MP_PUBLISH_REPO || 'dusadrian/binaries').trim();
 const targetTag = String(process.env.MP_PUBLISH_TAG || 'DDI').trim();
@@ -68,7 +69,7 @@ function upload(dmgPaths) {
     console.log(`Uploaded ${dmgPaths.length} file(s).`);
 }
 
-function main() {
+async function main() {
     requireGitHubCli();
     const dmgPaths = productDmgPaths();
 
@@ -88,13 +89,14 @@ function main() {
         );
     }
 
+    // Re-run on the exact upload files, including after notarization/re-zipping.
+    // A successful development test or an old report cannot authorize publication.
+    await verifyMacArtifacts(dmgPaths, updatePaths);
     upload([...dmgPaths, ...updatePaths]);
 }
 
-try {
-    main();
-} catch (error) {
+main().catch(error => {
     console.error('[publish-artifacts] Failed.');
     console.error(error instanceof Error ? error.message : String(error));
     process.exit(1);
-}
+});

@@ -73,8 +73,14 @@ jobs:
           MP_PARITY_ELECTRON_PATH: ${{ github.workspace }}/build/output/linux-unpacked/metadata-publisher
         run: xvfb-run -a npm run smoke:runtime-parity -- --native-only
 
+      - name: Smoke packaged SPSS import and save reopen
+        run: xvfb-run -a npm run smoke:packaged-import
+
       - name: Rename Linux artifacts
         run: npm run rename:linux
+
+      - name: Verify AppImage and Debian delivery applications
+        run: xvfb-run -a npm run verify:native-artifacts
 
       - name: Confirm target release exists
         if: ${{ inputs.release_tag != '' }}
@@ -114,3 +120,21 @@ jobs:
           fi
           cmd+=("${files[@]}")
           "${cmd[@]}"
+
+      - name: Retain verification evidence
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: verification-${{ runner.os }}-${{ runner.arch }}
+          path: build/release-verification/
+          if-no-files-found: ignore
+      - name: Retain verified delivery artifacts
+        uses: actions/upload-artifact@v4
+        with:
+          name: delivery-${{ runner.os }}-${{ runner.arch }}
+          path: |
+            build/output/*.AppImage
+            build/output/*.AppImage.blockmap
+            build/output/*.deb
+            build/output/latest*-linux.yml
+          if-no-files-found: error

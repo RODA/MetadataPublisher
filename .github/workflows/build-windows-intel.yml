@@ -65,6 +65,9 @@ jobs:
           MP_PARITY_ELECTRON_PATH: ${{ github.workspace }}/build/output/win-unpacked/MetadataPublisher.exe
         run: npm run smoke:runtime-parity -- --native-only
 
+      - name: Smoke packaged SPSS import and save reopen
+        run: npm run smoke:packaged-import
+
       - name: Rename Windows artifacts
         run: npm run rename:win
 
@@ -89,6 +92,9 @@ jobs:
 
       - name: Refresh Windows update metadata
         run: node scripts/refresh-windows-update-metadata.js
+
+      - name: Verify signed installer and portable delivery applications
+        run: npm run verify:native-artifacts
 
       - name: Confirm target release exists
         if: ${{ inputs.release_tag != '' }}
@@ -127,3 +133,20 @@ jobs:
           fi
           cmd+=("${files[@]}")
           "${cmd[@]}"
+
+      - name: Retain verification evidence
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: verification-${{ runner.os }}-${{ runner.arch }}
+          path: build/release-verification/
+          if-no-files-found: ignore
+      - name: Retain verified delivery artifacts
+        uses: actions/upload-artifact@v4
+        with:
+          name: delivery-${{ runner.os }}-${{ runner.arch }}
+          path: |
+            build/output/*.exe
+            build/output/*.exe.blockmap
+            build/output/latest*.yml
+          if-no-files-found: error
