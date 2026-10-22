@@ -17,7 +17,7 @@ Keep these items and identifiers across follow-up slices.
 | 1. Map shared logic and runtime-specific replacements | done | Build aliases, host capabilities, settings/translation, command and binary transports, virtual filesystem, indexing, and document/file action entry points traced; ownership matrix in slice 9. |
 | 2. Consolidate common utilities and correct disagreements | done | Both public host surfaces re-export the same 31 common utilities; focused regressions and product checks completed. |
 | 3. Trace translation, settings, backend, and file-workflow duplication | done | Shared translation/settings policy, R contracts, dataset rollback, document/request boundaries, save/index preparation, session publication, XML markup/fragment readers, atomic stream writing and browser file-handle writing. Runtime transport and host capabilities remain adapters. |
-| 4. Verify changed behavior through native and WebR paths, and record remaining gaps | partial | Shared regressions and actual native/WebR XML/SPSS workflows pass, including all fixture cells and metadata fields, 50,000-row workflows, a 96 MiB native checkpoint and interrupted-replacement recovery across process/page restart. Linux AppImage checked locally; actual native and unpacked packaged consumers plus sandbox/security checks pass in Ubuntu, macOS Intel and Windows CI. Real OS permission UI, signed installer integration, arbitrary crash/autosave coverage and general production-scale bounds remain unverified; no deferrals or full-completion claim. |
+| 4. Verify changed behavior through native and WebR paths, and record remaining gaps | partial | Shared regressions and native/WebR XML/SPSS workflows pass, including fixture cells/metadata, 50,000-row workflows, a 96 MiB checkpoint and interrupted-replacement recovery. All four native 1.0.11 targets and actual delivery applications pass the bounded SPSS regression; Mac DMG/ZIPs are notarized, Windows setup/portable EXEs signed, and published bytes/updater checksums verified. Interactive OS permission UI, Linux package-manager/desktop integration, arbitrary crash/autosave coverage and general production-scale bounds remain unverified; no deferrals or full-completion claim. |
 
 ## Initial source inventory
 
@@ -1232,3 +1232,28 @@ permission UI, additional arbitrary crash/autosave boundaries and general scale
 claims. Deferred: none. Next: final published-byte/updater verification, then
 return to those original item 4 limits. Items 1, 2 and 3 remain done; item 4
 remains partial. No application-wide or all-input stability claim is made.
+
+### Final published release closeout
+
+The DDI download release now serves verified 1.0.11 files for macOS ARM,
+macOS Intel, Windows Intel and Linux Intel. All four fresh updater manifests
+report 1.0.11 and their SHA-512/size entries match the corresponding final files.
+Twelve published asset SHA-256 digests match the local notarized Mac receipts
+and target-platform native delivery receipts. A fresh published Windows setup
+EXE and Linux AppImage download are byte-identical to their CI-tested files.
+Both Mac apps additionally pass strict signature verification and Gatekeeper
+assessment as `Notarized Developer ID`.
+
+Final machine-readable evidence is retained in ignored
+`build/release-verification/published-release-1.0.11.json`; independent download
+hashes are in `fresh-native-downloads.json` beside it. Historical versioned 1.0.9
+ZIPs are retained, but none of the current four updater channels points to them.
+
+Done: committed/pushed the merged application and gates, rebuilt and verified
+all supported native targets with actual bundled DDIwR 0.22, completed signing
+and Mac notarization, and verified the published files and updater channels.
+Unplanned but done: test completion/readiness/path-alias corrections and explicit
+publication/notarization guards described above. Still open: original item 4's
+broader permission, desktop/package-manager, crash/autosave and scale limits.
+Deferred: none. Next: return to those remaining item 4 checks. Items 1–3 remain
+done; item 4 remains partial.
