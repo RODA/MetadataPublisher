@@ -65,18 +65,20 @@ async function main() {
     const saveTitle = 'Save codebook as DDI XML';
     const openDialog = async (accelerator, title) => {
         activate(mainWindow); key(accelerator);
-        return waitFor(() => windows(title)[0], title);
+        const dialog = await waitFor(() => windows(title)[0], title);
+        activate(dialog); await delay(300);
+        return dialog;
     };
     const dismiss = async title => { key('Escape'); await waitFor(() => windows(title).length === 0, `close ${title}`); };
     const chooseFile = async file => {
         await openDialog('ctrl+l', openTitle);
-        key('ctrl+l'); type(file); screenshot('open-path'); key('Return');
+        key('ctrl+l'); type(file); await delay(1500); screenshot('open-path'); key('Return');
         await waitFor(() => windows(openTitle).length === 0, 'accept Open');
         await delay(1500);
     };
     const saveAs = async file => {
         await openDialog('ctrl+shift+s', saveTitle);
-        key('ctrl+a'); type(file); screenshot('save-path'); key('Return');
+        key('ctrl+a'); type(file); await delay(1500); screenshot('save-path'); key('Return');
         await waitFor(() => windows(saveTitle).length === 0, 'accept Save As');
         await waitFor(() => fs.existsSync(file) && fs.readFileSync(file, 'utf8').includes('</codeBook>'), 'complete saved XML');
         await delay(500);
