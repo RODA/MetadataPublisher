@@ -2,6 +2,7 @@
 import { app, BrowserWindow } from 'electron';
 import * as assert from 'node:assert/strict';
 import * as fs from 'node:fs';
+import * as rawFs from 'original-fs';
 import * as path from 'node:path';
 import { createHash } from 'node:crypto';
 import { pathToFileURL } from 'node:url';
@@ -32,7 +33,6 @@ export const runPackagedImportSmoke = async (options: {
     const report: Record<string, unknown> = {
         ok: false, isPackaged: app.isPackaged, appPath: app.getAppPath(),
         version: app.getVersion(), arch: process.arch, steps: [] as string[],
-        asarHash: createHash('sha256').update(fs.readFileSync(app.getAppPath())).digest('hex'),
     };
     const steps = report.steps as string[];
     const consoleErrors: string[] = [];
@@ -61,6 +61,7 @@ export const runPackagedImportSmoke = async (options: {
     const timeout = setTimeout(() => finish(new Error('Packaged import exceeded 180 seconds')), 180000);
     try {
         assert.equal(app.isPackaged, true, 'Must execute the packaged application');
+        report.asarHash = createHash('sha256').update(rawFs.readFileSync(app.getAppPath())).digest('hex');
         const config: SmokeConfig = JSON.parse(fs.readFileSync(options.configPath, 'utf8'));
         await waitFor(`window.metadataPublisherRendererReady === 'main'`, 'renderer');
         const backend = getBackend();
