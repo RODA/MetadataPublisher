@@ -123,8 +123,17 @@ export const runPackagedImportSmoke = async (options: {
             })()`, `${variable.name} exact rendered label/type`);
             const rows = await invoke('get-variable-meta-batch', [variable.name]);
             assert.equal(rows[0]?.label, variable.label);
-            const fragment = await invoke('get-variable-xml-fragment', variable.name);
-            assert.ok(fragment?.xml?.includes('<var '), `${variable.name} XML`);
+            // Label/type hydration precedes the progressive XML fragment store.
+            // Wait for that independent production output rather than treating
+            // its first not-found response as the completed import result.
+            let fragment;
+            const fragmentDeadline = Date.now() + 60000;
+            do {
+                fragment = await invoke('get-variable-xml-fragment', variable.name);
+                if (fragment?.xml?.includes('<var ')) break;
+                await new Promise(resolve => setTimeout(resolve, 100));
+            } while (Date.now() < fragmentDeadline);
+            assert.ok(fragment?.xml?.includes('<var '), `${variable.name} XML: ${JSON.stringify(fragment)}`);
             for (const literal of variable.xmlIncludes || []) {
                 assert.ok(fragment.xml.includes(literal), `${variable.name} XML missing ${literal}`);
             }
