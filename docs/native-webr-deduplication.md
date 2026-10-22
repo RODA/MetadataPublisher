@@ -1373,3 +1373,27 @@ source, successful runs, artifact digests and skipped publication steps.
 - Deferred: none.
 - Next: interactive permission/picker and desktop-menu checks in disposable GUI
   environments, followed by the remaining recovery/scale cases within item 4.
+
+## Slice 14: installed Linux GUI paths
+
+Original backlog: items 1–3 done; item 4 partial. This slice uses an isolated Xfce
+application launcher and real GTK Open/Save dialogs under Xvfb on hosted Ubuntu.
+It reuses the successful slice 13 `.deb`, verifies its SHA-256 against the retained
+delivery receipt and installs it through apt. No Electron dialog methods or
+renderer commands are substituted. Screenshots, command logs and saved XML are
+retained. The separate workflow has read-only repository permissions and cannot
+publish release files.
+
+Planned checks are application-launcher discovery/launch, Open/Save cancellation,
+Save As, denied writes in a non-writable directory, preservation of the prior file,
+retry after restoring permissions, and reopening through the native chooser.
+An independent verifier using installed bundled R compares every fixture value,
+variable identity, label, category and missing-code/range attribute in the actual
+saved files and requires well-formed XML. The original legacy synthetic fixture
+has an extra XML declaration inside a variable fragment; the GUI run uses a
+normalized copy with identical data/metadata and checks that the original remains
+unchanged. The local verifier accepts the intact fixture and rejects a changed label.
+
+Done: GUI harness and output verifier prepared. Still open: hosted GUI execution
+and the wider item 4 limits. Deferred: none. Next: execute this workflow, inspect
+screenshots and actual saved files, and address demonstrated failures.

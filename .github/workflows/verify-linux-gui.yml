@@ -1,0 +1,57 @@
+name: Verify installed Linux desktop dialogs
+
+on:
+  workflow_dispatch:
+    inputs:
+      delivery_run_id:
+        description: Successful Linux build run containing delivery-Linux-X64
+        required: true
+        type: string
+
+permissions:
+  actions: read
+  contents: read
+
+jobs:
+  linux-gui:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    env:
+      FORCE_JAVASCRIPT_ACTIONS_TO_NODE24: true
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-node@v5
+        with:
+          node-version: 24
+      - name: Install disposable desktop tools
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y xvfb dbus-x11 xfwm4 xfce4-appfinder xdotool imagemagick desktop-file-utils
+      - name: Download previously verified delivery artifact
+        env:
+          GH_TOKEN: ${{ github.token }}
+          DELIVERY_RUN_ID: ${{ inputs.delivery_run_id }}
+        run: |
+          gh run view "$DELIVERY_RUN_ID" --json conclusion,headSha,url > delivery-source.json
+          node -e "require('node:assert/strict').equal(require('./delivery-source.json').conclusion, 'success')"
+          gh run download "$DELIVERY_RUN_ID" -n delivery-Linux-X64 -D build/output
+          gh run download "$DELIVERY_RUN_ID" -n verification-Linux-X64 -D build/source-verification
+          node - <<'JS'
+          const fs=require('node:fs'); const crypto=require('node:crypto'); const assert=require('node:assert/strict');
+          const report=JSON.parse(fs.readFileSync('build/source-verification/native-artifacts.json','utf8'));
+          assert.equal(report.ok,true);
+          const expected=report.reports.find(r=>r.artifact.endsWith('.deb'));
+          const actual=crypto.createHash('sha256').update(fs.readFileSync('build/output/MetadataPublisher_intel.deb')).digest('hex');
+          assert.equal(actual,expected.sha256);
+          JS
+      - name: Exercise real launcher and native dialogs
+        run: dbus-run-session -- xvfb-run -a -s '-screen 0 1440x1000x24' node scripts/smoke-linux-native-dialogs.js build/output/MetadataPublisher_intel.deb
+      - name: Retain desktop screenshots and verification evidence
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: linux-gui-evidence
+          path: |
+            build/release-verification/
+            delivery-source.json
+          if-no-files-found: error
