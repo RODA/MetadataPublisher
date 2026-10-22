@@ -119,12 +119,13 @@ async function main() {
         const savedHash = hash(saved);
         fs.chmodSync(protectedDirectory, 0o555);
         activate(mainWindow); key('ctrl+s');
-        const error = await waitFor(() => windows('Export failed')[0], 'real filesystem permission error');
+        // GTK showErrorBox uses Error as its window title; the content says Export failed.
+        const error = await waitFor(() => windows('Error')[0], 'real filesystem permission error');
         screenshot('06-permission-denied');
         assert.equal(hash(saved), savedHash, 'Failed Save must not damage the previous file');
         assert.deepEqual(fs.readdirSync(protectedDirectory), ['saved.xml'], 'Failed Save must not leave partial files');
         activate(error); key('Return');
-        await waitFor(() => windows('Export failed').length === 0, 'dismiss permission error');
+        await waitFor(() => windows('Error').length === 0, 'dismiss permission error');
         fs.chmodSync(protectedDirectory, 0o755);
         const previous = fs.statSync(saved).mtimeMs;
         activate(mainWindow); key('ctrl+s');
