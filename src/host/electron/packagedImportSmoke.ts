@@ -71,9 +71,12 @@ export const runPackagedImportSmoke = async (options: {
         );
         assert.equal(identity.ok, true);
         const runtime = JSON.parse(String(identity.result));
-        const bundled = fs.realpathSync(path.join(process.resourcesPath, 'R-runtime')).replaceAll('\\', '/');
-        assert.equal(runtime.home, bundled, 'R must come from this artifact');
-        assert.equal(runtime.package, `${bundled}/library/DDIwR`, 'DDIwR must come from this artifact');
+        // The portable Windows launcher can use an 8.3 TEMP path while R
+        // reports its long name. Native realpath resolves both to one location.
+        const canonical = (value: string) => fs.realpathSync.native(value).replaceAll('\\', '/');
+        const bundled = canonical(path.join(process.resourcesPath, 'R-runtime'));
+        assert.equal(canonical(runtime.home), bundled, 'R must come from this artifact');
+        assert.equal(canonical(runtime.package), canonical(path.join(bundled, 'library/DDIwR')), 'DDIwR must come from this artifact');
         report.runtime = runtime;
         steps.push('bundled-runtime');
 
