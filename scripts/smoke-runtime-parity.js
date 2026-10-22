@@ -369,14 +369,18 @@ async function assertEventually(check) {
     throw new Error('Timed out waiting for acknowledged operation');
 }
 
-// Terminate the real application immediately after the recovery marker reaches
-// disk, then start a fresh process with the same user-data directory.
+// The pending marker is the transaction boundary: until completion is durable,
+// restart restores the prior edited document. After completion it must not do so.
+const recoveryBoundaries = ['snapshot-published', 'before-completion', 'after-completion'];
 async function nativeCrashRecovery(tmp,xml,expected) {
-    console.log('[parity] Checking native recovery after process termination.');
+    for (const boundary of recoveryBoundaries) await nativeCrashAtBoundary(tmp,xml,expected,boundary);
+}
+async function nativeCrashAtBoundary(tmp,xml,expected,boundary) {
+    console.log(`[parity] Checking native interruption at ${boundary}.`);
     const env={...process.env,NODE_ENV:'test',MP_UNATTENDED:'1'};delete env.ELECTRON_RUN_AS_NODE;
     const packaged=process.env.MP_PARITY_ELECTRON_PATH;
-    const launch=()=>_electron.launch({executablePath:packaged||require('electron'),cwd:root,timeout:20000,
-        args:[...(process.env.MP_SMOKE_NO_SANDBOX==='1'?['--no-sandbox']:[]),...(packaged?[]:['.']),`--user-data-dir=${path.join(tmp,'recovery-electron')}`],env});
+    const launch=()=>_electron.launch({executablePath:packaged||require('electron'),cwd:root,timeout:60000,
+        args:[...(process.env.MP_SMOKE_NO_SANDBOX==='1'?['--no-sandbox']:[]),...(packaged?[]:['.']),`--user-data-dir=${path.join(tmp,`recovery-electron-${boundary}`)}`],env});
     let app=await launch();
     try {
         await app.evaluate(({dialog})=>{dialog.showMessageBoxSync=()=>1;dialog.showErrorBox=()=>{};});
@@ -385,24 +389,37 @@ async function nativeCrashRecovery(tmp,xml,expected) {
         checkResult(await invoke(page,'update-dataset-cell',1,'text','Unsaved crash recovery România'));
         checkResult(await invoke(page,'update-variable-meta','decimal',{label:'Unsaved recovery label România'}));
         const before=checkResult(await invoke(page,'get-dataset-content',1,4,1,5));
-        const info=await app.evaluate(async({app})=> {
+        const info=await app.evaluate(async({app},boundary)=> {
             const requireMain=process.getBuiltinModule('module').createRequire(app.getAppPath()+'/dist/main.js');
             const cdb=requireMain('./modules/metadata/codebook');
             const nativeFs=process.getBuiltinModule('fs');const rename=nativeFs.promises.rename;
+            let markers=0;
             nativeFs.promises.rename=async(...args)=> {
+                const marker=args[1].endsWith('document-recovery'+process.getBuiltinModule('path').sep+'pending.json');
+                if(marker)markers++;
+                const selected=marker && markers===(boundary==='snapshot-published'?1:2);
+                const stop=async()=>{globalThis.recoveryBoundaryReached=true;await new Promise(()=>{});};
+                if(selected && boundary==='before-completion')await stop();
                 await rename(...args);
-                if(args[1].endsWith('document-recovery'+process.getBuiltinModule('path').sep+'pending.json')) {
-                    globalThis.recoveryMarkerCommitted=true;await new Promise(()=>{});
-                }
+                if(selected && boundary!=='before-completion')await stop();
             };
             return {savePath:cdb.getLoadedCodebookSavePath(),exportHint:cdb.getLoadedCodebookExportHintPath(),importSource:cdb.getLoadedCodebookImportSource()};
-        });
+        },boundary);
         const replacing=load(page,'replacement.xml',xml).catch(()=>null);
-        await assertEventually(()=>app.evaluate(()=>globalThis.recoveryMarkerCommitted===true));
-        console.log('[parity] Native recovery marker committed; terminating the application.');
+        await assertEventually(()=>app.evaluate(()=>globalThis.recoveryBoundaryReached===true));
+        const recordPath=path.join(tmp,`recovery-electron-${boundary}/document-recovery/pending.json`);
+        assert.equal(Boolean(JSON.parse(await fs.readFile(recordPath,'utf8')).committed),boundary==='after-completion');
+        console.log(`[parity] Native ${boundary} reached; terminating the application.`);
         app.process().kill('SIGKILL');await replacing;await app.close().catch(()=>{});
         app=await launch();page=await app.firstWindow();await ready(page);
-        await assertEventually(async()=> {try{await fs.access(path.join(tmp,'recovery-electron/document-recovery/pending.json'));return false;}catch{return true;}});
+        if(boundary==='after-completion') {
+            assert.deepEqual(await invoke(page,'get-variable-names'),[], 'a completed replacement must not resurrect discarded edits');
+            checkResult(await load(page,'fresh-study.xml',xml));
+            assert.deepEqual(checkResult(await invoke(page,'get-dataset-content',1,4,1,5)).rows,expectedRows(expected.content));
+            console.log('[parity] Native restart ignored the completed snapshot and accepted a fresh document.');
+            return;
+        }
+        await assertEventually(async()=> {try{await fs.access(recordPath);return false;}catch{return true;}});
         assert.deepEqual(checkResult(await invoke(page,'get-dataset-content',1,4,1,5)),before);
         assert.equal((await invoke(page,'get-variable-meta-batch',expected.names)).find(row=>row.name==='decimal').label,'Unsaved recovery label România');
         const restored=await app.evaluate(({app})=> {
@@ -411,10 +428,10 @@ async function nativeCrashRecovery(tmp,xml,expected) {
             return {dirty:cdb.isCodebookDirty(),savePath:cdb.getLoadedCodebookSavePath(),exportHint:cdb.getLoadedCodebookExportHintPath(),importSource:cdb.getLoadedCodebookImportSource()};
         });
         assert.deepEqual(restored,{...info,dirty:true});
-        await assert.rejects(fs.access(path.join(tmp,'recovery-electron/document-recovery/pending.json')));
+        await assert.rejects(fs.access(recordPath));
         console.log('[parity] A fresh native process recovered unsaved cells, labels, dirty state and Save paths after an interrupted replacement.');
         await app.evaluate(({dialog})=>{dialog.showMessageBoxSync=()=>1;});await app.close();
-        const invalidRecord=path.join(tmp,'recovery-electron/document-recovery/pending.json');
+        const invalidRecord=recordPath;
         await fs.writeFile(invalidRecord,'{"version":0}');
         app=await launch();page=await app.firstWindow();await ready(page);
         const refused=await load(page,'must-not-overwrite.xml',xml);
@@ -425,28 +442,52 @@ async function nativeCrashRecovery(tmp,xml,expected) {
 }
 
 async function browserCrashRecovery(xml,expected) {
+    for (const boundary of recoveryBoundaries) await browserCrashAtBoundary(xml,expected,boundary);
+}
+async function browserCrashAtBoundary(xml,expected,boundary) {
+    console.log(`[parity] Checking WebR interruption at ${boundary}.`);
     const host=await portalServer({persistence:false});
-    const browser=await chromium.launch({headless:true,...(process.env.MP_CHROMIUM_PATH?{executablePath:process.env.MP_CHROMIUM_PATH}:{}),args:process.env.MP_SMOKE_NO_SANDBOX==='1'?['--no-sandbox']:[]});
+    let browser;
     try {
+        browser=await chromium.launch({headless:true,...(process.env.MP_CHROMIUM_PATH?{executablePath:process.env.MP_CHROMIUM_PATH}:{}),args:process.env.MP_SMOKE_NO_SANDBOX==='1'?['--no-sandbox']:[]});
         const page=await browser.newPage();page.on('dialog',dialog=>dialog.accept());
         await page.goto(host.url);await ready(page);checkResult(await load(page,'study.xml',xml));
         checkResult(await invoke(page,'update-dataset-cell',1,'text','Unsaved browser recovery România'));
         checkResult(await invoke(page,'update-variable-meta','decimal',{label:'Unsaved browser label România'}));
         const before=checkResult(await invoke(page,'get-dataset-content',1,4,1,5));
-        await page.evaluate(()=> {
+        await page.evaluate(boundary=> {
             const create=FileSystemFileHandle.prototype.createWritable;
+            let markers=0;
             FileSystemFileHandle.prototype.createWritable=async function(...args) {
                 const writable=await create.apply(this,args);
                 if(this.name==='pending.json') {
                     const close=writable.close.bind(writable);
-                    writable.close=async()=>{await close();window.recoveryMarkerCommitted=true;await new Promise(()=>{});};
+                    const selected=++markers===(boundary==='snapshot-published'?1:2);
+                    const stop=async()=>{window.recoveryBoundaryReached=true;await new Promise(()=>{});};
+                    writable.close=async()=>{
+                        if(selected && boundary==='before-completion')await stop();
+                        await close();
+                        if(selected && boundary!=='before-completion')await stop();
+                    };
                 }
                 return writable;
             };
-        });
+        },boundary);
         const replacing=load(page,'replacement.xml',xml).catch(()=>null);
-        await page.waitForFunction(()=>window.recoveryMarkerCommitted===true,null,{timeout:120000});
+        await page.waitForFunction(()=>window.recoveryBoundaryReached===true,null,{timeout:120000});
+        const committed=await page.evaluate(async()=>{
+            const dir=await (await navigator.storage.getDirectory()).getDirectoryHandle('metadata-publisher-document-recovery');
+            return Boolean(JSON.parse(await (await (await dir.getFileHandle('pending.json')).getFile()).text()).committed);
+        });
+        assert.equal(committed,boundary==='after-completion');
         await page.reload();await replacing;await ready(page);
+        if(boundary==='after-completion') {
+            assert.deepEqual(await invoke(page,'get-variable-names'),[], 'a completed replacement must not resurrect discarded edits');
+            checkResult(await load(page,'fresh-study.xml',xml));
+            assert.deepEqual(checkResult(await invoke(page,'get-dataset-content',1,4,1,5)).rows,expectedRows(expected.content));
+            console.log('[parity] WebR restart ignored the completed snapshot and accepted a fresh document.');
+            return;
+        }
         assert.deepEqual(checkResult(await invoke(page,'get-dataset-content',1,4,1,5)),before);
         assert.equal((await invoke(page,'get-variable-meta-batch',expected.names)).find(row=>row.name==='decimal').label,'Unsaved browser label România');
         await page.evaluate(async()=> {
@@ -457,7 +498,7 @@ async function browserCrashRecovery(xml,expected) {
             }
         });
         console.log('[parity] A reloaded WebR portal recovered unsaved cells and labels from private files and released its checkpoints.');
-    } finally {await browser.close();await host.close();}
+    } finally {await browser?.close();await host.close();}
 }
 (async()=> {
     const tmp=await fs.mkdtemp(path.join(os.tmpdir(),'mp-parity-'));

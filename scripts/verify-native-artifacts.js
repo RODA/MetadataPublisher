@@ -8,6 +8,7 @@ const { spawnSync } = require('node:child_process');
 const { createHash } = require('node:crypto');
 const { verifyPackagedImport } = require('./smoke-packaged-import');
 const { resolveAsarPath, packageCandidates } = require('./smoke-packaged-security');
+const { installDebianArtifact } = require('./verify-linux-installation');
 const output = path.resolve(__dirname, '../build/output');
 const digest = file => createHash('sha256').update(fs.readFileSync(file)).digest('hex');
 const run = (command, args, cwd) => {
@@ -35,6 +36,7 @@ async function verifyNativeArtifacts() {
         const hash = digest(artifact);
         const scratch = fs.mkdtempSync(path.join(os.tmpdir(), 'mp-delivery-'));
         let installed;
+        let debian;
         try {
             let executable;
             let selfExtracting = false;
@@ -43,8 +45,8 @@ async function verifyNativeArtifacts() {
                 run(artifact, ['--appimage-extract'], scratch);
                 executable = find(path.join(scratch, 'squashfs-root'), 'metadata-publisher');
             } else if (name.endsWith('.deb')) {
-                run('dpkg-deb', ['-x', artifact, scratch]);
-                executable = find(scratch, 'metadata-publisher');
+                debian = installDebianArtifact(artifact, path.resolve(__dirname, '../build/release-verification'));
+                executable = debian.executable;
             } else if (name.includes('_setup_')) {
                 installed = path.join(scratch, 'installed');
                 run(artifact, ['/S', `/D=${installed}`]);
@@ -55,7 +57,7 @@ async function verifyNativeArtifacts() {
             }
             assert.ok(executable, `No app in ${name}`);
             // Extracted Linux containers must retain the Chromium setuid helper.
-            if (process.platform === 'linux') {
+            if (process.platform === 'linux' && !debian) {
                 const sandbox = path.join(path.dirname(executable), 'chrome-sandbox');
                 run('sudo', ['chown', 'root:root', sandbox]);
                 run('sudo', ['chmod', '4755', sandbox]);
@@ -63,8 +65,9 @@ async function verifyNativeArtifacts() {
             const report = await verifyPackagedImport(executable, undefined, undefined, { selfExtracting, asarHash });
             assert.equal(report.asarHash, asarHash);
             assert.equal(digest(artifact), hash, 'Delivery file changed during checks');
-            reports.push({ artifact, sha256: hash, report });
+            reports.push({ artifact, sha256: hash, report, ...(debian ? { installation: debian.receipt } : {}) });
         } finally {
+            if (debian) debian.remove();
             if (installed && fs.existsSync(installed)) {
                 const uninstall = fs.readdirSync(installed).find(name => /^Uninstall.*\.exe$/i.test(name));
                 if (uninstall) run(path.join(installed, uninstall), ['/S']);

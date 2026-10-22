@@ -1,7 +1,7 @@
 # Native and WebR deduplication
 
 Checkpoint: 2026-10-08. Older slices below retain their original evidence; the
-cloud continuation and current limits are recorded in slices 7–11.
+cloud continuation and current limits are recorded in slices 7–12 and the release sections.
 
 This pass starts with duplicated behavior across the native and WebR products.
 Architecture completion and passing unit tests are not application-wide stability
@@ -17,7 +17,7 @@ Keep these items and identifiers across follow-up slices.
 | 1. Map shared logic and runtime-specific replacements | done | Build aliases, host capabilities, settings/translation, command and binary transports, virtual filesystem, indexing, and document/file action entry points traced; ownership matrix in slice 9. |
 | 2. Consolidate common utilities and correct disagreements | done | Both public host surfaces re-export the same 31 common utilities; focused regressions and product checks completed. |
 | 3. Trace translation, settings, backend, and file-workflow duplication | done | Shared translation/settings policy, R contracts, dataset rollback, document/request boundaries, save/index preparation, session publication, XML markup/fragment readers, atomic stream writing and browser file-handle writing. Runtime transport and host capabilities remain adapters. |
-| 4. Verify changed behavior through native and WebR paths, and record remaining gaps | partial | Shared regressions and native/WebR XML/SPSS workflows pass, including fixture cells/metadata, 50,000-row workflows, a 96 MiB checkpoint and interrupted-replacement recovery. All four native 1.0.11 targets and actual delivery applications pass the bounded SPSS regression; Mac DMG/ZIPs are notarized, Windows setup/portable EXEs signed, and published bytes/updater checksums verified. Interactive OS permission UI, Linux package-manager/desktop integration, arbitrary crash/autosave coverage and general production-scale bounds remain unverified; no deferrals or full-completion claim. |
+| 4. Verify changed behavior through native and WebR paths, and record remaining gaps | partial | Shared regressions and native/WebR XML/SPSS workflows pass, including fixture cells/metadata, 50,000-row workflows, a 96 MiB checkpoint and interrupted-replacement recovery. Slice 12 verifies snapshot publication and both sides of completion on native ARM, Intel Mac under Rosetta and WebR. All four native 1.0.11 targets and actual delivery applications pass the bounded SPSS regression; Mac DMG/ZIPs are notarized, Windows setup/portable EXEs signed, and published bytes/updater checksums verified. Interactive OS permission UI, Linux package-manager/desktop integration, arbitrary crash/autosave coverage and general production-scale bounds remain unverified; no deferrals or full-completion claim. |
 
 ## Initial source inventory
 
@@ -1257,3 +1257,78 @@ publication/notarization guards described above. Still open: original item 4's
 broader permission, desktop/package-manager, crash/autosave and scale limits.
 Deferred: none. Next: return to those remaining item 4 checks. Items 1–3 remain
 done; item 4 remains partial.
+
+## Slice 12: recovery completion boundaries (2026-10-22)
+
+The original backlog remains: items 1, 2 and 3 done; item 4 partial. This slice
+extends the interruption check from slice 10 to the durable completion boundary.
+It changes the test harness and regressions, without changing application behavior.
+
+The production native and WebR workflows now run three isolated scenarios:
+
+| Interruption point | Required result on restart |
+| --- | --- |
+| Prior document snapshot published, before replacement | Recover every fixture cell and the unsaved Unicode label; native also verifies dirty state and Save paths. |
+| Replacement loaded, before its completion marker is published | Recover the previous edited document, because replacement has not durably completed. |
+| Completion marker published, before cleanup | Do not resurrect discarded edits; accept a fresh document and compare every fixture cell. |
+
+Native checks kill the actual Electron process and launch it again using the same
+private test profile. Browser checks reload at the equivalent real OPFS write/close
+boundary. Both inspect the persisted marker before interruption, so selecting a
+later scenario cannot silently repeat the first one. Existing malformed-record
+protection and recovery cleanup assertions remain in place.
+
+Two additional storage regressions check an interrupted native XML stream and a
+failed completion-marker write. The former leaves the previous complete snapshot
+and marker unchanged and removes partial files. The latter retains the snapshot
+for a later attempt, including after a recovery reader is cancelled; successful
+completion then clears it. All 18 recovery/checkpoint tests passed.
+
+Local execution passed for the development native app, the signed ARM and Intel
+1.0.11 apps (Intel under Rosetta), and a freshly rebuilt WebR portal with DDIwR 0.22. Retained evidence is in ignored
+`build/release-verification/recovery-boundaries-mac-arm64-1.0.11.log`,
+`recovery-boundaries-mac-intel-1.0.11.log`, `recovery-boundaries-webr.log` and
+`recovery-storage-tests.log`. The machine-readable receipt
+`recovery-boundaries-2026-10-22.json` records the tested app archive hashes. These scenarios
+also run through the existing native/WebR CI entry point on its next execution;
+this slice does not claim new Windows/Linux execution evidence.
+
+Unplanned but done: browser launch failure now closes the test HTTP server rather
+than leaving the test process running. A deliberate missing-browser run confirms
+an immediate failure exit. The native test startup allowance is 60 seconds to
+accommodate attachment to the Intel binary under Rosetta; recovery assertions and
+operation deadlines remain unchanged.
+
+- Done: three interruption boundaries on native ARM, Intel Mac under Rosetta and
+  WebR, plus interrupted
+  snapshot and failed completion storage regressions; no application fix needed
+  for these scenarios.
+- Still open: item 4's interactive OS permission UI, Linux package-manager/desktop
+  integration, additional crash points, continuous-autosave requirements and
+  production-scale bounds. The new boundary cases still need Windows/Linux CI
+  execution; they do not establish power-loss durability or recovery of edits
+  made outside a replacement transaction.
+- Deferred: none.
+- Next: execute the extended cases on Windows/Linux and verify Linux package
+  installation, removal and desktop registration in an isolated test environment.
+
+## Slice 13: hosted Windows/Linux verification and Debian installation
+
+The original backlog remains: items 1, 2 and 3 done; item 4 partial. The user
+approved running the extended checks on hosted machines; personal Windows/Linux
+hardware is not required. The existing Windows/Linux build workflows will run
+with `publish_release=false`, and the consumer matrix runs on push.
+
+The Linux delivery gate now installs the actual `.deb` through apt on a disposable
+GitHub-hosted runner, checks dpkg status/version and file checksums, executable
+registration, desktop-file validity and its launch target, and installed icons.
+It runs the existing SPSS import/save/reopen gate against the installed executable,
+then purges the package and rejects remaining application, desktop, icon or even
+dangling command-link files. The extracted AppImage check is retained. These
+checks validate registration, not interaction with a graphical desktop menu.
+
+Local common regressions passed before dispatch. Target-platform results are
+pending; this entry does not yet claim installation/removal success. Done: gates
+implemented. Still open: hosted execution and original item 4's wider UI/recovery/
+scale limits. Deferred: none. Next: inspect the hosted results, repair any demonstrated
+failures and retain their evidence before closing this slice.

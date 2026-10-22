@@ -84,7 +84,12 @@ jobs:
       - name: Rename Linux artifacts
         run: npm run rename:linux
 
-      - name: Verify AppImage and Debian delivery applications
+      - name: Prepare Debian installation verification
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y desktop-file-utils
+
+      - name: Verify AppImage and installed Debian application, desktop registration and removal
         run: xvfb-run -a npm run verify:native-artifacts
 
       - name: Confirm target release exists

@@ -72,3 +72,57 @@ test('a completed transaction cannot resurrect a previous document when file cle
     await store.capture(text('prior XML'), info); await store.clear();
     assert.equal(await createDocumentRecoveryStorage(api).load(), null);
 });
+
+test('an interrupted native snapshot stream preserves the previous complete recovery files', async () => {
+    const directory = await fs.mkdtemp(path.join(os.tmpdir(), 'mp-recovery-stream-test-'));
+    try {
+        const store = createNativeDocumentRecoveryStorage(() => directory);
+        await store.capture(text('<codeBook>Prior unsaved România</codeBook>'), info);
+        const location = path.join(directory, 'document-recovery');
+        const previousFiles = (await fs.readdir(location)).sort();
+        const marker = await fs.readFile(path.join(location, 'pending.json'), 'utf8');
+        let chunks = 0;
+        const interrupted = new ReadableStream({
+            pull(controller) {
+                if (chunks++ === 0) controller.enqueue('<codeBook>Incomplete replacement');
+                else controller.error(new Error('snapshot stream interrupted'));
+            },
+        });
+        await assert.rejects(store.capture(interrupted, { ...info, dirty: false }), /snapshot stream interrupted/);
+        assert.deepEqual((await fs.readdir(location)).sort(), previousFiles, 'partial XML and atomic temporary files must be removed');
+        assert.equal(await fs.readFile(path.join(location, 'pending.json'), 'utf8'), marker);
+        const saved = await createNativeDocumentRecoveryStorage(() => directory).load();
+        assert.equal(await new Response(saved.stream).text(), '<codeBook>Prior unsaved România</codeBook>');
+        assert.deepEqual(saved.info, info);
+    } finally { await fs.rm(directory, { recursive: true, force: true }); }
+});
+
+test('failed completion publication retains a repeatable snapshot until recovery succeeds', async () => {
+    const files = new Map(); let denyCompletion = false;
+    const api = {
+        write: async (name, input) => {
+            const value = await readText(input);
+            if (denyCompletion && name === 'pending.json') throw new Error('completion denied');
+            files.set(name, value);
+        },
+        read: async name => files.has(name) ? new Response(files.get(name)).body : null,
+        remove: async name => { files.delete(name); },
+    };
+    await createDocumentRecoveryStorage(api).capture(text('Unsaved România'), info);
+    const marker = files.get('pending.json');
+    denyCompletion = true;
+    await assert.rejects(createDocumentRecoveryStorage(api).clear(), /completion denied/);
+    assert.equal(files.get('pending.json'), marker);
+    // Reading or partially consuming a recovery stream cannot acknowledge it.
+    const interrupted = await createDocumentRecoveryStorage(api).load();
+    const reader = interrupted.stream.getReader();
+    await reader.read(); await reader.cancel(); reader.releaseLock();
+    const retry = createDocumentRecoveryStorage(api);
+    const saved = await retry.load();
+    assert.equal(await new Response(saved.stream).text(), 'Unsaved România');
+    assert.deepEqual(saved.info, info);
+    denyCompletion = false;
+    await retry.clear();
+    assert.equal(await createDocumentRecoveryStorage(api).load(), null);
+    assert.equal(files.size, 0);
+});
