@@ -1,7 +1,7 @@
 # Native and WebR deduplication
 
 Checkpoint: 2026-10-08. Older slices below retain their original evidence; the
-cloud continuation and current limits are recorded in slices 7–12 and the release sections.
+cloud continuation and current limits are recorded in slices 7–14 and the release sections.
 
 This pass starts with duplicated behavior across the native and WebR products.
 Architecture completion and passing unit tests are not application-wide stability
@@ -17,7 +17,7 @@ Keep these items and identifiers across follow-up slices.
 | 1. Map shared logic and runtime-specific replacements | done | Build aliases, host capabilities, settings/translation, command and binary transports, virtual filesystem, indexing, and document/file action entry points traced; ownership matrix in slice 9. |
 | 2. Consolidate common utilities and correct disagreements | done | Both public host surfaces re-export the same 31 common utilities; focused regressions and product checks completed. |
 | 3. Trace translation, settings, backend, and file-workflow duplication | done | Shared translation/settings policy, R contracts, dataset rollback, document/request boundaries, save/index preparation, session publication, XML markup/fragment readers, atomic stream writing and browser file-handle writing. Runtime transport and host capabilities remain adapters. |
-| 4. Verify changed behavior through native and WebR paths, and record remaining gaps | partial | Shared regressions and native/WebR XML/SPSS workflows pass, including fixture cells/metadata, 50,000-row workflows, a 96 MiB checkpoint and interrupted-replacement recovery. Slice 12 verifies snapshot publication and both sides of completion on native ARM, Intel Mac under Rosetta and WebR. All four native 1.0.11 targets and actual delivery applications pass the bounded SPSS regression; Mac DMG/ZIPs are notarized, Windows setup/portable EXEs signed, and published bytes/updater checksums verified. Debian installation, desktop registration, installed-app workflows and removal now pass on hosted Ubuntu (slice 13). Interactive OS permission/menu UI, arbitrary crash/autosave coverage and general production-scale bounds remain unverified; no deferrals or full-completion claim. |
+| 4. Verify changed behavior through native and WebR paths, and record remaining gaps | partial | Shared regressions and native/WebR XML/SPSS workflows pass, including fixture cells/metadata, 50,000-row workflows, a 96 MiB checkpoint and interrupted-replacement recovery. Slice 12 verifies snapshot publication and both sides of completion on native ARM, Intel Mac under Rosetta and WebR. All four native 1.0.11 targets and actual delivery applications pass the bounded SPSS regression; Mac DMG/ZIPs are notarized, Windows setup/portable EXEs signed, and published bytes/updater checksums verified. Debian installation, desktop registration, installed-app workflows and removal now pass on hosted Ubuntu (slice 13). The Xfce launcher, real GTK Open/Save dialogs, cancellation and denied-write/retry/reopen paths pass on hosted Ubuntu (slice 14). Other desktop environments and Windows/macOS interactive permission/menu UI, arbitrary crash/autosave coverage and general production-scale bounds remain unverified; no deferrals or full-completion claim. |
 
 ## Initial source inventory
 
@@ -1384,7 +1384,7 @@ renderer commands are substituted. Screenshots, command logs and saved XML are
 retained. The separate workflow has read-only repository permissions and cannot
 publish release files.
 
-Planned checks are application-launcher discovery/launch, Open/Save cancellation,
+Completed checks are application-launcher discovery/launch, Open/Save cancellation,
 Save As, denied writes in a non-writable directory, preservation of the prior file,
 retry after restoring permissions, and reopening through the native chooser.
 An independent verifier using installed bundled R compares every fixture value,
@@ -1394,6 +1394,37 @@ has an extra XML declaration inside a variable fragment; the GUI run uses a
 normalized copy with identical data/metadata and checks that the original remains
 unchanged. The local verifier accepts the intact fixture and rejects a changed label.
 
-Done: GUI harness and output verifier prepared. Still open: hosted GUI execution
-and the wider item 4 limits. Deferred: none. Next: execute this workflow, inspect
-screenshots and actual saved files, and address demonstrated failures.
+Hosted run [39857820650](https://github.com/RODA/MetadataPublisher/actions/runs/39857820650)
+passed at test commit `c99e36498679f949aef6f443554251fe09445c92`. The tested
+1.0.11 package is the exact `.deb` from delivery run `39850515727`, with SHA-256
+`e7eaf84d9fc9c861d236ef04f058fd7dc8109d67fef46799694fd277eb342ff3`.
+Bundled R required DDIwR 0.22 and passed four independent saved-file comparisons:
+first Save As, second Save As after Open cancellation, successful Save retry, and
+reopened/re-exported XML. The denied Save left the previous file byte-identical
+and no partial files. apt removal passed after the GUI checks.
+
+Evidence is retained in the workflow's `linux-gui-evidence` artifact and locally
+under ignored `build/release-verification/gui-final/`. Screenshots were inspected
+for launcher discovery, real file choosers, the actual EACCES error and the reopened
+application. The fixture has four rows and five variables; this is bounded GUI
+and content-preservation coverage, not another large-dataset test.
+
+Initial harness attempts are retained: run `39855575666` was canceled during slow
+package downloads; `39856186561` failed window-manager setup; `39856794995`
+accepted a GTK filename before the asynchronous chooser enabled Open; and
+`39857391870` incorrectly expected the error content as the window title. Setup,
+focus/readiness, chooser timing and the GTK title selector were corrected. These
+were test-harness failures; no application/runtime changes were needed. The
+workflow installs the existing artifact and does not rebuild or publish releases.
+
+- Done: installed Linux application launch through Xfce, native GTK Open/Save As,
+  cancellation, real filesystem permission-denied error, preservation of the
+  previous file, successful Save retry and native-picker reopen with content
+  comparisons. Original items 1–3 remain done; item 4 remains partial.
+- Still open: Windows/macOS interactive dialogs and OS-specific permission flows,
+  other Linux desktops/portals, additional crash/autosave boundaries and general
+  production-scale limits. A Unix filesystem denial does not establish macOS TCC,
+  Windows UAC or Linux portal behavior.
+- Deferred: none.
+- Next: equivalent Windows native-dialog/menu checks in a disposable hosted
+  desktop, followed by the remaining macOS permission and recovery/scale cases.
