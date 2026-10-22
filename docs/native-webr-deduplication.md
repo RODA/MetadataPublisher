@@ -17,7 +17,7 @@ Keep these items and identifiers across follow-up slices.
 | 1. Map shared logic and runtime-specific replacements | done | Build aliases, host capabilities, settings/translation, command and binary transports, virtual filesystem, indexing, and document/file action entry points traced; ownership matrix in slice 9. |
 | 2. Consolidate common utilities and correct disagreements | done | Both public host surfaces re-export the same 31 common utilities; focused regressions and product checks completed. |
 | 3. Trace translation, settings, backend, and file-workflow duplication | done | Shared translation/settings policy, R contracts, dataset rollback, document/request boundaries, save/index preparation, session publication, XML markup/fragment readers, atomic stream writing and browser file-handle writing. Runtime transport and host capabilities remain adapters. |
-| 4. Verify changed behavior through native and WebR paths, and record remaining gaps | partial | Shared regressions and native/WebR XML/SPSS workflows pass, including fixture cells/metadata, 50,000-row workflows, a 96 MiB checkpoint and interrupted-replacement recovery. Slice 12 verifies snapshot publication and both sides of completion on native ARM, Intel Mac under Rosetta and WebR. All four native 1.0.11 targets and actual delivery applications pass the bounded SPSS regression; Mac DMG/ZIPs are notarized, Windows setup/portable EXEs signed, and published bytes/updater checksums verified. Interactive OS permission UI, Linux package-manager/desktop integration, arbitrary crash/autosave coverage and general production-scale bounds remain unverified; no deferrals or full-completion claim. |
+| 4. Verify changed behavior through native and WebR paths, and record remaining gaps | partial | Shared regressions and native/WebR XML/SPSS workflows pass, including fixture cells/metadata, 50,000-row workflows, a 96 MiB checkpoint and interrupted-replacement recovery. Slice 12 verifies snapshot publication and both sides of completion on native ARM, Intel Mac under Rosetta and WebR. All four native 1.0.11 targets and actual delivery applications pass the bounded SPSS regression; Mac DMG/ZIPs are notarized, Windows setup/portable EXEs signed, and published bytes/updater checksums verified. Debian installation, desktop registration, installed-app workflows and removal now pass on hosted Ubuntu (slice 13). Interactive OS permission/menu UI, arbitrary crash/autosave coverage and general production-scale bounds remain unverified; no deferrals or full-completion claim. |
 
 ## Initial source inventory
 
@@ -1332,3 +1332,44 @@ pending; this entry does not yet claim installation/removal success. Done: gates
 implemented. Still open: hosted execution and original item 4's wider UI/recovery/
 scale limits. Deferred: none. Next: inspect the hosted results, repair any demonstrated
 failures and retain their evidence before closing this slice.
+
+### Hosted results and closeout
+
+Source commit `64cf7a21f3148e4ce2d97cbc003f3a55b9497012` passed:
+
+| Run | Verified scope | Result |
+| --- | --- | --- |
+| [Consumer matrix](https://github.com/RODA/MetadataPublisher/actions/runs/39850496274) | Windows x64, Linux x64 and Intel Mac development/packaged workflows; Linux WebR parity; all three interruption boundaries; common regressions | passed, attempt 2 |
+| [Linux build](https://github.com/RODA/MetadataPublisher/actions/runs/39850515727) | Extracted AppImage and package-manager-installed `.deb`; SPSS import/save/reopen; desktop entry/icon/executable registration; purge and no remaining files or dangling executable link | passed |
+| [Windows build](https://github.com/RODA/MetadataPublisher/actions/runs/39850524913) | Signed portable EXE and signed setup EXE's installed application; SPSS import/save/reopen; native and packaged recovery workflows | passed |
+
+The first Windows consumer attempt failed at Playwright's initial Electron
+main-process evaluation with `Resulting promise was garbage collected`, before
+import began. Its retry passed on the same source commit; the separate Windows
+build passed its native/packaged workflows as well. The failed log is retained;
+this is not attributed to a proven application defect or silently omitted.
+
+Both build dispatches used `publish_release=false`, and both release-edit and
+release-upload steps were skipped. These verification builds did not replace
+public downloads. All delivery receipts report application 1.0.11 and DDIwR 0.22.
+No product/runtime changes or new application release were needed for this slice.
+
+Evidence is retained under ignored `build/release-verification/`: the
+`hosted-consumers-*.log` files, `hosted-linux-delivery/` and
+`hosted-windows-delivery/` contain the functional receipts. Linux additionally
+records apt/dpkg commands and `debian-installation.json` with both `installed`
+and `removed` true. `hosted-verification-2026-10-22.json` summarizes the exact
+source, successful runs, artifact digests and skipped publication steps.
+
+- Done: hosted Windows/Linux execution of the new recovery boundaries; Linux
+  package-manager installation, desktop registration, installed application
+  workflow and removal; signed Windows delivery checks. Original items 1–3 remain
+  done; item 4 remains partial.
+- Still open: interactive OS permission/picker and desktop-menu behavior,
+  additional crash/autosave boundaries, and production-scale limits. Linux desktop
+  registration is now verified; interacting with a graphical menu is a separate
+  remaining check. Browser interruption here means page reload, and native SIGKILL
+  evidence does not establish power-loss durability.
+- Deferred: none.
+- Next: interactive permission/picker and desktop-menu checks in disposable GUI
+  environments, followed by the remaining recovery/scale cases within item 4.
