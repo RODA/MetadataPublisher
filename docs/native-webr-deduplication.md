@@ -1455,3 +1455,10 @@ can retrieve them from that release. The maintainer then submits and staples bot
 Mac architectures locally and republishes the finalized files. The local
 publication helper retains its existing stapling and artifact verification gates.
 This changes release orchestration, not the existing reliability backlog.
+
+Verified with combined run `39864860668` at commit `9802934`: Linux, Windows and
+macOS Intel release-upload steps all succeeded. The `DDI` release contains eleven
+CI delivery/update assets. The unchanged `npm run fetch:intel` then downloaded
+from `dusadrian/binaries` successfully and expanded the Intel app; the downloaded
+ZIP matches the SHA-512 in `latest-x64-mac.yml` (version 1.0.11). These new Mac files
+are signed CI outputs awaiting the maintainer's local notarization/stapling step.
