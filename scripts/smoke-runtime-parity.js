@@ -71,7 +71,13 @@ async function exercise(page, save, xml, expected) {
     checkResult(await load(page,'reopened.xml',Buffer.from(saved)));
     assert.deepEqual(checkResult(await invoke(page,'get-dataset-content',1,4,1,5)),edited);
     console.log('[parity] Reopened saved XML and cells.');
-    const reopened = await invoke(page,'get-variable-meta-batch',expected.names);
+    // XML indexing can finish after the load action publishes the document.
+    // Require convergence to the saved label before comparing its metadata.
+    let reopened;
+    await assertEventually(async()=>{
+        reopened=await invoke(page,'get-variable-meta-batch',expected.names);
+        return reopened.find(row=>row.name==='decimal')?.label===editedLabel;
+    });
     assert.equal(reopened.find(row=>row.name==='decimal').label,editedLabel);
     return {initial,edited,metadata,reopenedMetadata:reopened,descriptions,statistics};
 }
@@ -130,12 +136,24 @@ async function native(tmp,xml,expected,sav,scale) {
         });
         assert.equal(checkpointScale,96*1024*1024);
         console.log('[parity] Native temporary storage streamed and reopened a 96 MiB checkpoint.');
-        const clickMenu=async label=> {const errors=await app.evaluate(async ({Menu},label)=> {
+        const clickMenu=async label=> {const errors=await app.evaluate(async ({Menu,app},label)=> {
             const all=menu=>menu.items.flatMap(item=>[item,...(item.submenu?all(item.submenu):[])]);
             const item=all(Menu.getApplicationMenu()).find(item=>item.label.replace(/&/g,'')===label);
             if(!item)throw new Error(`Missing menu ${label}`);
             if(!item.enabled)throw new Error(`Disabled menu ${label}`);await item.click(item);
-            await new Promise(resolve=>setTimeout(resolve,100));return globalThis.smokeErrors;
+            // Electron's MenuItem.click discards the callback's Promise. File
+            // visibility also precedes export/recovery cleanup. Acquire the real
+            // document-action boundary before issuing the next renderer request.
+            const requireMain=process.getBuiltinModule('module').createRequire(app.getAppPath()+'/dist/main.js');
+            const {runDocumentAction}=requireMain('./modules/metadata/runtime/documentOperations');
+            const deadline=Date.now()+60000;
+            for(;;){
+                try{await runDocumentAction(async()=>{});break;}
+                catch(error){if(!String(error).includes('Wait for the current document action to finish.'))throw error;}
+                if(Date.now()>=deadline)throw new Error(`Menu action did not finish: ${label}`);
+                await new Promise(resolve=>setTimeout(resolve,50));
+            }
+            return globalThis.smokeErrors;
         },label);console.log('[parity] Native menu',label,JSON.stringify(errors));if(errors.length>3)throw new Error(JSON.stringify(errors));};
         const result=await exercise(page,async()=> {
             console.log('[parity] Saving native XML.');await clickMenu('Save As...');
