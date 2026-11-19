@@ -176,7 +176,18 @@ const parseAndLoadEmbeddedDataset = async (
 
     const decoder = createBase64DecodeStream();
     const writer = decoder.writable.getWriter();
-    const loadPromise = backend.loadEmbeddedDataset(decoder.readable);
+    // A backend can fail before taking a reader. Cancel the readable side
+    // immediately so a parser waiting on writer backpressure also settles.
+    let backendFailure: string | undefined;
+    const loadPromise = backend.loadEmbeddedDataset(decoder.readable).catch(error => ({
+        ok: false, error: error instanceof Error ? error.message : String(error),
+    })).then(async result => {
+        if (!result.ok) {
+            backendFailure = result.error || 'Embedded dataset load failed';
+            await decoder.readable.cancel(backendFailure).catch(() => {});
+        }
+        return result;
+    });
     try {
         const parsed = await parse({
             onEmbeddedBase64Chunk: (chunk) => writer.write(chunk),
@@ -189,9 +200,10 @@ const parseAndLoadEmbeddedDataset = async (
         }
         return parsed;
     } catch (error) {
-        try { await writer.abort(error); } catch {}
-        await loadPromise.catch(() => {});
-        throw error;
+        const cause = backendFailure ? new Error(backendFailure) : error;
+        try { await writer.abort(cause); } catch {}
+        await loadPromise;
+        throw cause;
     } finally {
         writer.releaseLock();
     }

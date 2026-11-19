@@ -225,3 +225,32 @@ test('origin update failures abort stream loading and restore the previous datas
     const result=await loadCodebookXmlStreamResultWithDeps(backend,new Blob(['<codeBook/>']).stream(),{appVersion:'test',getDdiElement:()=>null});
     assert.equal(result.ok,false);assert.match(result.error,/origin write failed/);assert.equal(loads,1);
 });
+
+test('Base64 padding terminates the payload across chunk boundaries', async () => {
+    for (const chunks of [['QQ=A'], ['QQ==AAAA'], ['QQ=', '=A'], ['QQ==', 'AAAA']]) {
+        const source = new ReadableStream({ start(controller) {
+            for (const chunk of chunks) controller.enqueue(chunk);
+            controller.close();
+        } });
+        await assert.rejects(readBytes(source.pipeThrough(createBase64DecodeStream())), /padding/);
+    }
+});
+
+test('an early binary backend refusal releases the parser and restores the checkpoint', async () => {
+    let attempts = 0;
+    const backend = {
+        mode: 'web', capabilities: { supportsBinaryPayloads: true }, ensureReady: async () => 'ready',
+        runMetadataCommand: async request => ({ ok: true, result: request.kind === 'get-dataset-origin' ? 'xml' : null }),
+        getEmbeddedDataset: async () => ({ ok: true, stream: new Blob(['previous']).stream() }),
+        loadEmbeddedDataset: async stream => {
+            if (!attempts++) return { ok: false, error: 'runtime stopped' };
+            assert.equal(await new Response(stream).text(), 'previous');
+            return { ok: true };
+        },
+    };
+    const xml = '<codeBook><fileDscr><notes ID="rawdata" subject="serialized gzip">QUJD</notes></fileDscr></codeBook>';
+    const result = await loadCodebookXmlStreamResultWithDeps(backend, new Blob([xml]).stream(), {});
+    assert.equal(result.ok, false);
+    assert.equal(result.error, 'runtime stopped');
+    assert.equal(attempts, 2);
+});

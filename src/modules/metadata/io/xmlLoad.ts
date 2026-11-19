@@ -20,6 +20,7 @@ type NodeLike = {
     children?: NodeLike[];
     value?: string;
     dataset_missing?: boolean;
+    hasEmbeddedDataset?: boolean;
 };
 
 export type ParsedCodebookXml = {
@@ -106,7 +107,9 @@ class IncrementalCodebookParser {
         while (this.buffer) {
             const openIndex = this.buffer.indexOf('<');
             if (openIndex < 0) {
-                if (final) {
+                // Ordinary Base64 has no XML delimiters. Deliver it as it
+                // arrives, retaining split entities or markup for the XML parser.
+                if (final || (this.captureEmbedded && !/[&\]]/.test(this.buffer))) {
                     await this.handleText(this.buffer);
                     this.buffer = '';
                 }
@@ -146,7 +149,7 @@ class IncrementalCodebookParser {
         }
         if (this.skipDepth > 0) {
             if (this.captureEmbedded) {
-                const compact = text.replace(/\s+/g, '');
+                const compact = decoded.replace(/\s+/g, '');
                 if (compact) {
                     this.sawEmbedded = true;
                     if (this.options.onEmbeddedBase64Chunk) {
@@ -161,9 +164,9 @@ class IncrementalCodebookParser {
 
         const current = this.stack[this.stack.length - 1];
         if (!current) return;
-        const value = decoded.trim();
-        if (!value) return;
-        current.value = current.value ? `${current.value}${value}` : value;
+        // Trim once at element close. Comments and CDATA boundaries can
+        // separate words whose intervening spaces are part of the label.
+        current.value = (current.value ?? '') + decoded;
     }
 
     private async handleMarkup(markup: string): Promise<void> {
@@ -189,7 +192,7 @@ class IncrementalCodebookParser {
 
         const selfClosing = /\/\s*>$/.test(markup);
         const inner = markup.slice(1, markup.length - (selfClosing ? 2 : 1)).trim();
-        if (!inner) return;
+        if (!inner) { this.failed = true; return; }
         const separator = inner.search(/\s/);
         const rawName = separator >= 0 ? inner.slice(0, separator) : inner;
         if (!/^[A-Za-z_][\w.:-]*$/.test(rawName)) { this.failed = true; return; }
@@ -275,6 +278,8 @@ class IncrementalCodebookParser {
             && subject.includes('serialized gzip');
 
         if (normalizedName === 'datadscr' || rawDataNote) {
+            const parent = this.stack.at(-1);
+            if (rawDataNote && parent?.name.toLowerCase() === 'filedscr') parent.hasEmbeddedDataset = true;
             if (!selfClosing) {
                 this.skipDepth = 1;
                 this.captureEmbedded = rawDataNote;
@@ -299,13 +304,17 @@ class IncrementalCodebookParser {
             if (this.skipDepth === 0) this.captureEmbedded = false;
             return;
         }
-        if (this.stack.length) this.stack.pop();
+        const node = this.stack.pop();
+        if (node?.value !== undefined) {
+            node.value = node.value.trim();
+            if (!node.value) delete node.value;
+        }
     }
 
     private closeEvidenceFrame(): void {
         const frame = this.evidenceStack.pop();
         if (!frame) return;
-        const text = frame.directText.join(' ').replace(/\s+/gu, ' ').trim();
+        const text = frame.directText.join('').replace(/\s+/gu, ' ').trim();
         const element = frame.name;
         const policy = text && !frame.payload
             ? translationPolicyForDdiText(element, frame.path)

@@ -80,7 +80,7 @@ test('incremental parser handles every XML token across one-character chunks', a
     assert.equal(parsed.embeddedB64, 'QUJDRA==');
     assert.equal(parsed.tree.name, 'codeBook');
     assert.equal(JSON.stringify(parsed.tree).includes('dataDscr'), false);
-    assert.equal(JSON.stringify(parsed.tree).includes('A & B<study>'), true);
+    assert.equal(JSON.stringify(parsed.tree).includes('A & B <study>'), true);
 });
 
 test('incremental parser skips a large dataDscr without retaining variable nodes', async () => {
@@ -146,4 +146,17 @@ test('text and one-byte stream parsers reject malformed roots, tags and attribut
 test('CDATA and numeric references retain literal entity text and supplementary Unicode',async()=>{
     const parsed=await parseCodebookXmlJsFromText('<codeBook><labl><![CDATA[&amp; &unknown;]]>&#x1f600;</labl></codeBook>');
     assert.equal(parsed.tree.children[0].value,'&amp; &unknown;😀');
+});
+
+test('embedded bytes reach the consumer before the closing note arrives', async () => {
+    let controller;
+    const stream = new ReadableStream({ start(source) { controller = source; } });
+    controller.enqueue('<codeBook><fileDscr><notes ID="rawdata" subject="serialized gzip">');
+    controller.enqueue('QUJD');
+    const parsed = await parseCodebookXmlJsFromStream(stream, { onEmbeddedBase64Chunk(chunk) {
+        assert.equal(chunk, 'QUJD');
+        controller.enqueue('</notes></fileDscr></codeBook>');
+        controller.close();
+    } });
+    assert.equal(parsed.tree.children[0].hasEmbeddedDataset, true);
 });

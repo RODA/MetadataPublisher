@@ -14,6 +14,8 @@ const decodeQuartets = (text: string): Uint8Array => {
     for (let offset = 0; offset < text.length; offset += 4) {
         const block = text.slice(offset, offset + 4);
         if (block.length !== 4) throw new Error('Invalid base64 payload length');
+        if ((block[2] === '=' && block[3] !== '=') ||
+            (block[3] === '=' && offset + 4 !== text.length)) throw new Error('Invalid base64 padding');
         const a = decodeValue(block[0]);
         const b = decodeValue(block[1]);
         const c = block[2] === '=' ? 0 : decodeValue(block[2]);
@@ -27,24 +29,23 @@ const decodeQuartets = (text: string): Uint8Array => {
 
 export const createBase64DecodeStream = (): TransformStream<string, Uint8Array> => {
     let carry = '';
+    let padded = false;
     return new TransformStream<string, Uint8Array>({
         transform(chunk, controller) {
-            const clean = `${carry}${String(chunk || '').replace(/\s+/g, '')}`;
-            const paddedAt = clean.indexOf('=');
-            const safeLength = paddedAt >= 0
-                ? Math.floor(clean.length / 4) * 4
-                : Math.max(0, Math.floor(clean.length / 4) * 4 - 4);
-            if (safeLength > 0) {
-                const bytes = decodeQuartets(clean.slice(0, safeLength));
-                if (bytes.length) controller.enqueue(bytes);
+            const clean = carry + chunk.replace(/\s+/g, '');
+            if (padded && clean) throw new Error('Data after base64 padding');
+            const length = clean.length - clean.length % 4;
+            const block = clean.slice(0, length);
+            carry = clean.slice(length);
+            if (block) {
+                const bytes = decodeQuartets(block);
+                padded = block.endsWith('=');
+                if (padded && carry) throw new Error('Data after base64 padding');
+                controller.enqueue(bytes);
             }
-            carry = clean.slice(safeLength);
         },
-        flush(controller) {
-            if (!carry) return;
-            if (carry.length % 4 !== 0) throw new Error('Invalid base64 payload length');
-            const bytes = decodeQuartets(carry);
-            if (bytes.length) controller.enqueue(bytes);
+        flush() {
+            if (carry) throw new Error('Invalid base64 payload length');
         },
     });
 };
