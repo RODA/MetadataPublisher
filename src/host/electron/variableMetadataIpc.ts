@@ -91,7 +91,14 @@ export const registerVariableMetadataIpc = (options: RegisterVariableMetadataIpc
         try {
             const list = Array.isArray(names) ? names.map((x) => String(x ?? '')).filter(Boolean) : [];
             if (!list.length) return { ok: false, reason: 'invalid-order' };
-            await cdbact.setVarFragmentOrderAndPersistVoid(list);
+            const current = await cdbact.currentDocumentVariableOrder(getBackend());
+            const requested = new Set(list);
+            const known = new Set(current);
+            if (requested.size !== list.length || list.some(name => !known.has(name))) {
+                return { ok: false, reason: 'invalid-order' };
+            }
+            await cdbact.setVarFragmentOrderAndPersistVoid([...list, ...current.filter(name => !requested.has(name))], true);
+            cdb.setCodebookDirty(true);
             cdb.setDataDscrTouched(true);
             return { ok: true };
         } catch (error) {

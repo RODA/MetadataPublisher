@@ -40,6 +40,7 @@ export type CodebookState = {
     varXmlFragments: Map<string, VarXmlFragment>;
     varFragmentStoreDir: string | null;
     varFragmentOrder: string[];
+    variableOrderEdited: boolean;
     lastUserActionAt: number;
     codebookDirty: boolean;
     dataDscrTouched: boolean;
@@ -71,6 +72,7 @@ const createInitialState = function(): CodebookState {
         varXmlFragments: new Map(),
         varFragmentStoreDir: null,
         varFragmentOrder: [],
+        variableOrderEdited: false,
         lastUserActionAt: 0,
         codebookDirty: false,
         dataDscrTouched: false,

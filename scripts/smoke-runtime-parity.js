@@ -99,6 +99,18 @@ async function exerciseScale(page,save,scale) {
     const reopened=await invoke(page,'get-variable-meta-batch',scale.info.names);
     assert.equal(reopened.find(row=>row.name==='decimal').label,'Scale edit România');
     console.log('[parity] 50,000-row/five-column window reads, metadata, edits, Save and reopen passed.');
+    checkResult(await invoke(page,'add-dataset-column','inserted','before','decimal'));
+    checkResult(await invoke(page,'remove-dataset-column','labelled'));
+    const datasetNames = ['id','text','inserted','decimal','declared'];
+    assert.deepEqual(await invoke(page,'get-variable-names'),datasetNames);
+    const documentOrder = [...datasetNames].reverse();
+    checkResult(await invoke(page,'set-variable-order',documentOrder));
+    const reordered = await save();
+    const variableNames = Array.from(reordered.matchAll(/<var\b[^>]*\bname="([^"]+)"/g), match => match[1]);
+    assert.deepEqual(variableNames,documentOrder);
+    checkResult(await load(page,'reordered.xml',Buffer.from(reordered)));
+    assert.deepEqual(await invoke(page,'get-variable-names'),datasetNames);
+    console.log('[parity] Inserted, deleted and reordered variable metadata survived Save and reopen.');
     return {metadata,reopened,before};
 }
 

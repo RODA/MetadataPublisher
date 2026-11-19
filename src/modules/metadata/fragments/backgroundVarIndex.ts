@@ -156,7 +156,7 @@ export const createBackgroundVarIndexController = (deps: BackgroundVarIndexDeps)
             let failures = 0;
             for (let tries = 0; tries < 50 && !token.aborted; tries += 1) {
                 const current = Array.from(index.vars.keys());
-                if (current.length) {
+                if (current.length || index.ready) {
                     names.push(...current);
                     break;
                 }

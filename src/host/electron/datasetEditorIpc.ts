@@ -125,6 +125,7 @@ export const registerDatasetEditorIpc = (options: DatasetEditorIpcOptions): void
         try {
             cdb.markUserAction();
             const backend = getBackend();
+            const currentOrder = await cdbact.currentDocumentVariableOrder(backend);
             const res = await cdbact.addDatasetColumn(backend, columnName, positionOverride, targetColumn);
             if (!res.ok) return { ok: false, error: res.error || 'failed to add column in R' };
 
@@ -133,14 +134,13 @@ export const registerDatasetEditorIpc = (options: DatasetEditorIpcOptions): void
             cdb.setCodebookDirty(true);
 
             // Reconcile variable order
-            const currentOrder = [...cdb.getVarFragmentOrder()];
             let targetIdx = currentOrder.length;
             if (targetColumn && currentOrder.includes(targetColumn)) {
                 const idx = currentOrder.indexOf(targetColumn);
                 targetIdx = positionOverride === 'before' ? idx : idx + 1;
             }
             currentOrder.splice(targetIdx, 0, newVarName);
-            await cdbact.setVarFragmentOrderAndPersistVoid(currentOrder);
+            await cdbact.setVarFragmentOrderAndPersistVoid(currentOrder, true);
 
             // Generate default XML fragment for the new variable
             const built = await ensureVarFragmentFromBackend(backend, newVarName);
@@ -166,6 +166,7 @@ export const registerDatasetEditorIpc = (options: DatasetEditorIpcOptions): void
         try {
             cdb.markUserAction();
             const backend = getBackend();
+            const currentOrder = await cdbact.currentDocumentVariableOrder(backend);
             const res = await cdbact.removeDatasetColumn(backend, columnName);
             if (!res.ok) return { ok: false, error: res.error || 'failed to remove column in R' };
 
@@ -174,8 +175,8 @@ export const registerDatasetEditorIpc = (options: DatasetEditorIpcOptions): void
             cdb.setCodebookDirty(true);
 
             // Reconcile variable order
-            const nextOrder = cdb.getVarFragmentOrder().filter((n) => n !== name);
-            await cdbact.setVarFragmentOrderAndPersistVoid(nextOrder);
+            const nextOrder = currentOrder.filter((n) => n !== name);
+            await cdbact.setVarFragmentOrderAndPersistVoid(nextOrder, true);
 
             // Remove from XML caches
             const nextOverrides = new Map(cdb.getAllVarXmlOverrides());

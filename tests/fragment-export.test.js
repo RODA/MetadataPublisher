@@ -336,7 +336,7 @@ test('builds foreign dataDscr rows from local fragments and backend fallbacks', 
         await fs.promises.writeFile(path.join(tmp, varFragFileName('disk')), '<var name="disk"/>', 'utf8');
         const result = await buildForeignFragmentDataDscrRows({
             backend: {},
-            listVariableNames: async () => ['override', 'mem', 'disk', 'backend', 'missing'],
+            listVariableNames: async () => ['override', 'backend', 'mem', 'disk', 'missing'],
             getVariableMetadataBatch: async (_backend, names) => {
                 assert.deepEqual(names, ['backend', 'missing']);
                 return [{ name: 'backend', var_xml: '<var name="backend"/>' }];
@@ -350,7 +350,7 @@ test('builds foreign dataDscr rows from local fragments and backend fallbacks', 
         });
 
         assert.equal(result.complete, false);
-        assert.deepEqual(result.rows.map((row) => row.name), ['override', 'mem', 'disk', 'backend']);
+        assert.deepEqual(result.rows.map((row) => row.name), ['override', 'backend', 'mem', 'disk']);
         assert.deepEqual(result.rows.map((row) => row.preserve_xml), [false, true, true, true]);
         assert.deepEqual(setFragments, [{ name: 'backend', xml: '<var name="backend"/>', prefix: '' }]);
         assert.deepEqual(persisted, [{ name: 'backend', xml: '<var name="backend"/>' }]);

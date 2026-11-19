@@ -21,6 +21,8 @@ import {
     getLoadedCodebookExportHintPath,
     getLoadedCodebookImportSource,
     isCodebookDirty,
+    isVariableOrderEdited,
+    getVarFragmentOrder,
     setLoadedCodebookSavePath,
     setLoadedCodebookExportHintPath,
     setLoadedCodebookImportSource,
@@ -250,6 +252,14 @@ export const ensureVarXmlIndexReady = async (): Promise<void> => {
     if (getExtension(getLoadedCodebookSourcePath() || '') !== 'xml') return;
     const result = await backgroundVarIndex.waitForIdle();
     if (!result.ok) throw new Error(result.error);
+};
+
+export const currentDocumentVariableOrder = async (backend: Backend): Promise<string[]> => {
+    const cached = getVarFragmentOrder();
+    if (isVariableOrderEdited() || (!getLoadedCodebookSourcePath() && cached.length)) return [...cached];
+    await ensureVarXmlIndexReady();
+    const index = getVarXmlIndex();
+    return index ? Array.from(index.vars.keys()) : listVariableNames(backend);
 };
 
 export const createCodebookActions = (deps: CodebookActionsDeps) => {

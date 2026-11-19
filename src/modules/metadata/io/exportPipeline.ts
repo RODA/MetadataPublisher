@@ -1,12 +1,8 @@
 /** Orchestrates staged XML/data export with cleanup and atomic destination replacement. */
 
 import * as fs from 'fs';
-import { spliceTopLevelSection } from './ddiXmlSplice';
 import { rebuildShadowXml, type VarOverride } from '../fragments/shadowXml';
 import type { VarXmlIndex } from '../fragments/varXmlIndex';
-
-const CODEBOOK_TOP_LEVEL_ORDER = ['docDscr', 'stdyDscr', 'fileDscr', 'dataDscr', 'otherMat'];
-const CODEBOOK_PATCHABLE_TOP_SECTIONS = ['docDscr', 'stdyDscr', 'fileDscr', 'otherMat'];
 
 export const escapeXmlText = function(value: string): string {
     return String(value ?? '')
@@ -34,6 +30,9 @@ export const localName = function(name: unknown): string {
     return (index >= 0 ? value.slice(index + 1) : value).toLowerCase();
 };
 
+export const serializeXmlAttributes = (attrs: Record<string, unknown>) =>
+    Object.entries(attrs).map(([key, value]) => ` ${key}="${escapeXmlAttr(String(value ?? ''))}"`).join('');
+
 export const serializeJsonNodeToXmlChunks = function* (
     node: unknown,
     level = 0
@@ -46,11 +45,7 @@ export const serializeJsonNodeToXmlChunks = function* (
 
     const indent = '  '.repeat(level);
     const attrsObj = toNodeRecord(obj.attributes) || toNodeRecord(obj.attrs);
-    const attrs = attrsObj
-        ? Object.entries(attrsObj).map(([key, value]) => {
-            return ` ${String(key)}="${escapeXmlAttr(String(value ?? ''))}"`;
-        }).join('')
-        : '';
+    const attrs = attrsObj ? serializeXmlAttributes(attrsObj) : '';
     const kids = (Array.isArray(obj.children) ? obj.children : []).filter((child) => {
         const record = toNodeRecord(child);
         return !!record && typeof record.name === 'string' && !!record.name;
@@ -129,53 +124,11 @@ export const findCodebookRoot = function(book: unknown): Record<string, unknown>
     return null;
 };
 
-export const getTopSectionXmlFromCodebook = function(
-    book: unknown,
-    section: string
-): string | null {
+export const getTopSectionsFromCodebook = (book: unknown, section: string) => {
     const root = findCodebookRoot(book);
-    if (!root) return null;
-
-    const sectionLocal = localName(section);
-    const kids = Array.isArray(root.children) ? root.children : [];
-    const found = kids.find((child) => {
-        const node = toNodeRecord(child);
-
-        return !!node && localName(node.name) === sectionLocal;
-    });
-
-    if (!found) return null;
-
-    const xml = serializeJsonNodeToXml(found, 1).trimEnd();
-
-    return xml || null;
-};
-
-export const replaceCodebookTopSection = function(
-    xml: string,
-    section: string,
-    sectionXml: string
-): string {
-    return spliceTopLevelSection({
-        xml,
-        section,
-        sectionXml,
-        order: CODEBOOK_TOP_LEVEL_ORDER,
-    });
-};
-
-export const patchCodebookTopSectionsFromState = function(
-    xml: string,
-    book: unknown
-): string {
-    let out = xml;
-    for (const section of CODEBOOK_PATCHABLE_TOP_SECTIONS) {
-        const sectionXml = getTopSectionXmlFromCodebook(book, section);
-        if (!sectionXml || !sectionXml.trim()) continue;
-        out = replaceCodebookTopSection(out, section, sectionXml);
-    }
-
-    return out;
+    const kids: unknown[] = Array.isArray(root?.children) ? root.children : [];
+    return kids.map(toNodeRecord).filter((node): node is Record<string, unknown> =>
+        !!node && localName(node.name) === localName(section));
 };
 
 export const sanitizeExportXml = function(

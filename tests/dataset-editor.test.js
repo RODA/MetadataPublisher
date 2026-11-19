@@ -21,7 +21,7 @@ const resetState = () => {
     cdb.clearVarXmlOverrides();
     cdb.clearVarXmlFragments();
     cdb.setVarXmlIndex(null);
-    cdb.setVarFragmentStoreDir(null);
+    cdb.clearVarFragmentStore();
     cdb.setCodebookDirty(false);
     cdb.setDataDscrTouched(false);
 };
@@ -51,6 +51,7 @@ const successfulBackend = {
         if (request.kind === 'update-dataset-cell') {
             return { ok: true, result: { ok: true } };
         }
+        if (request.kind === 'list-variable-names') return { ok: true, result: ['age', 'gender'] };
         if (request.kind === 'add-dataset-column') {
             return { ok: true, result: { ok: true, name: 'V_new' } };
         }
@@ -176,7 +177,7 @@ test('datasetViewer:removeColumn deletes column from variable order and deletes 
     const ipcMain = makeIpcMain();
 
     cdb.codebookStore.update({
-        varFragmentOrder: ['age', 'V_new', 'gender']
+        variableOrderEdited: true, varFragmentOrder: ['age', 'V_new', 'gender']
     });
     cdb.setVarXmlOverride('V_new', '<var name="V_new"></var>', '');
 

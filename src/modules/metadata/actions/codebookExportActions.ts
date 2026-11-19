@@ -14,6 +14,7 @@ import {
     getVarXmlIndex,
     isCodebookDirty,
     isDataDscrTouched,
+    isVariableOrderEdited,
     setVarXmlFragment,
 } from '../codebook';
 import {
@@ -61,6 +62,7 @@ export const createCodebookExportActions = (deps: CodebookExportActionsDeps) => 
         getFragmentStoreDir: getVarFragmentStoreDir,
         isCodebookDirty,
         isDataDscrTouched,
+        isVariableOrderEdited,
         varFragFileName,
         setVarXmlFragment,
         persistVarFragmentAndOrder,

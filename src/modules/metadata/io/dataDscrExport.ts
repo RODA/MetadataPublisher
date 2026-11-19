@@ -53,6 +53,7 @@ export const buildIndexedDataDscrRows = async (opts: {
     index: VarXmlIndexLike;
     overrides: Map<string, VarXmlOverrideLike>;
     preferredOrder: string[];
+    exactOrder?: boolean;
     fragmentCache: Map<string, { xml: string; prefix?: string }>;
     fragmentStoreDir: string | null;
     varFragFileName: (name: string) => string;
@@ -67,28 +68,19 @@ export const buildIndexedDataDscrRows = async (opts: {
     const ordered = Array.from(opts.index.vars.entries())
         .map(([name, e]) => ({ name, entry: e }))
         .sort((a, b) => a.entry.start - b.entry.start);
-    const orderedByName = new Map<string, { name: string; entry: VarXmlEntry }>(
-        ordered.map((x) => [String(x.name), x])
-    );
-    const finalOrder = opts.preferredOrder.length
-        ? [
-            ...opts.preferredOrder
-                .map((n) => orderedByName.get(String(n)))
-                .filter((x): x is { name: string; entry: VarXmlEntry } => !!x),
-            ...ordered.filter((x) => !opts.preferredOrder.includes(String(x.name))),
-        ]
-        : ordered;
+    const names = opts.exactOrder ? opts.preferredOrder : [
+        ...opts.preferredOrder.filter(name => opts.index.vars.has(name) || opts.overrides.has(name)),
+        ...ordered.map(item => item.name),
+        ...opts.overrides.keys(),
+    ];
 
     const rows: DataDscrExportRow[] = [];
-    const seen = new Set<string>();
-    for (const item of finalOrder) {
-        const nm = String(item.name || '');
-        if (!nm) continue;
-        seen.add(nm);
+    for (const nm of new Set(names)) {
+        const prefix = opts.index.vars.get(nm)?.prefix || '';
         const ov = opts.overrides.get(nm);
         if (ov && ov.xml) {
             rows.push({ name: nm, var_xml: String(ov.xml), preserve_xml: false });
-            try { opts.setVarXmlFragment(nm, String(ov.xml), String(ov.prefix ?? item.entry.prefix ?? '')); } catch (error) {
+            try { opts.setVarXmlFragment(nm, String(ov.xml), ov.prefix ?? prefix); } catch (error) {
                 log.warn('failed to cache overridden variable fragment during indexed export', { name: nm, error });
             }
             try { await opts.persistVarFragmentAndOrder(nm, String(ov.xml)); } catch (error) {
@@ -102,7 +94,7 @@ export const buildIndexedDataDscrRows = async (opts: {
                 const fromDisk = await fs.promises.readFile(filePath, 'utf8');
                 if (fromDisk && fromDisk.trim()) {
                     rows.push({ name: nm, var_xml: fromDisk, preserve_xml: !ov });
-                    try { opts.setVarXmlFragment(nm, fromDisk, item.entry.prefix || ''); } catch (error) {
+                    try { opts.setVarXmlFragment(nm, fromDisk, prefix); } catch (error) {
                         log.warn('failed to cache disk variable fragment during indexed export', { name: nm, error });
                     }
                     continue;
@@ -119,20 +111,6 @@ export const buildIndexedDataDscrRows = async (opts: {
             }
         } else {
             return { ok: false, error: `fragment-store-incomplete:${nm}` };
-        }
-    }
-
-    for (const [nm, ov] of opts.overrides.entries()) {
-        const key = String(nm || '');
-        if (!key || seen.has(key)) continue;
-        if (ov && ov.xml) {
-            rows.push({ name: key, var_xml: String(ov.xml), preserve_xml: false });
-            try { opts.setVarXmlFragment(key, String(ov.xml), String(ov.prefix ?? '')); } catch (error) {
-                log.warn('failed to cache extra overridden variable fragment during indexed export', { name: key, error });
-            }
-            try { await opts.persistVarFragmentAndOrder(key, String(ov.xml)); } catch (error) {
-                log.warn('failed to persist extra overridden variable fragment during indexed export', { name: key, error });
-            }
         }
     }
 
@@ -227,5 +205,7 @@ export const buildForeignFragmentDataDscrRows = async (opts: {
         complete = false;
     }
 
+    const positions = new Map(varNames.map((name, index) => [name, index]));
+    rows.sort((a, b) => positions.get(a.name)! - positions.get(b.name)!);
     return { complete, rows };
 };

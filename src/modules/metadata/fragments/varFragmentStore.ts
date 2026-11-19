@@ -5,6 +5,8 @@ import * as path from 'path';
 import { readFragmentUtf8 as readFragment } from './shadowXml';
 
 import {
+    codebookStore,
+    isVariableOrderEdited,
     getAllVarXmlFragments,
     getAllVarXmlOverrides,
     getLoadedCodebookSourcePath,
@@ -48,7 +50,7 @@ export const persistVarFragmentAndOrder = async (
         await fs.promises.writeFile(filePath, String(xml ?? ''), 'utf8');
 
         const current = getVarFragmentOrder();
-        if (!current.includes(name)) {
+        if (!isVariableOrderEdited() && !current.includes(name)) {
             const next = current.concat(name);
             await fs.promises.writeFile(
                 path.join(dir, 'vars.index.json'),
@@ -71,17 +73,20 @@ export const persistVarFragmentShadowVoid = async (
 };
 
 export const setVarFragmentOrderAndPersistVoid = async (
-    order: string[]
+    order: string[], edited = false
 ): Promise<void> => {
     const dir = getVarFragmentStoreDir();
     const next = Array.isArray(order)
         ? order.map((x) => String(x || '').trim()).filter(Boolean)
         : [];
 
-    if (!next.length) return;
+    const publish = () => {
+        if (edited) codebookStore.update({ varFragmentOrder: next, variableOrderEdited: true });
+        else setVarFragmentOrder(next);
+    };
 
     if (!dir) {
-        setVarFragmentOrder(next);
+        publish();
         return;
     }
 
@@ -94,7 +99,7 @@ export const setVarFragmentOrderAndPersistVoid = async (
             JSON.stringify(next),
             'utf8'
         );
-        setVarFragmentOrder(next);
+        publish();
     });
 };
 
@@ -199,7 +204,7 @@ const ensureVarFragmentStoreCompleteInternal = async (opts?: {
     const names = ordered.map((x) => {
         return x.name;
     });
-    await setVarFragmentOrderAndPersistVoid(names);
+    if (!isVariableOrderEdited()) await setVarFragmentOrderAndPersistVoid(names);
 
     return {
         ok: true,

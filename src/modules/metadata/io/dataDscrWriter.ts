@@ -2,6 +2,7 @@
 
 import * as fs from 'fs';
 import * as path from 'path';
+import { writeStreamToPathAtomic } from '../../storage/atomicStreamFile';
 import { normalizeVarXmlFragmentJs } from '../mutations/codebookMutations';
 
 type PayloadFreq = { value?: unknown; freq?: unknown };
@@ -24,13 +25,6 @@ type PayloadVar = {
 
 type DataDscrPayload = {
     vars?: PayloadVar[] | unknown;
-};
-
-const writeChunk = (ws: fs.WriteStream, chunk: string): Promise<void> => {
-    return new Promise((resolve, reject) => {
-        const ok = ws.write(chunk, (err) => (err ? reject(err) : resolve()));
-        if (!ok) ws.once('drain', resolve);
-    });
 };
 
 const escText = (s: unknown): string => {
@@ -119,21 +113,19 @@ export const writeDataDscrXmlFromPayload = async (
     outPath: string
 ): Promise<void> => {
     await fs.promises.mkdir(path.dirname(outPath), { recursive: true });
-    const ws = fs.createWriteStream(outPath, { encoding: 'utf8' });
-    try {
-        for (const chunk of dataDscrXmlChunksFromPayload(payload)) {
-            await writeChunk(ws, chunk);
-        }
-    } finally {
-        await new Promise<void>((resolve) => ws.end(() => resolve()));
-    }
+    await writeStreamToPathAtomic(dataDscrXmlStreamFromPayload(payload), outPath, fs);
 };
 
 export const dataDscrXmlChunksFromPayload = function* (
     payload: DataDscrPayload
 ): Generator<string> {
-    const vars = asList<PayloadVar>(payload?.vars);
     yield '  <dataDscr>\n';
+    yield* dataDscrVariableChunks(payload);
+    yield '  </dataDscr>\n';
+};
+
+export const dataDscrVariableChunks = function* (payload: DataDscrPayload): Generator<string> {
+    const vars = asList<PayloadVar>(payload?.vars);
 
     for (const row of vars) {
         const varXml = String((row as any)?.var_xml ?? '').trim();
@@ -212,8 +204,6 @@ export const dataDscrXmlChunksFromPayload = function* (
 
         yield '    </var>\n';
     }
-
-    yield '  </dataDscr>\n';
 };
 
 export const dataDscrXmlStreamFromPayload = (

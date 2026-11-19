@@ -131,21 +131,22 @@ test('indexed DDI export streams source sections and generated variable fragment
     const tmp = await fs.promises.mkdtemp(path.join(os.tmpdir(), 'mp-incremental-export-'));
     const sourcePath = path.join(tmp, 'study.xml');
     const source = [
-        '<codeBook>\n',
+        '<codeBook version="old" ID="obsolete">\n',
         '  <docDscr><citation><titlStmt><titl>Old</titl></titlStmt></citation></docDscr>\n',
         '  <stdyDscr><citation/></stdyDscr>\n',
-        '  <fileDscr/>\n',
-        '  <dataDscr><var name="old"/></dataDscr>\n',
+        '  <fileDscr ID="f1"/><fileDscr ID="f2"/>\n',
+        '  <dataDscr ID="D1"><varGrp var="V1 V2"/><var name="first"/><var name="second"/><notes>Keep this note</notes></dataDscr>\n',
         '</codeBook>',
     ].join('');
     await fs.promises.writeFile(sourcePath, source, 'utf8');
 
     const tree = {
-        name: 'codeBook',
+        name: 'codeBook', attributes: { version: 'new', 'xml:lang': 'ro' },
         children: [
             { name: 'docDscr', children: [{ name: 'citation', value: 'New' }] },
             { name: 'stdyDscr', children: [{ name: 'citation' }] },
-            { name: 'fileDscr' },
+            { name: 'fileDscr', attributes: { ID: 'f1' } },
+            { name: 'fileDscr', attributes: { ID: 'f2' }, hasEmbeddedDataset: true },
         ],
     };
     const fragments = new Map([
@@ -183,7 +184,7 @@ test('indexed DDI export streams source sections and generated variable fragment
             getFragmentCache: () => fragments,
             getFragmentStoreDir: () => null,
             isCodebookDirty: () => false,
-            isDataDscrTouched: () => false,
+            isDataDscrTouched: () => true,
             varFragFileName: (name) => `${name}.xml`,
             setVarXmlFragment: () => {},
             persistVarFragmentAndOrder: async () => {},
@@ -200,7 +201,12 @@ test('indexed DDI export streams source sections and generated variable fragment
         const streamed = await readBlobPartStream(result.stream);
 
         assert.ok(streamed.chunks.length > 5);
-        assert.doesNotMatch(streamed.text, /name="old"/);
+        assert.match(streamed.text, /<codeBook version="new" xml:lang="ro">/);
+        assert.match(streamed.text, /<fileDscr ID="f1"\/>/);
+        assert.match(streamed.text, /<fileDscr ID="f2">\s*<notes ID="rawdata"/);
+        assert.equal(streamed.text.match(/ID="rawdata"/g).length, 1);
+        assert.match(streamed.text, /<dataDscr ID="D1"><varGrp var="V1 V2"\/>/);
+        assert.match(streamed.text, /<notes>Keep this note<\/notes>/);
         assert.ok(streamed.text.indexOf('name="second"') < streamed.text.indexOf('name="first"'));
         assert.match(streamed.text, /<citation>New<\/citation>/);
         assert.match(streamed.text, /subject="R dataset, serialized gzip"[\s\S]*AQID/);
@@ -446,4 +452,26 @@ test('atomic path writer cancels the source stream when output fails', async () 
     } finally {
         await fs.promises.rm(tmp, { recursive: true, force: true });
     }
+});
+
+test('a self-closing source root accepts new sections and unknown siblings do not duplicate replacements', async () => {
+    for (const source of ['<d:codeBook xmlns:d="urn:ddi"/>',
+        '<d:codeBook xmlns:d="urn:ddi"><extension/><d:fileDscr ID="old"/></d:codeBook>']) {
+        const result = await readBlobPartStream(asyncXmlChunksToReadableStream(spliceTopLevelXmlSections({
+            chunks: (async function* () { yield source; })(),
+            replacements: new Map([['fileDscr', [() => ['<fileDscr ID="new1"/>'], () => ['<fileDscr ID="new2"/>']]]]),
+            order: ['fileDscr'],
+        })));
+        assert.equal(result.text.match(/<d:fileDscr/g).length, 2);
+        assert.match(result.text, /ID="new1"[\s\S]*ID="new2"[\s\S]*<\/d:codeBook>/);
+    }
+});
+
+test('unavailable dataset dimensions stay absent and a measured zero is retained', () => {
+    const { ensureForeignDescriptorsInCodebookTree } = require('../dist/modules/metadata/io/descriptorScaffold');
+    const tree = ensureForeignDescriptorsInCodebookTree({ name: 'codeBook' },
+        { sourcePath: 'empty.sav', caseQnty: 0, varQnty: null });
+    const xml = serializeJsonNodeToXml(tree);
+    assert.match(xml, /<caseQnty>0<\/caseQnty>/);
+    assert.doesNotMatch(xml, /<varQnty>/);
 });

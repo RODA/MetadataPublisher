@@ -94,10 +94,13 @@ export const setVarFragmentOrder = (order: string[]) => {
     });
 };
 
+export const isVariableOrderEdited = () => codebookStore.getState().variableOrderEdited;
+
 export const getVarFragmentOrder = () => codebookStore.getState().varFragmentOrder;
 
 export const clearVarFragmentStore = () => {
     codebookStore.update({
+        variableOrderEdited: false,
         varFragmentStoreDir: null,
         varFragmentOrder: []
     });

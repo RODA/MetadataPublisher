@@ -29,6 +29,12 @@ type DescriptorBackendDeps = {
     ) => Promise<unknown>;
 };
 
+const datasetCount = (value: unknown): number | null => {
+    if (typeof value !== 'number' && !(typeof value === 'string' && value.trim())) return null;
+    const n = Number(value);
+    return Number.isSafeInteger(n) && n >= 0 ? n : null;
+};
+
 const inferCodebookPrefix = (xml: string): string => {
     const m = xml.match(/<([A-Za-z0-9_.-]+:)?codeBook\b/i);
     return m?.[1] || '';
@@ -127,8 +133,8 @@ export const upsertDocAndFileDescriptors = (
     let block = m[0];
     const fileType = mapFileTypeFromPath(opts.sourcePath);
     const base = path.basename(opts.sourcePath || '', path.extname(opts.sourcePath || '')) || 'data';
-    const caseQnty = Number.isFinite(Number(opts.caseQnty)) ? String(Number(opts.caseQnty)) : '';
-    const varQnty = Number.isFinite(Number(opts.varQnty)) ? String(Number(opts.varQnty)) : '';
+    const caseQnty = String(datasetCount(opts.caseQnty) ?? '');
+    const varQnty = String(datasetCount(opts.varQnty) ?? '');
 
     const fileTxtRx = new RegExp(`<${pfxRx}fileTxt\\b[\\s\\S]*?<\\/${pfxRx}fileTxt\\s*>`, 'i');
     if (!fileTxtRx.test(block)) {
@@ -188,10 +194,8 @@ export const readDatasetDimensions = async (
         ));
         if (dims && typeof dims === 'object') {
             const d = dims as Record<string, unknown>;
-            const cq = Number((d as any).caseQnty);
-            const vq = Number((d as any).varQnty);
-            caseQnty = Number.isFinite(cq) ? cq : null;
-            varQnty = Number.isFinite(vq) ? vq : null;
+            caseQnty = datasetCount(d.caseQnty);
+            varQnty = datasetCount(d.varQnty);
         }
     } catch {}
 
@@ -339,13 +343,15 @@ export const ensureForeignDescriptorsInCodebookTree = (
     if (!findJsonChild(fileTxt, 'fileName')) ensureJsonChildren(fileTxt).push(createJsonNode(getDdiElement, 'fileName', base));
     if (!findJsonChild(fileTxt, 'fileType')) ensureJsonChildren(fileTxt).push(createJsonNode(getDdiElement, 'fileType', fileType));
 
-    if (Number.isFinite(Number(opts.caseQnty)) || Number.isFinite(Number(opts.varQnty))) {
+    const caseQnty = datasetCount(opts.caseQnty);
+    const varQnty = datasetCount(opts.varQnty);
+    if (caseQnty !== null || varQnty !== null) {
         const dimensns = mark(ensureJsonChild(getDdiElement, fileTxt, 'dimensns'));
-        if (!findJsonChild(dimensns, 'caseQnty') && Number.isFinite(Number(opts.caseQnty))) {
-            ensureJsonChildren(dimensns).push(createJsonNode(getDdiElement, 'caseQnty', String(Number(opts.caseQnty))));
+        if (!findJsonChild(dimensns, 'caseQnty') && caseQnty !== null) {
+            ensureJsonChildren(dimensns).push(createJsonNode(getDdiElement, 'caseQnty', String(caseQnty)));
         }
-        if (!findJsonChild(dimensns, 'varQnty') && Number.isFinite(Number(opts.varQnty))) {
-            ensureJsonChildren(dimensns).push(createJsonNode(getDdiElement, 'varQnty', String(Number(opts.varQnty))));
+        if (!findJsonChild(dimensns, 'varQnty') && varQnty !== null) {
+            ensureJsonChildren(dimensns).push(createJsonNode(getDdiElement, 'varQnty', String(varQnty)));
         }
     }
 
