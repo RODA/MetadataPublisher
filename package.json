@@ -14,7 +14,7 @@
     "smoke:web-load-sav": "node scripts/smoke-web-load-sav.js",
     "watch": "tsc -w",
     "test": "npm run test:unit",
-    "test:unit": "npm run build && node --test tests/*.test.js",
+    "test:unit": "npm run build && install-electron && node --test tests/*.test.js",
     "test:mutations": "npm run build && node --test tests/codebook-command-mutations.test.js",
     "test:renderer-store": "npm run build && node --test tests/renderer-store.test.js",
     "test:fragments-export": "npm run build && node --test tests/fragment-export.test.js",
@@ -182,13 +182,13 @@
     "@types/pako": "^2.0.4",
     "@types/sortablejs": "^1.15.9",
     "@types/uuid": "^10.0.0",
-    "@typescript-eslint/eslint-plugin": "^8.50.0",
-    "@typescript-eslint/parser": "^8.50.0",
+    "@typescript-eslint/eslint-plugin": "^8.73.0",
+    "@typescript-eslint/parser": "^8.73.0",
     "app-builder-bin": "5.0.0-alpha.12",
     "cross-env": "^10.1.0",
-    "electron": "^39.1.1",
-    "electron-builder": "^26.4.0",
-    "esbuild": "^0.27.2",
+    "electron": "^42.11.18",
+    "electron-builder": "^26.18.1",
+    "esbuild": "^0.28.2",
     "eslint": "^9.39.2",
     "path-browserify": "^1.0.1",
     "playwright": "^1.64.0",
@@ -201,8 +201,11 @@
     "preact": "^10.29.2",
     "sortablejs": "^1.15.6",
     "tippy.js": "^6.3.7",
-    "uuid": "^13.0.0",
+    "uuid": "^13.0.2",
     "webr": "^0.6.0",
-    "ws": "^8.18.3"
+    "ws": "^8.23.0"
+  },
+  "overrides": {
+    "minimatch@>=7 <11.0.1": "^11.0.9"
   }
 }
