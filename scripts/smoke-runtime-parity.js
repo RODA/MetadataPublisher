@@ -114,6 +114,19 @@ async function exerciseScale(page,save,scale) {
     return {metadata,reopened,before};
 }
 
+async function readyBackgroundWindow(app) {
+    const page = await app.firstWindow();
+    await ready(page);
+    const state = await app.evaluate(({ app, BrowserWindow }) => ({
+        visible: BrowserWindow.getAllWindows().some(win => win.isVisible()),
+        focused: BrowserWindow.getFocusedWindow() !== null,
+        activeOnMac: process.platform === 'darwin' && app.isActive(),
+    }));
+    assert.deepEqual(state, { visible: false, focused: false, activeOnMac: false });
+    console.log(`[parity] Process ${app.process().pid} ready with hidden windows and no focus.`);
+    return page;
+}
+
 async function native(tmp,xml,expected,sav,scale) {
     const env={...process.env,NODE_ENV:'test',MP_UNATTENDED:'1'};delete env.ELECTRON_RUN_AS_NODE;
     console.log('[parity] Launching native application.');
@@ -132,7 +145,7 @@ async function native(tmp,xml,expected,sav,scale) {
             dialog.showSaveDialog=async(_win,options)=>({canceled:false,filePath:tmp+'/'+(options.filters[0].extensions[0]==='pdf'?'codebook.pdf':'saved.xml')});
         },tmp);
         console.log('[parity] Native dialogs configured.');
-        const page=await app.firstWindow();await ready(page);console.log('[parity] Native renderer ready.');
+        const page=await readyBackgroundWindow(app);console.log('[parity] Native renderer ready.');
         const checkpointScale=await app.evaluate(async({app})=>{
             const requireMain=process.getBuiltinModule('module').createRequire(app.getAppPath()+'/dist/main.js');
             const store=requireMain('./modules/backend').getBackend().checkpointStorage;
@@ -396,7 +409,7 @@ async function nativeCrashAtBoundary(tmp,xml,expected,boundary) {
     let app=await launch();
     try {
         await app.evaluate(({dialog})=>{dialog.showMessageBoxSync=()=>1;dialog.showErrorBox=()=>{};});
-        let page=await app.firstWindow();await ready(page);
+        let page=await readyBackgroundWindow(app);
         checkResult(await load(page,'study.xml',xml));
         checkResult(await invoke(page,'update-dataset-cell',1,'text','Unsaved crash recovery România'));
         checkResult(await invoke(page,'update-variable-meta','decimal',{label:'Unsaved recovery label România'}));
@@ -423,7 +436,7 @@ async function nativeCrashAtBoundary(tmp,xml,expected,boundary) {
         assert.equal(Boolean(JSON.parse(await fs.readFile(recordPath,'utf8')).committed),boundary==='after-completion');
         console.log(`[parity] Native ${boundary} reached; terminating the application.`);
         app.process().kill('SIGKILL');await replacing;await app.close().catch(()=>{});
-        app=await launch();page=await app.firstWindow();await ready(page);
+        app=await launch();page=await readyBackgroundWindow(app);
         if(boundary==='after-completion') {
             assert.deepEqual(await invoke(page,'get-variable-names'),[], 'a completed replacement must not resurrect discarded edits');
             checkResult(await load(page,'fresh-study.xml',xml));
@@ -445,7 +458,7 @@ async function nativeCrashAtBoundary(tmp,xml,expected,boundary) {
         await app.evaluate(({dialog})=>{dialog.showMessageBoxSync=()=>1;});await app.close();
         const invalidRecord=recordPath;
         await fs.writeFile(invalidRecord,'{"version":0}');
-        app=await launch();page=await app.firstWindow();await ready(page);
+        app=await launch();page=await readyBackgroundWindow(app);
         const refused=await load(page,'must-not-overwrite.xml',xml);
         assert.equal(refused.ok,false,'an invalid recovery record must block replacement');
         assert.equal(await fs.readFile(invalidRecord,'utf8'),'{"version":0}');

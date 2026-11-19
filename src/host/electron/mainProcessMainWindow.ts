@@ -11,6 +11,7 @@ type WindowIdMap = { [key: string]: number };
 type SafeSend = (win: BrowserWindow | null, channel: string, ...args: any[]) => void;
 
 type CreateMainProcessMainWindowOptions = {
+    background: boolean;
     development: boolean;
     hostDirname: string;
     windowIds: WindowIdMap;
@@ -34,7 +35,8 @@ export const createMainProcessMainWindow = (
         minHeight: 860,
         center: true,
         backgroundColor: '#cfe6d9',
-        show: true,
+        show: !options.background,
+        focusable: !options.background,
         webPreferences: {
             contextIsolation: true,
             nodeIntegration: false,

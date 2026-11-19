@@ -34,6 +34,8 @@ import { createUnsavedChangesPrompt } from './host/electron/unsavedChangesPrompt
 import { createCodebookPdfActions } from './modules/metadata/actions/codebookPdfActions';
 import { createNativeDocumentRecoveryStorage } from './host/electron/documentRecoveryStorage';
 
+const background = isUnattendedRun();
+if (background && process.platform === 'darwin') app.setActivationPolicy('prohibited');
 app.setName('MetadataPublisher');
 
 const log = createLogger('main');
@@ -86,7 +88,8 @@ const windowid: { [key: string]: number } = {
 };
 
 const auxiliaryWindows = createAuxiliaryWindowManager({
-    development,
+    background,
+    development: development && !background,
     hostDirname: __dirname,
     windowIds: windowid,
     getMainWindow: () => (mainWindow && !mainWindow.isDestroyed() ? mainWindow : null),
@@ -169,7 +172,8 @@ const codebookActions = cdbact.createCodebookActions({
 
 function createMainWindow() {
     mainWindow = createMainProcessMainWindow({
-        development,
+        background,
+        development: development && !background,
         hostDirname: __dirname,
         windowIds: windowid,
         getLocale: () => i18n.getLocale(),

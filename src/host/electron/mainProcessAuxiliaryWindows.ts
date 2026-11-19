@@ -13,6 +13,7 @@ type WindowIdMap = { [key: string]: number };
 type SafeSend = (win: BrowserWindow | null, channel: string, ...args: any[]) => void;
 
 type AuxiliaryWindowManagerOptions = {
+    background: boolean;
     development: boolean;
     hostDirname: string;
     windowIds: WindowIdMap;
@@ -55,7 +56,7 @@ export const createAuxiliaryWindowManager = (
     const restoreMainWindowFocus = (): void => {
         const mainWindow = options.getMainWindow();
         try {
-            if (mainWindow && !mainWindow.isDestroyed()) mainWindow.focus();
+            if (!options.background && mainWindow && !mainWindow.isDestroyed()) mainWindow.focus();
         } catch (error) {
             log.debug('failed to restore main window focus after picker close', { error });
         }
@@ -74,7 +75,7 @@ export const createAuxiliaryWindowManager = (
                 pendingPickerOptions = null;
             }
 
-            pickerWindow.show();
+            if (!options.background) pickerWindow.show();
             return;
         }
 
@@ -87,6 +88,7 @@ export const createAuxiliaryWindowManager = (
             parent: mainWindow ?? undefined,
             modal: false,
             show: false,
+            focusable: !options.background,
             webPreferences: {
                 contextIsolation: true,
                 nodeIntegration: false,
@@ -123,7 +125,7 @@ export const createAuxiliaryWindowManager = (
                 pendingPickerOptions = null;
             }
 
-            if (pickerWindow && !pickerWindow.isDestroyed()) {
+            if (!options.background && pickerWindow && !pickerWindow.isDestroyed()) {
                 pickerWindow.show();
             }
         });
@@ -148,11 +150,13 @@ export const createAuxiliaryWindowManager = (
 
     const createAboutWindow = (): void => {
         if (aboutWindow && !aboutWindow.isDestroyed()) {
-            aboutWindow.focus();
+            if (!options.background) aboutWindow.focus();
             return;
         }
 
         aboutWindow = new BrowserWindow({
+            show: !options.background,
+            focusable: !options.background,
             width: 610,
             height: 400,
             resizable: false,
