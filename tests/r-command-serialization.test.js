@@ -774,3 +774,12 @@ test('background R signal updates swallow backend failures', async () => {
         { name: 'income', signal: { label: 'Income' } },
     ]));
 });
+
+test('legacy dataset edits preserve literal quotes, backslashes and line breaks', async () => {
+    const { updateDatasetCell } = require('../dist/modules/metadata/runtime/rBackend');
+    const { backend, calls } = makeBackend();
+    const column = 'net "income"';
+    const value = 'a\\b\nnext';
+    await updateDatasetCell(backend, 1, column, value, async () => false);
+    assert.equal(calls[0].cmd, 'mp_update_dataset_cell(1, "net \\"income\\"", "a\\\\b\\nnext")');
+});
