@@ -42,3 +42,5 @@ dist
 **/library/R/library.data.gz
 **/library/R/library.js.metadata
 **/library/R/vfs-source.json
+
+/AGENTS.md
