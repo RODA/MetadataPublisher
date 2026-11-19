@@ -1,6 +1,6 @@
 {
   "DDIwR": {
     "minimumVersion": "0.22",
-    "exports": ["metadataSweepCapture", "metadataSweepRead", "metadataSweepClose"]
+    "namespaceFunctions": ["metadataSweepCapture", "metadataSweepRead", "metadataSweepClose"]
   }
 }

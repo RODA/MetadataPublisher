@@ -39,6 +39,7 @@ if (!missing[["DDIwR"]]) {
         exists,
         logical(1),
         envir = ddiwr_namespace,
+        mode = "function",
         inherits = FALSE
     ))
 }

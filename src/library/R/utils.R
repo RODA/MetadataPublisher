@@ -336,7 +336,7 @@ env$mp_clear_metadata_sweep <- function() {
     mp_env <- as.environment("MetadataPublisher")
     if (exists("mp_metadata_sweep", envir = mp_env, inherits = FALSE)) {
         session <- get("mp_metadata_sweep", envir = mp_env, inherits = FALSE)
-        try(DDIwR::metadataSweepClose(session), silent = TRUE)
+        try(DDIwR:::metadataSweepClose(session), silent = TRUE)
         rm(list = "mp_metadata_sweep", envir = mp_env)
     }
     invisible(TRUE)
@@ -390,13 +390,13 @@ env$mp_get_metadata_projection <- function(var_names = NULL) {
     if (!exists("mp_metadata_sweep", envir = mp_env, inherits = FALSE)) {
         assign(
             "mp_metadata_sweep",
-            DDIwR::metadataSweepCapture(as.data.frame(lapply(ds, mp_analysis_variable),
+            DDIwR:::metadataSweepCapture(as.data.frame(lapply(ds, mp_analysis_variable),
                 optional = TRUE, row.names = row.names(ds)), revision = 1L),
             envir = mp_env
         )
     }
 
-    result <- DDIwR::metadataSweepRead(
+    result <- DDIwR:::metadataSweepRead(
         get("mp_metadata_sweep", envir = mp_env, inherits = FALSE),
         revision = 1L,
         columns = positions,

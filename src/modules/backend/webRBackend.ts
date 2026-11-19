@@ -15,7 +15,7 @@ import type {
 } from './types';
 import { buildMetadataCommandCall, buildRunCommandCall, parseRunResult } from './rUtils';
 import { createBrowserCheckpointStorage } from '../storage/checkpointStorage';
-const runtimeRequirements: { DDIwR: { minimumVersion: string; exports: string[] } } =
+const runtimeRequirements: { DDIwR: { minimumVersion: string; namespaceFunctions: string[] } } =
     require('../../../runtime-package-requirements.json');
 
 const logger = createLogger('backend:webr');
@@ -282,7 +282,7 @@ class WebRBackend implements Backend {
             if (generation !== this.generation) return 'refused';
             const contract = runtimeRequirements.DDIwR;
             await this.webR.evalRVoid(`stopifnot(packageVersion("DDIwR") >= ${JSON.stringify(contract.minimumVersion)},
-                all(c(${contract.exports.map(name => JSON.stringify(name)).join(',')}) %in% getNamespaceExports("DDIwR")))`);
+                all(vapply(c(${contract.namespaceFunctions.map(name => JSON.stringify(name)).join(',')}), exists, logical(1), envir = asNamespace("DDIwR"), mode = "function", inherits = FALSE)))`);
             if (generation !== this.generation) return 'refused';
             logger.info('WebR backend successfully initialized.');
             this.updateStatus('Ready');

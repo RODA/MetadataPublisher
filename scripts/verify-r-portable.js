@@ -63,13 +63,13 @@ const verifyRuntime = (runtimeDirectory, options = {}) => {
       `stopifnot(packageVersion(${rString(name)}) >= ${rString(requirement.minimumVersion)})`,
       `stopifnot(identical(normalizePath(find.package(${rString(name)}), winslash='/'), ` +
         `normalizePath(file.path(expected, 'library', ${rString(name)}), winslash='/')))`,
-      `stopifnot(all(c(${requirement.exports.map(rString).join(',')}) %in% ` +
-        `getNamespaceExports(${rString(name)})))`,
+      `stopifnot(all(vapply(c(${requirement.namespaceFunctions.map(rString).join(',')}), exists, logical(1), ` +
+        `envir=asNamespace(${rString(name)}), mode='function', inherits=FALSE)))`,
     ]),
-    "session <- DDIwR::metadataSweepCapture(data.frame(x=1:3), revision=1L)",
-    "result <- DDIwR::metadataSweepRead(session, revision=1L, columns=1L, fields='identity')",
+    "session <- DDIwR:::metadataSweepCapture(data.frame(x=1:3), revision=1L)",
+    "result <- DDIwR:::metadataSweepRead(session, revision=1L, columns=1L, fields='identity')",
     "stopifnot(identical(result$layout, 'columnar'), result$abi == 1L, identical(unname(result$projection$identity$name), 'x'))",
-    "DDIwR::metadataSweepClose(session)",
+    "DDIwR:::metadataSweepClose(session)",
     "cat('Portable R package contract passed.\\n')",
   ].join('; ');
   const library = path.join(runtime, 'library');
