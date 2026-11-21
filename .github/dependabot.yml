@@ -3,7 +3,11 @@ updates:
 - package-ecosystem: npm
   directory: "/"
   schedule:
-    interval: monthly
+    interval: semiannually
     time: "13:00"
-  open-pull-requests-limit: 99
+  open-pull-requests-limit: 1
+  groups:
+    npm-dependencies:
+      patterns: ["*"]
+  rebase-strategy: disabled
   versioning-strategy: increase
