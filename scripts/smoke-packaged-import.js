@@ -32,7 +32,7 @@ async function launch(target, config, directory) {
     fs.writeFileSync(path.join(directory, 'process.log'), result.output);
     const reportPath = path.join(directory, 'report.json');
     const report = fs.existsSync(reportPath) ? JSON.parse(fs.readFileSync(reportPath, 'utf8')) : {};
-    assert.equal(result.code, 0, `Packaged import failed (${result.signal || result.code}): ${report.error || result.output.slice(-6000)}\nEvidence: ${directory}`);
+    assert.equal(result.code, 0, `Packaged import failed (${result.signal || result.code}): ${report.error || 'No error report'}\n${result.output.slice(-6000)}\nEvidence: ${directory}`);
     assert.equal(report.ok, true, `Missing/failed import report: ${reportPath}`);
     assert.equal(report.isPackaged, true);
     for (const step of ['bundled-runtime', `drop-${config.mode}`, 'rendered-labels-types-and-category-xml']) {

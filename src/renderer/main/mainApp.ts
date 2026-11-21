@@ -31,29 +31,19 @@ const scheduleInitialUI = (owner: LifecycleOwner) => {
         renderer.initTree();
         renderer.initDatasetSplitters();
         renderer.initDataEditor();
+        const mainWindow = window as typeof window & { metadataPublisherRendererReady?: string };
+        mainWindow.metadataPublisherRendererReady = 'main';
+        owner.onDispose(() => { delete mainWindow.metadataPublisherRendererReady; });
     };
 
-    const ric = (window as any).requestIdleCallback as (
-        (
-            cb: () => void,
-            opts?: { timeout?: number }
-        ) => void
-    ) | undefined;
-
-    const schedule = () => {
-        if (owner.signal.aborted) return;
-        // Defer expensive tree setup until after the first paint, but cap idle
-        // waiting so a busy renderer still becomes interactive promptly.
-        if (typeof ric === 'function') {
-            const idleId = ric(run, { timeout: 800 }) as unknown as number;
-            owner.onDispose(() => (window as any).cancelIdleCallback?.(idleId));
-        } else {
-            const timer = setTimeout(run, 0);
-            owner.onDispose(() => clearTimeout(timer));
-        }
-    };
-    const frame = requestAnimationFrame(schedule);
-    owner.onDispose(() => cancelAnimationFrame(frame));
+    // A hidden window may never paint. Bound startup independently of animation frames.
+    if (typeof window.requestIdleCallback === 'function') {
+        const idle = window.requestIdleCallback(run, { timeout: 800 });
+        owner.onDispose(() => window.cancelIdleCallback(idle));
+    } else {
+        const timer = setTimeout(run, 0);
+        owner.onDispose(() => clearTimeout(timer));
+    }
 };
 
 const installMainWindowEventHandlers = (owner: LifecycleOwner) => {
@@ -139,8 +129,6 @@ export const startMainWindowApp = () => {
     try {
         installMainWindowEventHandlers(owner);
         installUpdateButton();
-        (window as typeof window & { metadataPublisherRendererReady?: string })
-            .metadataPublisherRendererReady = 'main';
         if (document.readyState === 'loading') {
             document.addEventListener('DOMContentLoaded', () => scheduleInitialUI(owner), {
                 once: true,

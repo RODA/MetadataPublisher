@@ -84,9 +84,10 @@ export const runPackagedImportSmoke = async (options: {
         const payload = config.mode === 'uri'
             ? `transfer.setData('text/uri-list', ${JSON.stringify(pathToFileURL(config.fixture).href)});`
             : `transfer.items.add(new File([Uint8Array.from(atob(${JSON.stringify(fs.readFileSync(config.fixture).toString('base64'))}), c => c.charCodeAt(0))], ${JSON.stringify(path.basename(config.fixture))}));`;
-        await evaluate(`(() => { const transfer = new DataTransfer(); ${payload}
-            window.dispatchEvent(new DragEvent('drop', {bubbles:true, cancelable:true, dataTransfer:transfer}));
+        const handled = await evaluate(`(() => { const transfer = new DataTransfer(); ${payload}
+            return !window.dispatchEvent(new DragEvent('drop', {bubbles:true, cancelable:true, dataTransfer:transfer}));
         })()`);
+        assert.equal(handled, true, 'Ready renderer must accept the file drop');
         await waitFor(`document.querySelector('.tree-indicator .tree__disclosure') !== null`, 'imported dataset tree');
         steps.push(`drop-${config.mode}`);
         const names: string[] = await invoke('get-variable-names');
