@@ -70,16 +70,31 @@ async function main() {
         return dialog;
     };
     const dismiss = async title => { key('Escape'); await waitFor(() => windows(title).length === 0, `close ${title}`); };
+    const enterPath = async (file, title, dialog, screenshotName) => {
+        // Paste the path as one edit so GTK completion cannot alter it between keystrokes.
+        const clipboard = spawnSync('xclip', ['-selection', 'clipboard', '-in'], {
+            input: file, stdio: ['pipe', 'ignore', 'ignore'], timeout: 5000,
+        });
+        assert.equal(clipboard.status, 0, 'Copy the file path to the X11 clipboard');
+        key('ctrl+a', 'ctrl+v');
+        await delay(1000);
+        screenshot(screenshotName);
+        key('Return');
+        await delay(1500);
+        // GTK can consume the first Return to finish path completion.
+        if (windows(title).includes(dialog) && xdo('getactivewindow') === dialog) key('Return');
+        await waitFor(() => !windows(title).includes(dialog), `accept ${title}`);
+    };
     const chooseFile = async file => {
-        await openDialog('ctrl+l', openTitle);
-        key('ctrl+l'); type(file); await delay(1500); screenshot('open-path'); key('Return');
-        await waitFor(() => windows(openTitle).length === 0, 'accept Open');
+        const dialog = await openDialog('ctrl+l', openTitle);
+        key('ctrl+l');
+        await delay(300);
+        await enterPath(file, openTitle, dialog, 'open-path');
         await delay(1500);
     };
     const saveAs = async file => {
-        await openDialog('ctrl+shift+s', saveTitle);
-        key('ctrl+a'); type(file); await delay(1500); screenshot('save-path'); key('Return');
-        await waitFor(() => windows(saveTitle).length === 0, 'accept Save As');
+        const dialog = await openDialog('ctrl+shift+s', saveTitle);
+        await enterPath(file, saveTitle, dialog, 'save-path');
         await waitFor(() => fs.existsSync(file) && fs.readFileSync(file, 'utf8').includes('</codeBook>'), 'complete saved XML');
         await delay(500);
     };
@@ -145,7 +160,20 @@ async function main() {
         report.ok = true;
     } catch (error) {
         report.error = error.stack || String(error);
-        try { screenshot('failure'); } catch {}
+        for (const [command, args] of [
+            ['xdotool', ['getactivewindow', 'getwindowname']],
+            ['df', ['-h', evidence]],
+            ['du', ['-h', '--max-depth=1', evidence]],
+            ['tail', ['-c', '2000', path.join(evidence, 'desktop.log')]],
+        ]) {
+            const diagnostic = spawnSync(command, args, { encoding: 'utf8', timeout: 5000 });
+            console.error(diagnostic.stdout || diagnostic.stderr);
+        }
+        try {
+            screenshot('failure');
+            const ocr = spawnSync('tesseract', [path.join(evidence, 'failure.png'), 'stdout'], { encoding: 'utf8', timeout: 10000 });
+            if (ocr.stdout) console.error(ocr.stdout);
+        } catch {}
         throw error;
     } finally {
         fs.chmodSync(protectedDirectory, 0o755);
