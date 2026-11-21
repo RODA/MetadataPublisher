@@ -114,6 +114,7 @@ jobs:
         run: xvfb-run -a npm run verify:native-artifacts
 
       - name: Upload Linux files to GitHub release
+        id: publish_delivery
         if: ${{ inputs.publish_release && inputs.release_tag != '' }}
         shell: bash
         env:
@@ -136,23 +137,31 @@ jobs:
           fi
           cmd+=("${files[@]}")
           "${cmd[@]}"
-
+          jq -ec --arg repo "$TARGET_REPO" --arg tag "$RELEASE_TAG" '
+            first(.reports[] | select(.artifact | endswith(".deb"))) |
+            {repo: $repo, tag: $tag, sha256}' build/release-verification/native-artifacts.json |
+            sed 's/^/Published Debian receipt: /'
 
       - name: Retain verification evidence
         if: always()
-        uses: actions/upload-artifact@v4
+        uses: ./.github/actions/verification-evidence
         with:
           name: verification-${{ runner.os }}-${{ runner.arch }}
-          path: build/release-verification/
-          if-no-files-found: ignore
+          archive: ${{ vars.RETAIN_VERIFICATION_ARTIFACTS }}
+      - name: Include the Debian verification receipt in build-only deliveries
+        if: ${{ success() && steps.publish_delivery.outcome != 'success' }}
+        run: cp build/release-verification/native-artifacts.json build/output/native-artifacts.json
       - name: Retain verified delivery artifacts
+        if: ${{ success() && steps.publish_delivery.outcome != 'success' }}
         uses: actions/upload-artifact@v4
         with:
+          retention-days: 1
           name: delivery-${{ runner.os }}-${{ runner.arch }}
           path: |
             build/output/*.AppImage
             build/output/*.AppImage.blockmap
             build/output/*.deb
+            build/output/native-artifacts.json
             build/output/latest*-linux.yml
           if-no-files-found: error
   windows-intel:
@@ -228,6 +237,7 @@ jobs:
         run: npm run verify:native-artifacts
 
       - name: Upload Windows files to GitHub release
+        id: publish_delivery
         if: ${{ inputs.publish_release && inputs.release_tag != '' }}
         shell: bash
         env:
@@ -253,14 +263,15 @@ jobs:
 
       - name: Retain verification evidence
         if: always()
-        uses: actions/upload-artifact@v4
+        uses: ./.github/actions/verification-evidence
         with:
           name: verification-${{ runner.os }}-${{ runner.arch }}
-          path: build/release-verification/
-          if-no-files-found: ignore
+          archive: ${{ vars.RETAIN_VERIFICATION_ARTIFACTS }}
       - name: Retain verified delivery artifacts
+        if: ${{ success() && steps.publish_delivery.outcome != 'success' }}
         uses: actions/upload-artifact@v4
         with:
+          retention-days: 1
           name: delivery-${{ runner.os }}-${{ runner.arch }}
           path: |
             build/output/*.exe
@@ -345,6 +356,7 @@ jobs:
         run: npm run verify:mac-artifacts
 
       - name: Upload macOS files to GitHub release
+        id: publish_delivery
         if: ${{ inputs.publish_release && inputs.release_tag != '' }}
         shell: bash
         env:
@@ -381,15 +393,15 @@ jobs:
 
       - name: Retain verification evidence
         if: always()
-        uses: actions/upload-artifact@v4
+        uses: ./.github/actions/verification-evidence
         with:
           name: verification-${{ runner.os }}-${{ runner.arch }}
-          path: build/release-verification/
-          if-no-files-found: ignore
+          archive: ${{ vars.RETAIN_VERIFICATION_ARTIFACTS }}
       - name: Retain verified delivery artifacts
-        if: ${{ always() && steps.verified_mac_delivery.outcome == 'success' }}
+        if: ${{ always() && steps.verified_mac_delivery.outcome == 'success' && steps.publish_delivery.outcome != 'success' }}
         uses: actions/upload-artifact@v4
         with:
+          retention-days: 1
           name: delivery-${{ runner.os }}-${{ runner.arch }}
           path: |
             build/output/*.dmg

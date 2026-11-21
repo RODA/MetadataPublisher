@@ -90,8 +90,7 @@ jobs:
         run: npm run ci:check -- smoke:packaged-import
       - name: Retain packaged import evidence
         if: always()
-        uses: actions/upload-artifact@v4
+        uses: ./.github/actions/verification-evidence
         with:
           name: consumers-${{ runner.os }}-${{ runner.arch }}
-          path: build/release-verification/
-          if-no-files-found: ignore
+          archive: ${{ vars.RETAIN_VERIFICATION_ARTIFACTS }}

@@ -117,6 +117,7 @@ jobs:
           fi
 
       - name: Upload files to GitHub release
+        id: publish_delivery
         if: ${{ inputs.publish_release && inputs.release_tag != '' }}
         shell: bash
         env:
@@ -141,14 +142,15 @@ jobs:
 
       - name: Retain verification evidence
         if: always()
-        uses: actions/upload-artifact@v4
+        uses: ./.github/actions/verification-evidence
         with:
           name: verification-${{ runner.os }}-${{ runner.arch }}
-          path: build/release-verification/
-          if-no-files-found: ignore
+          archive: ${{ vars.RETAIN_VERIFICATION_ARTIFACTS }}
       - name: Retain verified delivery artifacts
+        if: ${{ success() && steps.publish_delivery.outcome != 'success' }}
         uses: actions/upload-artifact@v4
         with:
+          retention-days: 1
           name: delivery-${{ runner.os }}-${{ runner.arch }}
           path: |
             build/output/*.exe

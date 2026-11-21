@@ -1,0 +1,31 @@
+name: Record verification evidence
+description: Write verification reports to the job log and optionally archive the full evidence directory.
+inputs:
+  name:
+    description: Artifact name when full evidence archiving is enabled
+    required: true
+  archive:
+    description: Upload screenshots, logs and reports as an Actions artifact
+    required: false
+    default: 'false'
+runs:
+  using: composite
+  steps:
+    - name: Record verification reports in the job log
+      shell: bash
+      run: |
+        if [[ -d build/release-verification ]]; then
+          find build/release-verification -type f \( -name verification.json -o -name native-artifacts.json -o -name macos-artifacts.json -o -path '*/linux-gui/report.json' \) -print -exec cat {} \; -exec echo \;
+        fi
+        if [[ -f delivery-source.json ]]; then cat delivery-source.json; fi
+    - name: Archive full verification evidence
+      if: inputs.archive == 'true'
+      continue-on-error: true
+      uses: actions/upload-artifact@v4
+      with:
+        name: ${{ inputs.name }}
+        path: |
+          build/release-verification/
+          delivery-source.json
+        retention-days: 1
+        if-no-files-found: ignore
