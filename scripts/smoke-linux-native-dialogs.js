@@ -79,10 +79,11 @@ async function main() {
         key('ctrl+a', 'ctrl+v');
         await delay(1000);
         screenshot(screenshotName);
-        key('Return');
-        await delay(1500);
-        // GTK can consume the first Return to finish path completion.
-        if (windows(title).includes(dialog) && xdo('getactivewindow') === dialog) key('Return');
+        // Activate the native GTK action button in the lower-right of the chooser.
+        const geometry = xdo('getwindowgeometry', '--shell', dialog);
+        const width = Number(geometry.match(/^WIDTH=(\d+)$/m)[1]);
+        const height = Number(geometry.match(/^HEIGHT=(\d+)$/m)[1]);
+        xdo('mousemove', '--window', dialog, String(width - 50), String(height - 25), 'click', '1');
         await waitFor(() => !windows(title).includes(dialog), `accept ${title}`);
     };
     const chooseFile = async file => {
@@ -169,11 +170,7 @@ async function main() {
             const diagnostic = spawnSync(command, args, { encoding: 'utf8', timeout: 5000 });
             console.error(diagnostic.stdout || diagnostic.stderr);
         }
-        try {
-            screenshot('failure');
-            const ocr = spawnSync('tesseract', [path.join(evidence, 'failure.png'), 'stdout'], { encoding: 'utf8', timeout: 10000 });
-            if (ocr.stdout) console.error(ocr.stdout);
-        } catch {}
+        try { screenshot('failure'); } catch {}
         throw error;
     } finally {
         fs.chmodSync(protectedDirectory, 0o755);
