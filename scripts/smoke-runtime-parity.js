@@ -117,11 +117,23 @@ async function exerciseScale(page,save,scale) {
 async function readyBackgroundWindow(app) {
     const page = await app.firstWindow();
     await ready(page);
-    const state = await app.evaluate(({ app, BrowserWindow }) => ({
+    const readWindowState = () => app.evaluate(({ app, BrowserWindow }) => ({
         visible: BrowserWindow.getAllWindows().some(win => win.isVisible()),
         focused: BrowserWindow.getFocusedWindow() !== null,
         activeOnMac: process.platform === 'darwin' && app.isActive(),
     }));
+    // The Node inspector can lose its first evaluation while Electron starts.
+    // Only retry this read-only handshake, before any document is opened.
+    let state;
+    for (let attempt = 1; ; attempt++) {
+        try {
+            state = await readWindowState();
+            break;
+        } catch (error) {
+            if (attempt >= 3 || !error.message.includes('Resulting promise was garbage collected')) throw error;
+            await new Promise(resolve => setTimeout(resolve, 100 * attempt));
+        }
+    }
     assert.deepEqual(state, { visible: false, focused: false, activeOnMac: false });
     console.log(`[parity] Process ${app.process().pid} ready with hidden windows and no focus.`);
     return page;
@@ -137,6 +149,7 @@ async function native(tmp,xml,expected,sav,scale) {
     const diagnostics=[];
     app.process().stderr.on('data',chunk=> {const text=String(chunk);if(/no registered handler|failed to (retrieve|update)|variable-metadata-incomplete/.test(text)) diagnostics.push(text);});
     try {
+        const page = await readyBackgroundWindow(app);
         await app.evaluate(({dialog},tmp)=> {
             globalThis.smokeErrors=[];
             dialog.showErrorBox=(title,message)=>globalThis.smokeErrors.push({title,message});
@@ -145,7 +158,6 @@ async function native(tmp,xml,expected,sav,scale) {
             dialog.showSaveDialog=async(_win,options)=>({canceled:false,filePath:tmp+'/'+(options.filters[0].extensions[0]==='pdf'?'codebook.pdf':'saved.xml')});
         },tmp);
         console.log('[parity] Native dialogs configured.');
-        const page=await readyBackgroundWindow(app);console.log('[parity] Native renderer ready.');
         const checkpointScale=await app.evaluate(async({app})=>{
             const requireMain=process.getBuiltinModule('module').createRequire(app.getAppPath()+'/dist/main.js');
             const store=requireMain('./modules/backend').getBackend().checkpointStorage;
@@ -408,8 +420,8 @@ async function nativeCrashAtBoundary(tmp,xml,expected,boundary) {
         args:[...(process.env.MP_SMOKE_NO_SANDBOX==='1'?['--no-sandbox']:[]),...(packaged?[]:['.']),`--user-data-dir=${path.join(tmp,`recovery-electron-${boundary}`)}`],env});
     let app=await launch();
     try {
-        await app.evaluate(({dialog})=>{dialog.showMessageBoxSync=()=>1;dialog.showErrorBox=()=>{};});
         let page=await readyBackgroundWindow(app);
+        await app.evaluate(({dialog})=>{dialog.showMessageBoxSync=()=>1;dialog.showErrorBox=()=>{};});
         checkResult(await load(page,'study.xml',xml));
         checkResult(await invoke(page,'update-dataset-cell',1,'text','Unsaved crash recovery România'));
         checkResult(await invoke(page,'update-variable-meta','decimal',{label:'Unsaved recovery label România'}));
