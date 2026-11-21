@@ -17,6 +17,20 @@ const run = (command, args) => {
     return result.stdout;
 };
 
+async function detachReadOnlyImage(mount) {
+    // Electron helpers can briefly hold the verifier's private read-only mount.
+    for (const delay of [250, 500, 1000, 2000]) {
+        try {
+            run('hdiutil', ['detach', mount]);
+            return;
+        } catch (error) {
+            if (!/resource busy/i.test(error.message)) throw error;
+            await new Promise(resolve => setTimeout(resolve, delay));
+        }
+    }
+    run('hdiutil', ['detach', mount, '-force']);
+}
+
 function planArtifacts(dmgs, updates) {
     assert.ok(dmgs.length, 'No disk images to verify');
     const plans = [];
@@ -58,11 +72,15 @@ async function verifyMacArtifacts(dmgs = productDmgPaths(), updates = updateChan
         try {
             run('hdiutil', ['attach', plan.dmg, '-readonly', '-nobrowse', '-mountpoint', mount]);
             mounted = true;
-            const dmgReport = await verifyPackagedImport(path.join(mount, 'MetadataPublisher.app'));
+            let dmgReport;
+            try {
+                dmgReport = await verifyPackagedImport(path.join(mount, 'MetadataPublisher.app'));
+            } finally {
+                await detachReadOnlyImage(mount);
+                mounted = false;
+            }
             assert.equal(dmgReport.arch, plan.arch);
             assert.equal(dmgReport.version, plan.version);
-            run('hdiutil', ['detach', mount]);
-            mounted = false;
             const extracted = path.join(scratch, 'updater');
             run('ditto', ['-x', '-k', plan.zip, extracted]);
             const zipReport = await verifyPackagedImport(path.join(extracted, 'MetadataPublisher.app'));
@@ -71,8 +89,7 @@ async function verifyMacArtifacts(dmgs = productDmgPaths(), updates = updateChan
             assert.equal(zipReport.asarHash, dmgReport.asarHash, 'DMG and updater application code differ');
             reports.push({ ...plan, dmgReport, zipReport });
         } finally {
-            if (mounted) run('hdiutil', ['detach', mount]);
-            fs.rmSync(scratch, { recursive: true, force: true });
+            if (!mounted) fs.rmSync(scratch, { recursive: true, force: true });
         }
     }
     for (const [file, expected] of Object.entries(hashes)) assert.equal(digest(file), expected, `Artifact changed during verification: ${file}`);
