@@ -4,6 +4,7 @@
 const path = require('path');
 const readline = require('readline');
 const { spawnSync } = require('child_process');
+const { cleanPublishedRun } = require('./intel-release-source');
 
 const { projectRoot, productDmgPaths, updateChannelPaths } = require('./artifact-paths');
 
@@ -75,6 +76,15 @@ async function main() {
         return;
     }
     upload(files);
+    if (process.platform === 'darwin') {
+        cleanPublishedRun({
+            repo: 'RODA/MetadataPublisher',
+            releaseRepo: targetRepo,
+            releaseTag: targetTag,
+            uploaded: files,
+            appName: 'MetadataPublisher.app'
+        });
+    }
 }
 
 main().catch(error => {

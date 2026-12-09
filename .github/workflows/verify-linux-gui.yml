@@ -7,6 +7,14 @@ on:
         description: Successful Linux build run with a verified Debian package
         required: true
         type: string
+      release_repository:
+        description: Release repository for a published build whose run was cleaned up
+        default: dusadrian/binaries
+        type: string
+      release_tag:
+        description: Release tag for a published build whose run was cleaned up
+        default: DDI
+        type: string
 
 permissions:
   actions: read
@@ -31,28 +39,39 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
           DELIVERY_RUN_ID: ${{ inputs.delivery_run_id }}
+          RELEASE_REPOSITORY: ${{ inputs.release_repository }}
+          RELEASE_TAG: ${{ inputs.release_tag }}
         run: |
           set -euo pipefail
-          gh run view "$DELIVERY_RUN_ID" --json conclusion,event,workflowName,headSha,url,jobs > delivery-source.json
-          jq -e '.conclusion == "success" and .event == "workflow_dispatch" and
-            (.workflowName == "build binaries" or .workflowName == "build Linux Intel")' delivery-source.json >/dev/null
           package=MetadataPublisher_intel.deb
           mkdir -p build/output
-          if gh run download "$DELIVERY_RUN_ID" -n delivery-Linux-X64 -D build/output; then
-            report=build/output/native-artifacts.json
-            if [[ ! -f "$report" ]]; then
-              # Runs before receipts were bundled used a separate verification artifact.
-              gh run download "$DELIVERY_RUN_ID" -n verification-Linux-X64 -D build/source-verification
-              report=build/source-verification/native-artifacts.json
+          if gh run view "$DELIVERY_RUN_ID" --json conclusion,event,workflowName,headSha,url,jobs > delivery-source.json; then
+            jq -e '.conclusion == "success" and .event == "workflow_dispatch" and
+              (.workflowName == "build binaries" or .workflowName == "build Linux Intel")' delivery-source.json >/dev/null
+            if gh run download "$DELIVERY_RUN_ID" -n delivery-Linux-X64 -D build/output; then
+              report=build/output/native-artifacts.json
+              if [[ ! -f "$report" ]]; then
+                # Runs before receipts were bundled used a separate verification artifact.
+                gh run download "$DELIVERY_RUN_ID" -n verification-Linux-X64 -D build/source-verification
+                report=build/source-verification/native-artifacts.json
+              fi
+              sha=$(jq -er 'select(.ok) | first(.reports[] | select(.artifact | endswith(".deb"))) | .sha256' "$report")
+            else
+              job=$(jq -er '.jobs[] | select(.name == "linux-intel") | .databaseId' delivery-source.json)
+              receipt=$(gh run view "$DELIVERY_RUN_ID" --job "$job" --log | sed -n 's/^.*Z Published Debian receipt: //p' | tail -1)
+              sha=$(jq -er .sha256 <<< "$receipt")
+              repo=$(jq -er .repo <<< "$receipt")
+              tag=$(jq -er .tag <<< "$receipt")
+              gh release download --repo "$repo" --pattern "$package" --dir build/output -- "$tag"
             fi
-            sha=$(jq -er 'select(.ok) | first(.reports[] | select(.artifact | endswith(".deb"))) | .sha256' "$report")
           else
-            job=$(jq -er '.jobs[] | select(.name == "linux-intel") | .databaseId' delivery-source.json)
-            receipt=$(gh run view "$DELIVERY_RUN_ID" --job "$job" --log | sed -n 's/^.*Z Published Debian receipt: //p' | tail -1)
-            sha=$(jq -er .sha256 <<< "$receipt")
-            repo=$(jq -er .repo <<< "$receipt")
-            tag=$(jq -er .tag <<< "$receipt")
-            gh release download --repo "$repo" --pattern "$package" --dir build/output -- "$tag"
+            receipt=MetadataPublisher-linux-delivery.json
+            gh release download --repo "$RELEASE_REPOSITORY" --pattern "$receipt" --pattern "$package" \
+              --dir build/output -- "$RELEASE_TAG"
+            sha=$(jq -er --arg run "$DELIVERY_RUN_ID" --arg repo "$RELEASE_REPOSITORY" --arg tag "$RELEASE_TAG" '
+              select(.run_id == $run and (.repo | ascii_downcase) == ($repo | ascii_downcase) and .tag == $tag) |
+              .sha256
+            ' "build/output/$receipt")
           fi
           [[ "$sha" =~ ^[a-f0-9]{64}$ ]]
           printf '%s  %s\n' "$sha" "build/output/$package" | sha256sum --check

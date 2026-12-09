@@ -145,6 +145,8 @@ jobs:
             echo "::error::No macOS artifacts were found to upload."
             exit 1
           fi
+          node scripts/intel-release-source.js build/output
+          files+=(build/output/MetadataPublisher-intel-source.json)
           printf 'Uploading %s\n' "${files[@]}"
           # Upload the signed Intel build for fetch:intel. Notarization and
           # stapling happen locally before the finalized Mac files are republished.

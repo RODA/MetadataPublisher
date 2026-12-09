@@ -12,6 +12,7 @@
 const fs = require('fs');
 const path = require('path');
 const { spawnSync } = require('child_process');
+const { clearReceipt, rememberBuild } = require('./intel-release-source');
 
 const { projectRoot, productFileName } = require('./artifact-paths');
 
@@ -81,6 +82,7 @@ function expandApplication() {
     }
 
     console.log(`Ready: ${path.relative(projectRoot, appPath)}`);
+    return zipPath;
 }
 
 function main() {
@@ -89,8 +91,17 @@ function main() {
     }
 
     requireGitHubCli();
+    clearReceipt();
     download();
-    expandApplication();
+    const zip = expandApplication();
+    rememberBuild({
+        repo: 'RODA/MetadataPublisher',
+        sourceRepo,
+        sourceTag,
+        application: path.join(appDir, 'MetadataPublisher.app'),
+        zip,
+        dmg: path.join(outputDir, `${productFileName()}_intel.dmg`)
+    });
 
     console.log('');
     console.log('Both architectures are now present. Next: npm run submit, then npm run staple.');

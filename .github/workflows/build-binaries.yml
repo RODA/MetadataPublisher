@@ -135,12 +135,12 @@ jobs:
           if [ "$OVERWRITE_RELEASE_ASSETS" = "true" ]; then
             cmd+=(--clobber)
           fi
-          cmd+=("${files[@]}")
-          "${cmd[@]}"
-          jq -ec --arg repo "$TARGET_REPO" --arg tag "$RELEASE_TAG" '
+          receipt=build/output/MetadataPublisher-linux-delivery.json
+          jq -ec --arg repo "$TARGET_REPO" --arg tag "$RELEASE_TAG" --arg run "$GITHUB_RUN_ID" '
             first(.reports[] | select(.artifact | endswith(".deb"))) |
-            {repo: $repo, tag: $tag, sha256}' build/release-verification/native-artifacts.json |
-            sed 's/^/Published Debian receipt: /'
+            {repo: $repo, tag: $tag, run_id: $run, sha256}' build/release-verification/native-artifacts.json > "$receipt"
+          "${cmd[@]}" "${files[@]}" "$receipt"
+          sed 's/^/Published Debian receipt: /' "$receipt"
 
       - name: Retain verification evidence
         if: always()
@@ -380,6 +380,8 @@ jobs:
             echo "::error::No macOS artifacts were found to upload."
             exit 1
           fi
+          node scripts/intel-release-source.js build/output
+          files+=(build/output/MetadataPublisher-intel-source.json)
           printf 'Uploading %s\n' "${files[@]}"
           # Upload the signed Intel build for fetch:intel. Notarization and
           # stapling happen locally before the finalized Mac files are republished.
