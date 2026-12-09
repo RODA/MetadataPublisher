@@ -8,7 +8,7 @@ const { createHash } = require('node:crypto');
 const { spawn } = require('node:child_process');
 const asar = require('@electron/asar');
 const { resolveExecutable, resolveAsarPath, packageCandidates } = require('./smoke-packaged-security');
-const { verifyRuntime } = require('./verify-r-portable');
+const { validateRuntimeMetadata, verifyRuntime } = require('./verify-r-portable');
 
 const root = path.resolve(__dirname, '..');
 const hash = file => createHash('sha256').update(fs.readFileSync(file)).digest('hex');
@@ -45,6 +45,9 @@ async function launch(target, config, directory) {
 async function verifyPackagedImport(target, fixture = path.join(root, 'tests/fixtures/packaged-import.sav'), expectations = path.join(root, 'tests/fixtures/packaged-import.json'), options = {}) {
     target = path.resolve(target);
     fixture = path.resolve(fixture);
+    const preparedVersions = validateRuntimeMetadata(path.join(root, 'R-runtime'));
+    // R's packageVersion() reports dot-separated numeric components.
+    const preparedDdiwrVersion = preparedVersions.DDIwR.split(/[.-]/u).map(Number).join('.');
     if (!options.selfExtracting) {
         const entries = asar.listPackage(resolveAsarPath(target)).map(entry => entry.replaceAll('\\', '/'));
         assert.ok(entries.includes('/dist/host/electron/packagedImportSmoke.js'), 'App predates the packaged import gate');
@@ -72,7 +75,7 @@ async function verifyPackagedImport(target, fixture = path.join(root, 'tests/fix
     const uriImported = await launch(target, { ...config, mode: 'uri' }, path.join(directory, 'uri-import'));
     for (const report of [imported, reopened, uriImported]) {
         assert.equal(report.asarHash, asarHash, 'Delivery artifact application differs from reference build');
-        assert.equal(report.runtime.version, '0.22', 'Release runtime version');
+        assert.equal(report.runtime.version, preparedDdiwrVersion, 'Packaged DDIwR version differs from the prepared runtime');
     }
     if (!options.selfExtracting) assert.equal(hash(resolveAsarPath(target)), asarHash, 'App changed during verification');
     assert.equal(hash(fixture), fixtureHash, 'Input fixture changed');

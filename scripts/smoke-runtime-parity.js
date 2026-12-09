@@ -30,6 +30,16 @@ const foreignMetadata = rows => {
     return rows.map(({id,...metadata})=>metadata);
 };
 
+async function waitForDecimalLabel(page, names, label) {
+    // XML indexing can finish after the load action publishes the document.
+    let metadata;
+    await assertEventually(async () => {
+        metadata = await invoke(page, 'get-variable-meta-batch', names);
+        return metadata.find(row => row.name === 'decimal')?.label === label;
+    });
+    return metadata;
+}
+
 async function exercise(page, save, xml, expected) {
     checkResult(await load(page,'study.xml',xml));
     assert.deepEqual(await invoke(page,'get-variable-names'),expected.names);
@@ -71,18 +81,12 @@ async function exercise(page, save, xml, expected) {
     checkResult(await load(page,'reopened.xml',Buffer.from(saved)));
     assert.deepEqual(checkResult(await invoke(page,'get-dataset-content',1,4,1,5)),edited);
     console.log('[parity] Reopened saved XML and cells.');
-    // XML indexing can finish after the load action publishes the document.
-    // Require convergence to the saved label before comparing its metadata.
-    let reopened;
-    await assertEventually(async()=>{
-        reopened=await invoke(page,'get-variable-meta-batch',expected.names);
-        return reopened.find(row=>row.name==='decimal')?.label===editedLabel;
-    });
-    assert.equal(reopened.find(row=>row.name==='decimal').label,editedLabel);
+    const reopened = await waitForDecimalLabel(page, expected.names, editedLabel);
     return {initial,edited,metadata,reopenedMetadata:reopened,descriptions,statistics};
 }
 
 async function exerciseScale(page,save,scale) {
+    const scaleLabel = 'Scale edit România';
     checkResult(await load(page,'scale.xml',scale.xml));
     for(const window of scale.info.windows) {
         const actual=checkResult(await invoke(page,'get-dataset-content',window.start,3,1,5));
@@ -91,13 +95,12 @@ async function exerciseScale(page,save,scale) {
     }
     const metadata=await invoke(page,'get-variable-meta-batch',scale.info.names);
     checkResult(await invoke(page,'update-dataset-cell',scale.info.rows,'text','Last scale row edited România'));
-    checkResult(await invoke(page,'update-variable-meta','decimal',{label:'Scale edit România'}));
+    checkResult(await invoke(page,'update-variable-meta','decimal',{label:scaleLabel}));
     const before=checkResult(await invoke(page,'get-dataset-content',49998,3,1,5));
-    const saved=await save();assert.ok(saved.includes('Scale edit România'));
+    const saved=await save();assert.ok(saved.includes(scaleLabel));
     checkResult(await load(page,'scale-reopened.xml',Buffer.from(saved)));
     assert.deepEqual(checkResult(await invoke(page,'get-dataset-content',49998,3,1,5)),before);
-    const reopened=await invoke(page,'get-variable-meta-batch',scale.info.names);
-    assert.equal(reopened.find(row=>row.name==='decimal').label,'Scale edit România');
+    const reopened = await waitForDecimalLabel(page, scale.info.names, scaleLabel);
     console.log('[parity] 50,000-row/five-column window reads, metadata, edits, Save and reopen passed.');
     checkResult(await invoke(page,'add-dataset-column','inserted','before','decimal'));
     checkResult(await invoke(page,'remove-dataset-column','labelled'));
